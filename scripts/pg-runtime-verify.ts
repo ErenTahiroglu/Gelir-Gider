@@ -19550,13 +19550,28 @@ async function resolverRuntime7B8() {
 
 		// --- 2. Period Gate for Mutation (Close) ---
 		console.log("--- 2. Period Gate for Mutation ---");
+		// TH-01: the not-ended period is derived from the run clock (the Istanbul
+		// month after the current one), so it is never ended on any run date.
+		// The base is never earlier than 2026-12-31 so the derived period cannot
+		// collide with the fixed periods 2026-10..2026-12 this section seeds.
+		const istNowForGate = new Date(
+			Math.max(Date.now(), Date.UTC(2026, 11, 31)) + 3 * 60 * 60 * 1000,
+		);
+		const notEndedPeriod = new Date(
+			Date.UTC(istNowForGate.getUTCFullYear(), istNowForGate.getUTCMonth() + 1, 1),
+		)
+			.toISOString()
+			.slice(0, 7);
+		await seedBudgetPlan(USER_A, notEndedPeriod);
+		const prevNotEndedRes = await httpCall(`/month-close/preview?periodMonth=${notEndedPeriod}`, { method: "GET", token: tokenA });
+		eqD(prevNotEndedRes.status, 200, "7B.8-G (setup): preview of a not-ended period returns 200");
 		const closeNotEndedRes = await httpCall("/month-close", {
 			method: "POST",
 			token: tokenA,
 			idempotencyKey: "close-not-ended-1",
 			body: {
-				periodMonth: "2026-10",
-				expectedProposalFingerprint: prevFutRes.json?.proposalFingerprint,
+				periodMonth: notEndedPeriod,
+				expectedProposalFingerprint: prevNotEndedRes.json?.proposalFingerprint,
 				decision: "FULL",
 				occurredAt: "2026-10-15T12:00:00.000Z",
 			},
