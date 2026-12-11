@@ -16,6 +16,80 @@ export const MAX_PROVIDER_LENGTH = 64;
 export const MAX_PARSER_TYPE_LENGTH = 64;
 export const MAX_PARSER_VERSION_LENGTH = 32;
 export const MAX_SOURCE_CONTENT_BYTES = 10 * 1024 * 1024; // 10MB
+
+const STRICT_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const STRICT_DATE_TIME_RE =
+	/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})$/;
+
+function isValidCalendarDate(y: number, m: number, d: number): boolean {
+	if (m < 1 || m > 12 || d < 1) return false;
+	const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+	const dim = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+	return d <= (dim[m - 1] as number);
+}
+
+/**
+ * Strict, environment-independent parser for import date text (PH-1).
+ * Accepts only `YYYY-MM-DD` (read as UTC midnight, as before) and ISO 8601
+ * date-times that carry `Z` or an explicit `+HH:MM` / `-HH:MM` offset.
+ * Everything else (dotted, slashed, month-name, offset-less, space-separated,
+ * impossible calendar values) returns null. It never uses `new Date(string)`.
+ */
+export function parseStrictImportInstant(value: string): Date | null {
+	const dateOnly = STRICT_DATE_ONLY_RE.exec(value);
+	let y: number;
+	let mo: number;
+	let d: number;
+	let h = 0;
+	let mi = 0;
+	let sec = 0;
+	let ms = 0;
+	let offsetMin = 0;
+	if (dateOnly) {
+		y = Number(dateOnly[1]);
+		mo = Number(dateOnly[2]);
+		d = Number(dateOnly[3]);
+	} else {
+		const m = STRICT_DATE_TIME_RE.exec(value);
+		if (!m) return null;
+		y = Number(m[1]);
+		mo = Number(m[2]);
+		d = Number(m[3]);
+		h = Number(m[4]);
+		mi = Number(m[5]);
+		sec = m[6] === undefined ? 0 : Number(m[6]);
+		ms = m[7] === undefined ? 0 : Number(m[7].slice(0, 3).padEnd(3, "0"));
+		if (h > 23 || mi > 59 || sec > 59) return null;
+		const off = m[8] as string;
+		if (off !== "Z") {
+			const oh = Number(off.slice(1, 3));
+			const om = Number(off.slice(4, 6));
+			if (oh > 23 || om > 59) return null;
+			offsetMin = (off[0] === "-" ? -1 : 1) * (oh * 60 + om);
+		}
+	}
+	if (y < 1000 || !isValidCalendarDate(y, mo, d)) return null;
+	const t = Date.UTC(y, mo - 1, d, h, mi, sec, ms) - offsetMin * 60_000;
+	const out = new Date(t);
+	if (Number.isNaN(out.getTime()) || out.getUTCFullYear() > 9999) return null;
+	return out;
+}
+
+function parseImportDateField(
+	value: Date | string,
+	rowOrdinal: number,
+	field: "occurredAt" | "receivedAt",
+): Date {
+	const parsed =
+		value instanceof Date ? value : parseStrictImportInstant(value.trim());
+	if (parsed === null || Number.isNaN(parsed.getTime())) {
+		throw new ImportError(
+			"IMPORT_INVALID_INPUT",
+			`Row ${rowOrdinal}: invalid ${field} date: ${String(value)}. Use YYYY-MM-DD or an ISO 8601 date-time with Z or an explicit offset.`,
+		);
+	}
+	return parsed;
+}
 export const MAX_RAW_RECORD_SERIALIZED_BYTES = 64 * 1024; // 64KB
 
 const UUID_REGEX =
@@ -410,17 +484,11 @@ export async function normalizeImportRow(
 			);
 		}
 
-		const occurredDate =
-			input.occurredAt instanceof Date
-				? input.occurredAt
-				: new Date(input.occurredAt);
-
-		if (Number.isNaN(occurredDate.getTime())) {
-			throw new ImportError(
-				"IMPORT_INVALID_INPUT",
-				`Row ${rowOrdinal}: invalid occurredAt date: ${String(input.occurredAt)}`,
-			);
-		}
+		const occurredDate = parseImportDateField(
+			input.occurredAt,
+			rowOrdinal,
+			"occurredAt",
+		);
 
 		if (typeof input.amount !== "string") {
 			throw new ImportError(
@@ -668,17 +736,11 @@ export async function normalizeImportRow(
 			);
 		}
 
-		const receivedDate =
-			input.receivedAt instanceof Date
-				? input.receivedAt
-				: new Date(input.receivedAt);
-
-		if (Number.isNaN(receivedDate.getTime())) {
-			throw new ImportError(
-				"IMPORT_INVALID_INPUT",
-				`Row ${rowOrdinal}: invalid receivedAt date: ${String(input.receivedAt)}`,
-			);
-		}
+		const receivedDate = parseImportDateField(
+			input.receivedAt,
+			rowOrdinal,
+			"receivedAt",
+		);
 
 		if (typeof input.amount !== "string") {
 			throw new ImportError(
