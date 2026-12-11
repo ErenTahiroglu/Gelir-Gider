@@ -33,7 +33,10 @@ export function SummaryMetrics({ isUnlocked }: SummaryMetricsProps) {
 
 	// 2. Active Credit Cards Query
 	const cardsQuery = useQuery<CreditCardsListResponse>({
-		queryKey: ["active-credit-cards"],
+		// Own key under the shared prefix: this query stores {cards, hasMore}, other
+		// consumers of ["active-credit-cards"] store a bare array. Prefix invalidation
+		// ["active-credit-cards"] still refreshes this one.
+		queryKey: ["active-credit-cards", "dashboard-list"],
 		queryFn: () => fetchActiveCreditCards(100),
 		enabled: isUnlocked,
 	});
