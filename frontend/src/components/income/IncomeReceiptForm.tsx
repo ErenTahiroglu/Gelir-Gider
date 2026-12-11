@@ -17,6 +17,12 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
 import { parseMoneyToCents } from "../../lib/money";
+import {
+	isDefiniteRejection,
+	PostWriteError,
+	requireId,
+	runAfterWrite,
+} from "../../lib/post-write";
 import { MoneyInput } from "../common/MoneyInput";
 import { LedgerAccountProvisionModal } from "./LedgerAccountProvisionModal";
 
@@ -55,6 +61,10 @@ export function IncomeReceiptForm({
 	const [formError, setFormError] = useState<string | null>(null);
 	const [uncertainWarning, setUncertainWarning] = useState<string | null>(null);
 
+	// Locked once the outcome is saved-but-screen-failed or unknown: the inputs
+	// cannot be edited into a second, different record. Only a replay of the
+	// same attempt (same idempotency key and payload) or leaving the form is possible.
+	const [locked, setLocked] = useState(false);
 	const frozenAttemptRef = useRef<{
 		key: string;
 		payload: CreateIncomeReceiptPayload;
@@ -150,25 +160,46 @@ export function IncomeReceiptForm({
 		setSubmitting(true);
 		try {
 			const res = await createIncomeReceipt(payload, key);
-			await queryClient.invalidateQueries({ queryKey: ["income-receipts"] });
-			await queryClient.invalidateQueries({ queryKey: ["income-reference"] });
-			await queryClient.invalidateQueries({ queryKey: ["transactions"] });
-			await queryClient.invalidateQueries({ queryKey: ["ledger-accounts"] });
-
-			if (onSuccess) {
-				onSuccess();
-			} else {
-				void navigate({
-					to: "/income/receipts/$incomeReceiptId",
-					params: { incomeReceiptId: res.incomeReceiptId },
+			await runAfterWrite(async () => {
+				await queryClient.invalidateQueries({ queryKey: ["income-receipts"] });
+				await queryClient.invalidateQueries({
+					queryKey: ["income-reference"],
 				});
-			}
+				await queryClient.invalidateQueries({ queryKey: ["transactions"] });
+				await queryClient.invalidateQueries({ queryKey: ["ledger-accounts"] });
+
+				if (onSuccess) {
+					onSuccess();
+				} else {
+					const incomeReceiptId = requireId(res.receipt?.incomeReceiptId);
+					await navigate({
+						to: "/income/receipts/$incomeReceiptId",
+						params: { incomeReceiptId },
+					});
+				}
+			});
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (err instanceof PostWriteError) {
+				setLocked(true);
+				setFormError(err.message);
+			} else if (isNetworkUncertainError(err)) {
+				setLocked(true);
 				setUncertainWarning(
 					"Ağ bağlantısı belirsiz. Tahsilat sunucuya ulaşmış olabilir. Lütfen 'Aynı Bilgilerle Tekrar Dene' ile yeniden gönderin.",
 				);
+			} else if (
+				err instanceof ApiError &&
+				isRetry &&
+				!isDefiniteRejection(err.status)
+			) {
+				// A replay that did not get a definite answer: the first attempt may
+				// still commit. Stay locked; only another replay is possible.
+				setLocked(true);
+				setUncertainWarning(
+					"Önceki deneme hâlâ sonuçlanmamış olabilir. Lütfen 'Aynı Bilgilerle Tekrar Dene' ile yeniden gönderin.",
+				);
 			} else if (err instanceof ApiError) {
+				setLocked(false);
 				setFormError(err.userMessage);
 			} else {
 				setFormError(
@@ -180,170 +211,184 @@ export function IncomeReceiptForm({
 		}
 	};
 
+	// The provisioning dialog has its own <form>; it must be a SIBLING of the
+	// receipt <form>, never a descendant (nested forms made the dialog's submit
+	// reach this form and navigate the page instead of calling the API).
 	const formContent = (
-		<form
-			onSubmit={(e) => {
-				e.preventDefault();
-				void executeSubmit(false);
-			}}
-			className="income-receipt-form"
-		>
-			{formError && (
-				<div className="alert alert-danger mb-4" role="alert">
-					{formError}
-				</div>
-			)}
-
-			{uncertainWarning && (
-				<div className="alert alert-warning mb-4" role="alert">
-					{uncertainWarning}
-				</div>
-			)}
-
-			<div className="form-group mb-3">
-				<label htmlFor="receipt-source" className="form-label">
-					Gelir Kaynağı
-				</label>
-				{sourcesLoading ? (
-					<p className="text-sm text-secondary">Kaynaklar yükleniyor...</p>
-				) : (
-					<select
-						id="receipt-source"
-						className="form-control"
-						value={sourceId}
-						onChange={(e) => setSourceId(e.target.value)}
-						required
-					>
-						<option value="">Kaynak Seçin...</option>
-						{eligibleSources.map((s) => (
-							<option key={s.sourceId} value={s.sourceId}>
-								{s.name} ({s.code})
-							</option>
-						))}
-					</select>
+		<>
+			<form
+				onSubmit={(e) => {
+					e.preventDefault();
+					void executeSubmit(false);
+				}}
+				className="income-receipt-form"
+			>
+				{formError && (
+					<div className="alert alert-danger mb-4" role="alert">
+						{formError}
+					</div>
 				)}
-			</div>
-
-			<div className="form-group mb-3">
-				<label htmlFor="receipt-amount" className="form-label">
-					Tahsil Edilen Tutar
-				</label>
-				<MoneyInput
-					id="receipt-amount"
-					value={amount}
-					onChange={setAmount}
-					placeholder="0,00"
-					required
-				/>
-			</div>
-
-			<div className="form-group mb-3">
-				<div className="flex justify-between items-center mb-1">
-					<label
-						htmlFor="receipt-destination-account"
-						className="form-label mb-0"
-					>
-						Yatan Hesap (Kasa / Banka)
-					</label>
-					<button
-						type="button"
-						className="btn btn-sm btn-outline-primary flex items-center gap-1"
-						onClick={() => setIsAssetModalOpen(true)}
-					>
-						<Plus size={14} aria-hidden="true" />
-						<span>Hesap Oluştur</span>
-					</button>
-				</div>
-				{accountsLoading ? (
-					<p className="text-sm text-secondary">Hesaplar yükleniyor...</p>
-				) : (
-					<select
-						id="receipt-destination-account"
-						className="form-control"
-						value={destinationAccountId}
-						onChange={(e) => setDestinationAccountId(e.target.value)}
-						required
-					>
-						<option value="">Hesap Seçin...</option>
-						{eligibleAssetAccounts.map((acc) => (
-							<option key={acc.accountId} value={acc.accountId}>
-								{acc.name} ({acc.code})
-							</option>
-						))}
-					</select>
-				)}
-			</div>
-
-			<div className="form-group mb-3">
-				<label htmlFor="receipt-datetime" className="form-label">
-					Tahsilat Zamanı (Türkiye Saati)
-				</label>
-				<input
-					id="receipt-datetime"
-					type="datetime-local"
-					className="form-control"
-					value={receivedAtLocal}
-					onChange={(e) => setReceivedAtLocal(e.target.value)}
-					required
-				/>
-			</div>
-
-			<div className="form-group mb-4">
-				<label htmlFor="receipt-note" className="form-label">
-					Not / Açıklama (İsteğe Bağlı)
-				</label>
-				<input
-					id="receipt-note"
-					type="text"
-					className="form-control"
-					value={note}
-					onChange={(e) => setNote(e.target.value)}
-					placeholder="Örn: Eylül ayı maaş ödemesi"
-					maxLength={255}
-				/>
-			</div>
-
-			<div className="form-actions flex justify-end gap-2 mt-6">
-				<button
-					type="button"
-					className="btn btn-secondary"
-					onClick={() => {
-						if (onCancel) onCancel();
-						else void navigate({ to: "/income" });
-					}}
-					disabled={submitting}
-				>
-					İptal
-				</button>
 
 				{uncertainWarning && (
+					<div className="alert alert-warning mb-4" role="alert">
+						{uncertainWarning}
+					</div>
+				)}
+				<fieldset
+					disabled={locked}
+					style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+				>
+					<div className="form-group mb-3">
+						<label htmlFor="receipt-source" className="form-label">
+							Gelir Kaynağı
+						</label>
+						{sourcesLoading ? (
+							<p className="text-sm text-secondary">Kaynaklar yükleniyor...</p>
+						) : (
+							<select
+								id="receipt-source"
+								className="form-control"
+								value={sourceId}
+								onChange={(e) => setSourceId(e.target.value)}
+								required
+							>
+								<option value="">Kaynak Seçin...</option>
+								{eligibleSources.map((s) => (
+									<option key={s.sourceId} value={s.sourceId}>
+										{s.name} ({s.code})
+									</option>
+								))}
+							</select>
+						)}
+					</div>
+
+					<div className="form-group mb-3">
+						<label htmlFor="receipt-amount" className="form-label">
+							Tahsil Edilen Tutar
+						</label>
+						<MoneyInput
+							id="receipt-amount"
+							value={amount}
+							onChange={setAmount}
+							placeholder="0,00"
+							required
+						/>
+					</div>
+
+					<div className="form-group mb-3">
+						<div className="flex justify-between items-center mb-1">
+							<label
+								htmlFor="receipt-destination-account"
+								className="form-label mb-0"
+							>
+								Yatan Hesap (Kasa / Banka)
+							</label>
+							<button
+								type="button"
+								className="btn btn-sm btn-outline-primary flex items-center gap-1"
+								onClick={() => setIsAssetModalOpen(true)}
+							>
+								<Plus size={14} aria-hidden="true" />
+								<span>Hesap Oluştur</span>
+							</button>
+						</div>
+						{accountsLoading ? (
+							<p className="text-sm text-secondary">Hesaplar yükleniyor...</p>
+						) : (
+							<select
+								id="receipt-destination-account"
+								className="form-control"
+								value={destinationAccountId}
+								onChange={(e) => setDestinationAccountId(e.target.value)}
+								required
+							>
+								<option value="">Hesap Seçin...</option>
+								{eligibleAssetAccounts.map((acc) => (
+									<option key={acc.accountId} value={acc.accountId}>
+										{acc.name} ({acc.code})
+									</option>
+								))}
+							</select>
+						)}
+					</div>
+
+					<div className="form-group mb-3">
+						<label htmlFor="receipt-datetime" className="form-label">
+							Tahsilat Zamanı (Türkiye Saati)
+						</label>
+						<input
+							id="receipt-datetime"
+							type="datetime-local"
+							className="form-control"
+							value={receivedAtLocal}
+							onChange={(e) => setReceivedAtLocal(e.target.value)}
+							required
+						/>
+					</div>
+
+					<div className="form-group mb-4">
+						<label htmlFor="receipt-note" className="form-label">
+							Not / Açıklama (İsteğe Bağlı)
+						</label>
+						<input
+							id="receipt-note"
+							type="text"
+							className="form-control"
+							value={note}
+							onChange={(e) => setNote(e.target.value)}
+							placeholder="Örn: Eylül ayı maaş ödemesi"
+							maxLength={255}
+						/>
+					</div>
+				</fieldset>
+
+				<div className="form-actions flex justify-end gap-2 mt-6">
 					<button
 						type="button"
-						className="btn btn-warning"
-						onClick={() => void executeSubmit(true)}
+						className="btn btn-secondary"
+						onClick={() => {
+							if (onCancel) onCancel();
+							else void navigate({ to: "/income" });
+						}}
 						disabled={submitting}
 					>
-						Aynı Bilgilerle Tekrar Dene
+						İptal
 					</button>
-				)}
 
-				<button
-					type="submit"
-					className="btn btn-primary"
-					disabled={submitting || !sourceId || !amount || !destinationAccountId}
-					data-testid="btn-submit-receipt"
-				>
-					{submitting ? "Kaydediliyor..." : "Geliri Kaydet"}
-				</button>
-			</div>
+					{uncertainWarning && (
+						<button
+							type="button"
+							className="btn btn-warning"
+							onClick={() => void executeSubmit(true)}
+							disabled={submitting}
+						>
+							Aynı Bilgilerle Tekrar Dene
+						</button>
+					)}
 
+					<button
+						type="submit"
+						className="btn btn-primary"
+						disabled={
+							submitting ||
+							locked ||
+							!sourceId ||
+							!amount ||
+							!destinationAccountId
+						}
+						data-testid="btn-submit-receipt"
+					>
+						{submitting ? "Kaydediliyor..." : "Geliri Kaydet"}
+					</button>
+				</div>
+			</form>
 			<LedgerAccountProvisionModal
 				isOpen={isAssetModalOpen}
 				accountType="ASSET"
 				onClose={() => setIsAssetModalOpen(false)}
 				onAccountCreated={handleAccountCreated}
 			/>
-		</form>
+		</>
 	);
 
 	if (isQuickEntry) {

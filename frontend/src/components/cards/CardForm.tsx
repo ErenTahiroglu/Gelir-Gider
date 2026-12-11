@@ -22,13 +22,14 @@ import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
+import { PostWriteError, requireId, runAfterWrite } from "../../lib/post-write";
 import { MoneyInput } from "../common/MoneyInput";
 
 export interface CardFormProps {
 	mode: "create" | "edit";
 	card?: CreditCardItem | undefined;
 	cardId?: string | undefined;
-	onSuccess?: ((card: CreditCardItem) => void) | undefined;
+	onSuccess?: ((result: { cardId: string }) => void) | undefined;
 	onCancel?: (() => void) | undefined;
 }
 
@@ -199,13 +200,17 @@ export function CardForm({
 					idempotencyKeyRef.current,
 				);
 
-				await Promise.all([
-					queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
-					queryClient.invalidateQueries({ queryKey: ["active-credit-cards"] }),
-					queryClient.invalidateQueries({ queryKey: ["dashboard-cards"] }),
-				]);
-
-				if (onSuccess) onSuccess(res.card);
+				await runAfterWrite(async () => {
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
+						queryClient.invalidateQueries({
+							queryKey: ["active-credit-cards"],
+						}),
+						queryClient.invalidateQueries({ queryKey: ["dashboard-cards"] }),
+					]);
+					requireId(res.cardId);
+					if (onSuccess) onSuccess(res);
+				});
 			} else {
 				const currentCardId = card?.cardId || cardId;
 				if (!currentCardId || !card) {
@@ -229,16 +234,20 @@ export function CardForm({
 					idempotencyKeyRef.current,
 				);
 
-				await Promise.all([
-					queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
-					queryClient.invalidateQueries({ queryKey: ["active-credit-cards"] }),
-					queryClient.invalidateQueries({
-						queryKey: ["credit-card", currentCardId],
-					}),
-					queryClient.invalidateQueries({ queryKey: ["dashboard-cards"] }),
-				]);
+				await runAfterWrite(async () => {
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
+						queryClient.invalidateQueries({
+							queryKey: ["active-credit-cards"],
+						}),
+						queryClient.invalidateQueries({
+							queryKey: ["credit-card", currentCardId],
+						}),
+						queryClient.invalidateQueries({ queryKey: ["dashboard-cards"] }),
+					]);
 
-				if (onSuccess) onSuccess(res.card);
+					if (onSuccess) onSuccess(res);
+				});
 			}
 		} catch (err) {
 			if (
@@ -247,7 +256,9 @@ export function CardForm({
 			) {
 				setRevisionConflict(true);
 			}
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(
+				err instanceof PostWriteError ? err.message : mapCreditCardError(err),
+			);
 		} finally {
 			setIsSubmitting(false);
 		}

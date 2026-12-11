@@ -13,6 +13,12 @@ import {
 	toEntitlementPeriodMonth,
 } from "../../lib/istanbul-date";
 import { parseMoneyToCents } from "../../lib/money";
+import {
+	isDefiniteRejection,
+	PostWriteError,
+	requireId,
+	runAfterWrite,
+} from "../../lib/post-write";
 import { MoneyInput } from "../common/MoneyInput";
 
 export function EntitlementForm() {
@@ -34,6 +40,10 @@ export function EntitlementForm() {
 	const [formError, setFormError] = useState<string | null>(null);
 	const [uncertainWarning, setUncertainWarning] = useState<string | null>(null);
 
+	// Locked once the outcome is saved-but-screen-failed or unknown: the inputs
+	// cannot be edited into a second, different record. Only a replay of the
+	// same attempt (same idempotency key and payload) or leaving the form is possible.
+	const [locked, setLocked] = useState(false);
 	const frozenAttemptRef = useRef<{
 		key: string;
 		payload: CreateIncomeEntitlementPayload;
@@ -113,19 +123,38 @@ export function EntitlementForm() {
 		setSubmitting(true);
 		try {
 			const res = await createIncomeEntitlement(payload, key);
-			await queryClient.invalidateQueries({
-				queryKey: ["income-entitlements"],
-			});
-			void navigate({
-				to: "/income/entitlements/$entitlementId",
-				params: { entitlementId: res.entitlementId },
+			await runAfterWrite(async () => {
+				await queryClient.invalidateQueries({
+					queryKey: ["income-entitlements"],
+				});
+				const entitlementId = requireId(res.entitlement?.entitlementId);
+				await navigate({
+					to: "/income/entitlements/$entitlementId",
+					params: { entitlementId },
+				});
 			});
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (err instanceof PostWriteError) {
+				setLocked(true);
+				setFormError(err.message);
+			} else if (isNetworkUncertainError(err)) {
+				setLocked(true);
 				setUncertainWarning(
 					"Ağ bağlantısı belirsiz. İstek sunucuya ulaşmış olabilir. Lütfen 'Aynı Bilgilerle Tekrar Dene' ile yeniden gönderin.",
 				);
+			} else if (
+				err instanceof ApiError &&
+				isRetry &&
+				!isDefiniteRejection(err.status)
+			) {
+				// A replay that did not get a definite answer: the first attempt may
+				// still commit. Stay locked; only another replay is possible.
+				setLocked(true);
+				setUncertainWarning(
+					"Önceki deneme hâlâ sonuçlanmamış olabilir. Lütfen 'Aynı Bilgilerle Tekrar Dene' ile yeniden gönderin.",
+				);
 			} else if (err instanceof ApiError) {
+				setLocked(false);
 				setFormError(err.userMessage);
 			} else {
 				setFormError(
@@ -184,98 +213,104 @@ export function EntitlementForm() {
 					}}
 					className="entitlement-form"
 				>
-					<div className="form-group mb-3">
-						<label htmlFor="entitlement-source" className="form-label">
-							Düzenli Gelir Kaynağı
-						</label>
-						{sourcesLoading ? (
-							<p className="text-sm text-secondary">Kaynaklar yükleniyor...</p>
-						) : (
-							<select
-								id="entitlement-source"
+					<fieldset
+						disabled={locked}
+						style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+					>
+						<div className="form-group mb-3">
+							<label htmlFor="entitlement-source" className="form-label">
+								Düzenli Gelir Kaynağı
+							</label>
+							{sourcesLoading ? (
+								<p className="text-sm text-secondary">
+									Kaynaklar yükleniyor...
+								</p>
+							) : (
+								<select
+									id="entitlement-source"
+									className="form-control"
+									value={sourceId}
+									onChange={(e) => handleSourceSelect(e.target.value)}
+									required
+								>
+									<option value="">Kaynak Seçin...</option>
+									{eligibleSources.map((s) => (
+										<option key={s.sourceId} value={s.sourceId}>
+											{s.name} ({s.code})
+										</option>
+									))}
+								</select>
+							)}
+							{eligibleSources.length === 0 && !sourcesLoading && (
+								<small className="form-text text-warning">
+									Beklenen gelir yalnızca "Düzenli Gelir" niteliğindeki aktif
+									kaynaklar için oluşturulabilir.
+								</small>
+							)}
+						</div>
+
+						<div className="form-group mb-3">
+							<label htmlFor="entitlement-period" className="form-label">
+								Dönem Ayı (YYYY-MM)
+							</label>
+							<input
+								id="entitlement-period"
+								type="month"
 								className="form-control"
-								value={sourceId}
-								onChange={(e) => handleSourceSelect(e.target.value)}
+								value={periodMonthUi}
+								onChange={(e) => setPeriodMonthUi(e.target.value)}
 								required
-							>
-								<option value="">Kaynak Seçin...</option>
-								{eligibleSources.map((s) => (
-									<option key={s.sourceId} value={s.sourceId}>
-										{s.name} ({s.code})
-									</option>
-								))}
-							</select>
-						)}
-						{eligibleSources.length === 0 && !sourcesLoading && (
-							<small className="form-text text-warning">
-								Beklenen gelir yalnızca "Düzenli Gelir" niteliğindeki aktif
-								kaynaklar için oluşturulabilir.
+							/>
+							<small className="form-text text-secondary">
+								Hangi ay için gelir bekleniyor (sunucuya YYYY-MM-01 formatında
+								iletilir).
 							</small>
-						)}
-					</div>
+						</div>
 
-					<div className="form-group mb-3">
-						<label htmlFor="entitlement-period" className="form-label">
-							Dönem Ayı (YYYY-MM)
-						</label>
-						<input
-							id="entitlement-period"
-							type="month"
-							className="form-control"
-							value={periodMonthUi}
-							onChange={(e) => setPeriodMonthUi(e.target.value)}
-							required
-						/>
-						<small className="form-text text-secondary">
-							Hangi ay için gelir bekleniyor (sunucuya YYYY-MM-01 formatında
-							iletilir).
-						</small>
-					</div>
+						<div className="form-group mb-3">
+							<label htmlFor="entitlement-amount" className="form-label">
+								Beklenen Tutar
+							</label>
+							<MoneyInput
+								id="entitlement-amount"
+								value={amount}
+								onChange={setAmount}
+								placeholder="0,00"
+								required
+							/>
+						</div>
 
-					<div className="form-group mb-3">
-						<label htmlFor="entitlement-amount" className="form-label">
-							Beklenen Tutar
-						</label>
-						<MoneyInput
-							id="entitlement-amount"
-							value={amount}
-							onChange={setAmount}
-							placeholder="0,00"
-							required
-						/>
-					</div>
+						<div className="form-group mb-3">
+							<label htmlFor="entitlement-expected-on" className="form-label">
+								Tahmini Tahsilat Günü (İsteğe Bağlı)
+							</label>
+							<input
+								id="entitlement-expected-on"
+								type="date"
+								className="form-control"
+								value={expectedReceiptOn}
+								onChange={(e) => setExpectedReceiptOn(e.target.value)}
+							/>
+							<small className="form-text text-secondary">
+								Gelirin hesaba geçmesini beklediğiniz takvim günü.
+							</small>
+						</div>
 
-					<div className="form-group mb-3">
-						<label htmlFor="entitlement-expected-on" className="form-label">
-							Tahmini Tahsilat Günü (İsteğe Bağlı)
-						</label>
-						<input
-							id="entitlement-expected-on"
-							type="date"
-							className="form-control"
-							value={expectedReceiptOn}
-							onChange={(e) => setExpectedReceiptOn(e.target.value)}
-						/>
-						<small className="form-text text-secondary">
-							Gelirin hesaba geçmesini beklediğiniz takvim günü.
-						</small>
-					</div>
-
-					<div className="form-group mb-4">
-						<label htmlFor="entitlement-note" className="form-label">
-							Not / Açıklama (İsteğe Bağlı)
-						</label>
-						<input
-							id="entitlement-note"
-							type="text"
-							className="form-control"
-							value={note}
-							onChange={(e) => setNote(e.target.value)}
-							placeholder="Örn: Zamlı maaş tahmini"
-							maxLength={255}
-						/>
-					</div>
-
+						<div className="form-group mb-4">
+							<label htmlFor="entitlement-note" className="form-label">
+								Not / Açıklama (İsteğe Bağlı)
+							</label>
+							<input
+								id="entitlement-note"
+								type="text"
+								className="form-control"
+								value={note}
+								onChange={(e) => setNote(e.target.value)}
+								placeholder="Örn: Zamlı maaş tahmini"
+								maxLength={255}
+							/>
+						</div>
+					</fieldset>
 					<div className="form-actions flex justify-end gap-2 mt-6">
 						<button
 							type="button"
@@ -301,7 +336,9 @@ export function EntitlementForm() {
 							type="submit"
 							className="btn btn-primary"
 							data-testid="btn-submit-entitlement"
-							disabled={submitting || !sourceId || !amount || !periodMonthUi}
+							disabled={
+								submitting || locked || !sourceId || !amount || !periodMonthUi
+							}
 						>
 							{submitting ? "Kaydediliyor..." : "Beklenen Geliri Kaydet"}
 						</button>

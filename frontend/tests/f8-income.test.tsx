@@ -290,9 +290,9 @@ describe("F8 Income Tests", () => {
 				overdue: false,
 				note: null,
 			};
-			vi.mocked(incomeApi.createIncomeEntitlement).mockResolvedValue(
-				mockEntitlement,
-			);
+			vi.mocked(incomeApi.createIncomeEntitlement).mockResolvedValue({
+				entitlement: mockEntitlement,
+			});
 
 			render(<EntitlementForm />, { wrapper });
 
@@ -419,9 +419,7 @@ describe("F8 Income Tests", () => {
 			vi.mocked(incomeApi.voidIncomeReceipt)
 				.mockRejectedValueOnce(networkErr)
 				.mockResolvedValueOnce({
-					...mockReceipt,
-					status: "VOIDED",
-					revisionNo: 3,
+					receipt: { ...mockReceipt, status: "VOIDED", revisionNo: 3 },
 				});
 
 			render(<IncomeReceiptDetail incomeReceiptId="rec-1" />, { wrapper });
@@ -557,9 +555,9 @@ describe("F8 Income Tests", () => {
 				limit: 100,
 				nextCursor: null,
 			});
-			vi.mocked(incomeApi.reviseIncomeSettlement).mockResolvedValue(
-				existingSettlement,
-			);
+			vi.mocked(incomeApi.reviseIncomeSettlement).mockResolvedValue({
+				settlement: existingSettlement,
+			});
 
 			const onSuccess = vi.fn();
 
@@ -665,8 +663,8 @@ describe("F8 Income Tests", () => {
 			});
 
 			vi.mocked(incomeApi.createIncomeEntitlement).mockResolvedValue({
-				entitlementId: "ent-new",
-			} as any);
+				entitlement: { entitlementId: "ent-new" } as any,
+			});
 
 			const submitBtn = screen.getByRole("button", {
 				name: /Beklenen Geliri Kaydet/i,
@@ -708,9 +706,7 @@ describe("F8 Income Tests", () => {
 			vi.mocked(incomeApi.reviseIncomeEntitlement)
 				.mockRejectedValueOnce(networkErr)
 				.mockResolvedValueOnce({
-					...mockEnt,
-					revisionNo: 4,
-					amount: "2500.00",
+					entitlement: { ...mockEnt, revisionNo: 4, amount: "2500.00" },
 				});
 
 			render(<EntitlementDetail entitlementId="ent-1" />, { wrapper });
@@ -790,7 +786,9 @@ describe("F8 Income Tests", () => {
 			const networkErr = new TypeError("Failed to fetch");
 			vi.mocked(incomeApi.voidIncomeEntitlement)
 				.mockRejectedValueOnce(networkErr)
-				.mockResolvedValueOnce({ ...mockEnt, status: "VOIDED" });
+				.mockResolvedValueOnce({
+					entitlement: { ...mockEnt, status: "VOIDED" },
+				});
 
 			render(<EntitlementDetail entitlementId="ent-1" />, { wrapper });
 
@@ -877,9 +875,7 @@ describe("F8 Income Tests", () => {
 			vi.mocked(incomeApi.reviseIncomeReceipt)
 				.mockRejectedValueOnce(networkErr)
 				.mockResolvedValueOnce({
-					...mockReceipt,
-					revisionNo: 5,
-					amount: "2200.00",
+					receipt: { ...mockReceipt, revisionNo: 5, amount: "2200.00" },
 				});
 
 			render(<IncomeReceiptDetail incomeReceiptId="rec-1" />, { wrapper });
@@ -962,9 +958,7 @@ describe("F8 Income Tests", () => {
 			vi.mocked(incomeApi.reviseIncomeSettlement)
 				.mockRejectedValueOnce(networkErr)
 				.mockResolvedValueOnce({
-					...existingSettlement,
-					allocations: [],
-					revisionNo: 4,
+					settlement: { ...existingSettlement, allocations: [], revisionNo: 4 },
 				});
 
 			render(
@@ -1049,20 +1043,22 @@ describe("F8 Income Tests", () => {
 			vi.mocked(incomeApi.createIncomeSettlement)
 				.mockRejectedValueOnce(networkErr)
 				.mockResolvedValueOnce({
-					incomeReceiptId: "rec-1",
-					receiptAmount: "1000.00",
-					allocatedAmount: "1000.00",
-					unallocatedAmount: "0.00",
-					revisionNo: 1,
-					allocations: [
-						{
-							entitlementId: "ent-1",
-							periodMonth: "2026-09-01",
-							entitlementAmount: "2000.00",
-							allocatedAmount: "1000.00",
-							entitlementOutstandingAfterAllReceipts: "1000.00",
-						},
-					],
+					settlement: {
+						incomeReceiptId: "rec-1",
+						receiptAmount: "1000.00",
+						allocatedAmount: "1000.00",
+						unallocatedAmount: "0.00",
+						revisionNo: 1,
+						allocations: [
+							{
+								entitlementId: "ent-1",
+								periodMonth: "2026-09-01",
+								entitlementAmount: "2000.00",
+								allocatedAmount: "1000.00",
+								entitlementOutstandingAfterAllReceipts: "1000.00",
+							},
+						],
+					},
 				});
 
 			render(
@@ -1179,17 +1175,19 @@ describe("F8 Income Tests", () => {
 			vi.mocked(incomeApi.reviseIncomeSettlement)
 				.mockRejectedValueOnce(networkErr)
 				.mockResolvedValueOnce({
-					...existingSettlement,
-					allocatedAmount: "2000.00",
-					unallocatedAmount: "0.00",
-					revisionNo: 3,
-					allocations: [
-						{
-							...existingSettlement.allocations[0]!,
-							allocatedAmount: "2000.00",
-							entitlementOutstandingAfterAllReceipts: "0.00",
-						},
-					],
+					settlement: {
+						...existingSettlement,
+						allocatedAmount: "2000.00",
+						unallocatedAmount: "0.00",
+						revisionNo: 3,
+						allocations: [
+							{
+								...existingSettlement.allocations[0]!,
+								allocatedAmount: "2000.00",
+								entitlementOutstandingAfterAllReceipts: "0.00",
+							},
+						],
+					},
 				});
 
 			render(

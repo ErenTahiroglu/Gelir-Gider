@@ -107,7 +107,14 @@ export function mapErrorCodeToUserMessage(
 
 export function isNetworkUncertainError(err: unknown): boolean {
 	if (err instanceof ApiError) {
-		return err.status === 0 || err.code === "NETWORK_ERROR";
+		// UNPARSEABLE_RESPONSE is only raised for a successful (2xx) status whose
+		// body could not be read: the server may have committed the write, so the
+		// outcome is unknown, not rejected.
+		return (
+			err.status === 0 ||
+			err.code === "NETWORK_ERROR" ||
+			err.code === "UNPARSEABLE_RESPONSE"
+		);
 	}
 	if (err instanceof Error) {
 		const msg = err.message.toLowerCase();

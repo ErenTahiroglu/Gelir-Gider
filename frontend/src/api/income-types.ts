@@ -189,6 +189,23 @@ export interface IncomeReceiptSettlementAllocation {
 	entitlementOutstandingAfterAllReceipts: string;
 }
 
+// POST (create/revise/void) responses wrap the record; GET responses return it flat.
+// Mirrors src/http/income-routes.ts (G1-E Defect B).
+export interface IncomeEntitlementMutationResponse {
+	entitlement: IncomeEntitlementItem;
+	idempotentReplay?: boolean;
+}
+
+export interface IncomeReceiptMutationResponse {
+	receipt: IncomeReceiptItem;
+	idempotentReplay?: boolean;
+}
+
+export interface IncomeSettlementMutationResponse {
+	settlement: IncomeReceiptSettlementResponse;
+	idempotentReplay?: boolean;
+}
+
 export interface IncomeReceiptSettlementResponse {
 	incomeReceiptId: string;
 	receiptAmount: string;

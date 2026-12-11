@@ -49,6 +49,30 @@ export interface CreditCardsListResponse {
 	nextCursor: string | null;
 }
 
+// POST (create/update/archive) returns the flat lifecycle result, not {card}.
+// Mirrors CreditCardLifecycleResult in src/credit-cards/service.ts (G1-E Defect B).
+export interface CreditCardMutationResponse {
+	cardId: string;
+	revisionId: string;
+	revisionNo: number;
+	operation: string;
+	status: string;
+	idempotentReplay: boolean;
+	snapshot: Record<string, unknown>;
+}
+
+// Purchase update/void POST returns the flat lifecycle result, not {purchase}.
+// Mirrors CreditCardLiabilityEventLifecycleResult in src/credit-cards/purchases.ts.
+export interface CreditCardPurchaseMutationResponse {
+	eventId: string;
+	revisionId: string;
+	revisionNo: number;
+	operation: string;
+	status: "POSTED" | "VOID";
+	idempotentReplay: boolean;
+	snapshot: Record<string, unknown>;
+}
+
 export interface CreditCardResponse {
 	card: CreditCardItem;
 }
@@ -112,6 +136,19 @@ export interface CreditCardStatementItem {
 export interface CreditCardStatementsResponse {
 	statements: CreditCardStatementItem[];
 	nextCursor: string | null;
+}
+
+// POST (create/update/void/pay/reopen) returns the flat statement lifecycle result.
+// Mirrors CreditCardStatementLifecycleResult in src/credit-cards/service.ts.
+export interface CreditCardStatementMutationResponse {
+	statementId: string;
+	revisionId: string;
+	revisionNo: number;
+	operation: string;
+	status: string;
+	idempotentReplay: boolean;
+	snapshot: Record<string, unknown>;
+	[key: string]: unknown;
 }
 
 export interface CreditCardStatementResponse {

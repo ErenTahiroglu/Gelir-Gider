@@ -28,20 +28,13 @@ describe("F5 Card CRUD — Creation, Edit OCC & Archive Conflict", () => {
 		const mockCreate = vi
 			.spyOn(creditCardsApi, "createCreditCard")
 			.mockResolvedValue({
-				card: {
-					cardId: "card-new",
-					code: "BONUS",
-					status: "ACTIVE",
-					revisionNo: 1,
-					displayName: "Garanti Bonus",
-					issuer: "Garanti",
-					statementDay: 15,
-					dueDay: 25,
-					creditLimit: "50000.00",
-					lastFour: "1234",
-					note: null,
-					createdAt: "2026-03-29T10:00:00Z",
-				},
+				cardId: "card-new",
+				revisionId: "rev-1",
+				revisionNo: 1,
+				operation: "CREATE",
+				status: "ACTIVE",
+				idempotentReplay: false,
+				snapshot: {},
 			});
 
 		const onSuccess = vi.fn();

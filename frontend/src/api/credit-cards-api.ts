@@ -12,11 +12,13 @@ import type {
 	CreateSharedPurchasePayload,
 	CreateStatementPayload,
 	CreditCardItem,
+	CreditCardMutationResponse,
+	CreditCardPurchaseMutationResponse,
 	CreditCardPurchaseResponse,
 	CreditCardPurchaseSplitResponse,
 	CreditCardPurchasesResponse,
 	CreditCardResponse,
-	CreditCardStatementItem,
+	CreditCardStatementMutationResponse,
 	CreditCardStatementResponse,
 	CreditCardStatementsResponse,
 	CreditCardsListResponse,
@@ -88,8 +90,8 @@ export async function fetchCreditCard(
 export async function createCreditCard(
 	payload: CreateCreditCardPayload,
 	idempotencyKey: string,
-): Promise<CreditCardResponse> {
-	return apiPost<CreditCardResponse>("/credit-cards", payload, {
+): Promise<CreditCardMutationResponse> {
+	return apiPost<CreditCardMutationResponse>("/credit-cards", payload, {
 		headers: {
 			"Idempotency-Key": idempotencyKey,
 		},
@@ -100,8 +102,8 @@ export async function updateCreditCard(
 	cardId: string,
 	payload: UpdateCreditCardPayload,
 	idempotencyKey: string,
-): Promise<CreditCardResponse> {
-	return apiPost<CreditCardResponse>(
+): Promise<CreditCardMutationResponse> {
+	return apiPost<CreditCardMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}`,
 		payload,
 		{
@@ -116,8 +118,8 @@ export async function archiveCreditCard(
 	cardId: string,
 	payload: ArchiveCreditCardPayload,
 	idempotencyKey: string,
-): Promise<CreditCardResponse> {
-	return apiPost<CreditCardResponse>(
+): Promise<CreditCardMutationResponse> {
+	return apiPost<CreditCardMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/archive`,
 		payload,
 		{
@@ -173,8 +175,8 @@ export async function createCreditCardStatement(
 	cardId: string,
 	payload: CreateStatementPayload,
 	idempotencyKey: string,
-): Promise<CreditCardStatementResponse> {
-	return apiPost<CreditCardStatementResponse>(
+): Promise<CreditCardStatementMutationResponse> {
+	return apiPost<CreditCardStatementMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/statements`,
 		payload,
 		{
@@ -190,8 +192,8 @@ export async function updateCreditCardStatement(
 	statementId: string,
 	payload: UpdateStatementPayload,
 	idempotencyKey: string,
-): Promise<CreditCardStatementResponse> {
-	return apiPost<CreditCardStatementResponse>(
+): Promise<CreditCardStatementMutationResponse> {
+	return apiPost<CreditCardStatementMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/statements/${encodeURIComponent(statementId)}`,
 		payload,
 		{
@@ -207,8 +209,8 @@ export async function voidCreditCardStatement(
 	statementId: string,
 	payload: VoidStatementPayload,
 	idempotencyKey: string,
-): Promise<CreditCardStatementResponse> {
-	return apiPost<CreditCardStatementResponse>(
+): Promise<CreditCardStatementMutationResponse> {
+	return apiPost<CreditCardStatementMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/statements/${encodeURIComponent(statementId)}/void`,
 		payload,
 		{
@@ -224,8 +226,8 @@ export async function payCreditCardStatement(
 	statementId: string,
 	payload: PayStatementPayload,
 	idempotencyKey: string,
-): Promise<{ statement: CreditCardStatementItem; [key: string]: unknown }> {
-	return apiPost<{ statement: CreditCardStatementItem }>(
+): Promise<CreditCardStatementMutationResponse> {
+	return apiPost<CreditCardStatementMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/statements/${encodeURIComponent(statementId)}/pay`,
 		payload,
 		{
@@ -241,8 +243,8 @@ export async function reopenCreditCardStatement(
 	statementId: string,
 	payload: ReopenStatementPayload,
 	idempotencyKey: string,
-): Promise<{ statement: CreditCardStatementItem }> {
-	return apiPost<{ statement: CreditCardStatementItem }>(
+): Promise<CreditCardStatementMutationResponse> {
+	return apiPost<CreditCardStatementMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/statements/${encodeURIComponent(statementId)}/reopen`,
 		payload,
 		{
@@ -306,8 +308,8 @@ export async function updateCreditCardPurchase(
 	purchaseId: string,
 	payload: UpdatePurchasePayload,
 	idempotencyKey: string,
-): Promise<CreditCardPurchaseResponse> {
-	return apiPost<CreditCardPurchaseResponse>(
+): Promise<CreditCardPurchaseMutationResponse> {
+	return apiPost<CreditCardPurchaseMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/purchases/${encodeURIComponent(purchaseId)}`,
 		payload,
 		{
@@ -323,8 +325,8 @@ export async function voidCreditCardPurchase(
 	purchaseId: string,
 	payload: VoidPurchasePayload,
 	idempotencyKey: string,
-): Promise<CreditCardPurchaseResponse> {
-	return apiPost<CreditCardPurchaseResponse>(
+): Promise<CreditCardPurchaseMutationResponse> {
+	return apiPost<CreditCardPurchaseMutationResponse>(
 		`/credit-cards/${encodeURIComponent(cardId)}/purchases/${encodeURIComponent(purchaseId)}/void`,
 		payload,
 		{

@@ -19,10 +19,13 @@ import type {
 	CreateIncomeSourcePayload,
 	CreateProductLedgerAccountPayload,
 	IncomeEntitlementItem,
+	IncomeEntitlementMutationResponse,
 	IncomeEntitlementsResponse,
 	IncomeReceiptItem,
+	IncomeReceiptMutationResponse,
 	IncomeReceiptSettlementResponse,
 	IncomeReceiptsResponse,
+	IncomeSettlementMutationResponse,
 	IncomeSourcesResponse,
 	MonthlyReferenceIncomeResponse,
 	ProductIncomeSourceItem,
@@ -180,20 +183,24 @@ export async function fetchIncomeEntitlement(
 export async function createIncomeEntitlement(
 	payload: CreateIncomeEntitlementPayload,
 	idempotencyKey: string,
-): Promise<IncomeEntitlementItem> {
-	return apiPost<IncomeEntitlementItem>("/income/entitlements", payload, {
-		headers: {
-			"Idempotency-Key": idempotencyKey,
+): Promise<IncomeEntitlementMutationResponse> {
+	return apiPost<IncomeEntitlementMutationResponse>(
+		"/income/entitlements",
+		payload,
+		{
+			headers: {
+				"Idempotency-Key": idempotencyKey,
+			},
 		},
-	});
+	);
 }
 
 export async function reviseIncomeEntitlement(
 	entitlementId: string,
 	payload: ReviseIncomeEntitlementPayload,
 	idempotencyKey: string,
-): Promise<IncomeEntitlementItem> {
-	return apiPost<IncomeEntitlementItem>(
+): Promise<IncomeEntitlementMutationResponse> {
+	return apiPost<IncomeEntitlementMutationResponse>(
 		`/income/entitlements/${encodeURIComponent(entitlementId)}/revisions`,
 		payload,
 		{
@@ -208,8 +215,8 @@ export async function voidIncomeEntitlement(
 	entitlementId: string,
 	payload: VoidIncomeEntitlementPayload,
 	idempotencyKey: string,
-): Promise<IncomeEntitlementItem> {
-	return apiPost<IncomeEntitlementItem>(
+): Promise<IncomeEntitlementMutationResponse> {
+	return apiPost<IncomeEntitlementMutationResponse>(
 		`/income/entitlements/${encodeURIComponent(entitlementId)}/void`,
 		payload,
 		{
@@ -270,8 +277,8 @@ export async function fetchIncomeReceipt(
 export async function createIncomeReceipt(
 	payload: CreateIncomeReceiptPayload,
 	idempotencyKey: string,
-): Promise<IncomeReceiptItem> {
-	return apiPost<IncomeReceiptItem>("/income/receipts", payload, {
+): Promise<IncomeReceiptMutationResponse> {
+	return apiPost<IncomeReceiptMutationResponse>("/income/receipts", payload, {
 		headers: {
 			"Idempotency-Key": idempotencyKey,
 		},
@@ -282,8 +289,8 @@ export async function reviseIncomeReceipt(
 	incomeReceiptId: string,
 	payload: ReviseIncomeReceiptPayload,
 	idempotencyKey: string,
-): Promise<IncomeReceiptItem> {
-	return apiPost<IncomeReceiptItem>(
+): Promise<IncomeReceiptMutationResponse> {
+	return apiPost<IncomeReceiptMutationResponse>(
 		`/income/receipts/${encodeURIComponent(incomeReceiptId)}/revisions`,
 		payload,
 		{
@@ -298,8 +305,8 @@ export async function voidIncomeReceipt(
 	incomeReceiptId: string,
 	payload: VoidIncomeReceiptPayload,
 	idempotencyKey: string,
-): Promise<IncomeReceiptItem> {
-	return apiPost<IncomeReceiptItem>(
+): Promise<IncomeReceiptMutationResponse> {
+	return apiPost<IncomeReceiptMutationResponse>(
 		`/income/receipts/${encodeURIComponent(incomeReceiptId)}/void`,
 		payload,
 		{
@@ -333,8 +340,8 @@ export async function createIncomeSettlement(
 	incomeReceiptId: string,
 	payload: CreateIncomeSettlementPayload,
 	idempotencyKey: string,
-): Promise<IncomeReceiptSettlementResponse> {
-	return apiPost<IncomeReceiptSettlementResponse>(
+): Promise<IncomeSettlementMutationResponse> {
+	return apiPost<IncomeSettlementMutationResponse>(
 		`/income/receipts/${encodeURIComponent(incomeReceiptId)}/settlement`,
 		payload,
 		{
@@ -349,8 +356,8 @@ export async function reviseIncomeSettlement(
 	incomeReceiptId: string,
 	payload: ReviseIncomeSettlementPayload,
 	idempotencyKey: string,
-): Promise<IncomeReceiptSettlementResponse> {
-	return apiPost<IncomeReceiptSettlementResponse>(
+): Promise<IncomeSettlementMutationResponse> {
+	return apiPost<IncomeSettlementMutationResponse>(
 		`/income/receipts/${encodeURIComponent(incomeReceiptId)}/settlement/revisions`,
 		payload,
 		{

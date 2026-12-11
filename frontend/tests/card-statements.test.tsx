@@ -334,7 +334,13 @@ describe("F5 Card Statements & Payment Lifecycle", () => {
 		const mockPay = vi
 			.spyOn(creditCardsApi, "payCreditCardStatement")
 			.mockResolvedValue({
-				statement: { ...statement, status: "PAID" },
+				statementId: statement.statementId,
+				revisionId: "rev-mock",
+				revisionNo: statement.revisionNo + 1,
+				operation: "PAY",
+				status: "PAID",
+				idempotentReplay: false,
+				snapshot: {},
 			});
 
 		const onSuccess = vi.fn();
@@ -433,7 +439,13 @@ describe("F5 Card Statements & Payment Lifecycle", () => {
 			.spyOn(creditCardsApi, "payCreditCardStatement")
 			.mockRejectedValueOnce(new TypeError("Failed to fetch")) // Uncertain network failure!
 			.mockResolvedValueOnce({
-				statement: { ...statement, status: "PAID" },
+				statementId: statement.statementId,
+				revisionId: "rev-mock",
+				revisionNo: statement.revisionNo + 1,
+				operation: "PAY",
+				status: "PAID",
+				idempotentReplay: false,
+				snapshot: {},
 			});
 
 		render(
@@ -501,7 +513,13 @@ describe("F5 Card Statements & Payment Lifecycle", () => {
 		const mockReopen = vi
 			.spyOn(creditCardsApi, "reopenCreditCardStatement")
 			.mockResolvedValue({
-				statement: { ...paidStatement, status: "OPEN" },
+				statementId: paidStatement.statementId,
+				revisionId: "rev-mock",
+				revisionNo: paidStatement.revisionNo + 1,
+				operation: "REOPEN_PAYMENT",
+				status: "OPEN",
+				idempotentReplay: false,
+				snapshot: {},
 			});
 
 		const onSuccess = vi.fn();

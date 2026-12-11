@@ -26,6 +26,11 @@ import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
+import {
+	PostWriteError,
+	requireId,
+	runAfterWrite,
+} from "../../../lib/post-write";
 import { MoneyInput } from "../../common/MoneyInput";
 
 export interface StatementFormProps {
@@ -33,7 +38,7 @@ export interface StatementFormProps {
 	cardId: string;
 	statementId?: string | undefined;
 	statement?: CreditCardStatementItem | undefined;
-	onSuccess?: ((statement: CreditCardStatementItem) => void) | undefined;
+	onSuccess?: ((result: { statementId: string }) => void) | undefined;
 	onCancel?: (() => void) | undefined;
 }
 
@@ -187,18 +192,20 @@ export function StatementForm({
 					idempotencyKeyRef.current,
 				);
 
-				await Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: ["card-statements", cardId],
-					}),
-					queryClient.invalidateQueries({
-						queryKey: ["credit-card", cardId],
-					}),
-					queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
-					queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] }),
-				]);
-
-				if (onSuccess) onSuccess(res.statement);
+				await runAfterWrite(async () => {
+					await Promise.all([
+						queryClient.invalidateQueries({
+							queryKey: ["card-statements", cardId],
+						}),
+						queryClient.invalidateQueries({
+							queryKey: ["credit-card", cardId],
+						}),
+						queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
+						queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] }),
+					]);
+					requireId(res.statementId);
+					if (onSuccess) onSuccess(res);
+				});
 			} else {
 				const targetId = statement?.statementId || statementId;
 				if (!targetId || !statement) {
@@ -219,24 +226,26 @@ export function StatementForm({
 					idempotencyKeyRef.current,
 				);
 
-				await Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: ["card-statements", cardId],
-					}),
-					queryClient.invalidateQueries({
-						queryKey: ["statement", cardId, targetId],
-					}),
-					queryClient.invalidateQueries({
-						queryKey: ["statement-readiness", cardId, targetId],
-					}),
-					queryClient.invalidateQueries({
-						queryKey: ["credit-card", cardId],
-					}),
-					queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
-					queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] }),
-				]);
+				await runAfterWrite(async () => {
+					await Promise.all([
+						queryClient.invalidateQueries({
+							queryKey: ["card-statements", cardId],
+						}),
+						queryClient.invalidateQueries({
+							queryKey: ["statement", cardId, targetId],
+						}),
+						queryClient.invalidateQueries({
+							queryKey: ["statement-readiness", cardId, targetId],
+						}),
+						queryClient.invalidateQueries({
+							queryKey: ["credit-card", cardId],
+						}),
+						queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
+						queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] }),
+					]);
 
-				if (onSuccess) onSuccess(res.statement);
+					if (onSuccess) onSuccess(res);
+				});
 			}
 		} catch (err) {
 			if (
@@ -245,7 +254,9 @@ export function StatementForm({
 			) {
 				setRevisionConflict(true);
 			}
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(
+				err instanceof PostWriteError ? err.message : mapCreditCardError(err),
+			);
 		} finally {
 			setIsSubmitting(false);
 		}
