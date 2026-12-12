@@ -35,7 +35,10 @@ import {
 	voidCreditCardPurchase,
 	voidCreditCardPurchaseInTransaction,
 	voidCreditCardPurchaseWithSplit,
+	getCreditCardPurchase,
 } from "../src/credit-cards/purchases.ts";
+import { createLedgerAccount } from "../src/ledger/accounts.ts";
+import { recordPersonReceivableSettlement } from "../src/people/settlements.ts";
 import { extractErrorCauseChain } from "../src/credit-cards/boundary.ts";
 import { createPerson } from "../src/people/people.ts";
 import { postJournalEntry } from "../src/ledger/posting.ts";
@@ -253,6 +256,21 @@ async function section(
 }
 
 const D = (s: string) => new Date(s);
+
+async function sharedFixture(ctx: Ctx) {
+	const person = await createPerson({
+		db: ctx.db, userId: USER, displayName: "Friend", relationship: "FRIEND",
+		occurredAt: D("2026-12-01T10:00:00Z"), idempotencyKey: key("person"),
+	});
+	const shared = await recordSharedCreditCardPurchase({
+		db: ctx.db, userId: USER, cardId: ctx.cardId, amount: "1000.00",
+		purchaseCategory: "DISCRETIONARY_SPEND", merchant: "Dinner", description: "Group",
+		occurredAt: D("2026-12-11T09:00:00Z"), purchaseIdempotencyKey: key("sp"),
+		splitMethod: "EQUAL", participants: [{ personId: person.person.personId }],
+		splitIdempotencyKey: key("ss"),
+	} as never);
+	return { shared, person };
+}
 
 async function crossDateCase(
 	label: string,
@@ -546,6 +564,187 @@ async function main() {
 		const obl = (await ctx.pg.query<{ operation: string }>(
 			`select r.operation from person_obligation_revisions r order by r.revision_no desc limit 1`)).rows[0]?.operation;
 		eq(obl, "VOID", "linked person obligation is VOID after the coordinated void");
+	});
+
+	// ---- Section F (INT-02): coordinated shared purchase + split VOID, real domain path.
+	// Same day and later day. Every effect is read from the database: canonical
+	// transaction revisions, per-account ledger balances (liability, personal
+	// expense, external receivable), reversal journals, split and obligation state.
+	for (const [label, voidTs] of [
+		["same day", D("2026-12-11T18:00:00Z")],
+		["next day", D("2026-12-12T09:00:00Z")],
+	] as const) {
+		await section(`INT-02 shared purchase void, ${label}`, async (ctx) => {
+			const { shared, person } = await sharedFixture(ctx);
+			const before = await ledgerTotals(ctx.pg);
+			const nonZeroBefore = Object.values(before.net).filter((n) => n !== 0n).length;
+			eq(nonZeroBefore >= 3, true, `${label}: liability, personal expense and receivable accounts all carry a balance before void`, `(${nonZeroBefore} accounts)`);
+			const readBefore = await getCreditCardPurchase({ db: ctx.db, userId: USER, eventId: shared.purchase.eventId });
+			eq(readBefore.personalExpenseAmount, "500.00", `${label}: personal consumption is 500.00 before`);
+			eq(readBefore.externalReceivableAmount, "500.00", `${label}: external receivable is 500.00 before`);
+			const entriesBefore = Number((await ctx.pg.query<{ c: string }>("select count(*)::text c from journal_entries")).rows[0]?.c);
+
+			const kvp = key("vp");
+			const kvs = key("vs");
+			const res = await voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+				splitExpectedRevisionNo: shared.split.revisionNo,
+				purchaseIdempotencyKey: kvp, splitIdempotencyKey: kvs,
+				occurredAt: voidTs,
+			} as never);
+			eq(res.purchase.status, "VOID", `${label}: purchase is VOID`);
+			eq(res.idempotentReplay, false, `${label}: first call is not a replay`);
+
+			const after = await ledgerTotals(ctx.pg);
+			eq(after.balanced, true, `${label}: ledger debits == credits`);
+			eq(Object.values(after.net).every((n) => n === 0n), true, `${label}: liability, expense and receivable accounts all net to zero`);
+			const unbalanced = (await ctx.pg.query<{ c: string }>(
+				`select count(*)::text c from (select journal_entry_id from journal_lines group by journal_entry_id having sum(debit) <> sum(credit)) x`)).rows[0]?.c;
+			eq(unbalanced, "0", `${label}: every journal entry is individually balanced`);
+			const entriesAfter = Number((await ctx.pg.query<{ c: string }>("select count(*)::text c from journal_entries")).rows[0]?.c);
+			eq(entriesAfter, entriesBefore * 2, `${label}: exactly one reversal entry per original entry`, `(${entriesBefore} -> ${entriesAfter})`);
+
+			const canon = (await ctx.pg.query<{ operation: string }>(
+				`select r.operation from transaction_revisions r join credit_card_liability_events e on e.canonical_transaction_id = r.transaction_id
+				  where e.id = $1 order by r.revision_no desc limit 1`, [shared.purchase.eventId])).rows[0]?.operation;
+			eq(canon, "VOID", `${label}: canonical transaction latest revision is VOID`);
+			const readAfter = await getCreditCardPurchase({ db: ctx.db, userId: USER, eventId: shared.purchase.eventId });
+			eq(readAfter.status, "VOID", `${label}: card liability projection reads VOID`);
+			const splitOps = (await ctx.pg.query<{ operation: string }>("select operation from credit_card_purchase_split_revisions order by revision_no")).rows.map((r) => r.operation);
+			eq(JSON.stringify(splitOps), JSON.stringify(["CREATE", "VOID"]), `${label}: split chain is CREATE then VOID`);
+			const oblOps = (await ctx.pg.query<{ operation: string }>("select operation from person_obligation_revisions order by revision_no")).rows.map((r) => r.operation);
+			eq(oblOps[oblOps.length - 1], "VOID", `${label}: person obligation (external receivable) is VOID`);
+			void person;
+
+			// Idempotent replay: same keys and same payload add nothing.
+			const revCount = Number((await ctx.pg.query<{ c: string }>("select count(*)::text c from credit_card_liability_event_revisions")).rows[0]?.c);
+			const replay = await voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+				splitExpectedRevisionNo: shared.split.revisionNo,
+				purchaseIdempotencyKey: kvp, splitIdempotencyKey: kvs,
+				occurredAt: voidTs,
+			} as never);
+			eq(replay.idempotentReplay, true, `${label}: identical retry is an idempotent replay`);
+			eq(Number((await ctx.pg.query<{ c: string }>("select count(*)::text c from credit_card_liability_event_revisions")).rows[0]?.c), revCount, `${label}: replay adds no revision`);
+			eq(Number((await ctx.pg.query<{ c: string }>("select count(*)::text c from journal_entries")).rows[0]?.c), entriesAfter, `${label}: replay posts no journal`);
+			// Same key, different time -> refused (fingerprint covers occurredAt).
+			let conflict: unknown;
+			try {
+				await voidCreditCardPurchaseWithSplit({
+					db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+					purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+					splitExpectedRevisionNo: shared.split.revisionNo,
+					purchaseIdempotencyKey: kvp, splitIdempotencyKey: kvs,
+					occurredAt: new Date(voidTs.getTime() + 1000),
+				} as never);
+			} catch (x) {
+				conflict = x;
+			}
+			eq(typeof (conflict as { code?: string })?.code, "string", `${label}: same key with a different time is refused`, `(${(conflict as { code?: string })?.code})`);
+		});
+	}
+
+	await section("INT-02 shared purchase void is atomic on failure", async (ctx) => {
+		const { shared } = await sharedFixture(ctx);
+		const snap = async () => ({
+			rev: (await ctx.pg.query<{ c: string }>("select count(*)::text c from credit_card_liability_event_revisions")).rows[0]?.c,
+			split: (await ctx.pg.query<{ c: string }>("select count(*)::text c from credit_card_purchase_split_revisions")).rows[0]?.c,
+			obl: (await ctx.pg.query<{ c: string }>("select count(*)::text c from person_obligation_revisions")).rows[0]?.c,
+			txr: (await ctx.pg.query<{ c: string }>("select count(*)::text c from transaction_revisions")).rows[0]?.c,
+			je: (await ctx.pg.query<{ c: string }>("select count(*)::text c from journal_entries")).rows[0]?.c,
+		});
+		const before = await snap();
+		// Fail the LAST write (the ledger reversal of the purchase) after the split and
+		// obligation voids have already been written inside the same transaction.
+		await ctx.pg.query(`create function zz_block_reversal() returns trigger language plpgsql as $$
+			begin if new.reversal_of_entry_id is not null then raise exception 'injected reversal failure'; end if; return new; end $$`);
+		await ctx.pg.query("create trigger zz_block before insert on journal_entries for each row execute function zz_block_reversal()");
+		let failed: unknown;
+		try {
+			await voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+				splitExpectedRevisionNo: shared.split.revisionNo,
+				purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+				occurredAt: D("2026-12-12T09:00:00Z"),
+			} as never);
+		} catch (x) {
+			failed = x;
+		}
+		eq(failed !== undefined, true, "injected failure makes the coordinated void throw");
+		eq(JSON.stringify(await snap()), JSON.stringify(before), "nothing persisted: revisions, split, obligation, canonical and journals are unchanged");
+		const t1 = await ledgerTotals(ctx.pg);
+		eq(Object.values(t1.net).some((n) => n !== 0n) && t1.balanced, true, "ledger still shows the original balanced postings");
+		await ctx.pg.query("drop trigger zz_block on journal_entries");
+		const ok2 = await voidCreditCardPurchaseWithSplit({
+			db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+			purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+			splitExpectedRevisionNo: shared.split.revisionNo,
+			purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+			occurredAt: D("2026-12-12T09:00:00Z"),
+		} as never);
+		eq(ok2.purchase.status, "VOID", "after the fault is removed the same void succeeds");
+		const t2 = await ledgerTotals(ctx.pg);
+		eq(Object.values(t2.net).every((n) => n === 0n) && t2.balanced, true, "and the ledger then nets to zero");
+	});
+
+	await section("INT-02 existing safeguards on shared purchase void", async (ctx) => {
+		const { shared } = await sharedFixture(ctx);
+		const snapRev = async () => Number((await ctx.pg.query<{ c: string }>(
+			"select (select count(*) from credit_card_liability_event_revisions)+(select count(*) from credit_card_purchase_split_revisions)+(select count(*) from journal_entries) c")).rows[0]?.c);
+		const n0 = await snapRev();
+		// 1) Plain purchase void is refused while an active split exists.
+		let e1: unknown;
+		try { await voidAt(ctx, shared.purchase.eventId, shared.purchase.revisionNo, D("2026-12-12T09:00:00Z")); } catch (x) { e1 = x; }
+		eq((e1 as { code?: string })?.code, "CREDIT_CARD_SPLIT_CONFLICT", "uncoordinated purchase void is refused while the split is active");
+		// 2) Stale split revision is refused and nothing is written.
+		let e2: unknown;
+		try {
+			await voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+				splitExpectedRevisionNo: shared.split.revisionNo + 5,
+				purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+				occurredAt: D("2026-12-12T09:00:00Z"),
+			} as never);
+		} catch (x) { e2 = x; }
+		eq(typeof (e2 as { code?: string })?.code, "string", "stale split revision is refused", `(${(e2 as { code?: string })?.code})`);
+		// 3) Stale purchase revision is refused.
+		let e3: unknown;
+		try {
+			await voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo + 5,
+				splitExpectedRevisionNo: shared.split.revisionNo,
+				purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+				occurredAt: D("2026-12-12T09:00:00Z"),
+			} as never);
+		} catch (x) { e3 = x; }
+		eq(typeof (e3 as { code?: string })?.code, "string", "stale purchase revision is refused", `(${(e3 as { code?: string })?.code})`);
+		eq(await snapRev(), n0, "none of the refused calls wrote anything");
+		// 4) A person settlement against the obligation blocks the void (no silent unwind of settled money).
+		const asset = await createLedgerAccount({ db: ctx.db, userId: USER, code: "ASSET_T", name: "Cash", accountType: "ASSET" } as never);
+		const obl = (await ctx.pg.query<{ id: string }>("select id from person_obligations limit 1")).rows[0]?.id as string;
+		await recordPersonReceivableSettlement({
+			db: ctx.db, userId: USER, obligationId: obl, cashAmount: "100.00",
+			destinationAssetAccountId: asset.id, occurredAt: D("2026-12-11T20:00:00Z"), idempotencyKey: key("settle"),
+		} as never);
+		const n1 = await snapRev();
+		let e4: unknown;
+		try {
+			await voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+				splitExpectedRevisionNo: shared.split.revisionNo,
+				purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+				occurredAt: D("2026-12-12T09:00:00Z"),
+			} as never);
+		} catch (x) { e4 = x; }
+		console.log(`    (observed settled-obligation outcome: ${e4 ? (e4 as { code?: string }).code : "ALLOWED"})`);
+		eq(e4 !== undefined, true, "void is refused after a person settlement exists");
+		eq(await snapRev(), n1, "the refused void wrote nothing");
 	});
 
 	// ---- Section E: negative-liability protection still effective.
