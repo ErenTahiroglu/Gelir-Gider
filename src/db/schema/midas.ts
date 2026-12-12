@@ -36,8 +36,7 @@ export const SINGLETON_BUCKET_TYPES: readonly MidasBucketType[] = [
 /**
  * SQL `IN (...)` list literal for the singleton bucket types, derived from
  * `SINGLETON_BUCKET_TYPES` so the DB check constraint / partial unique index
- * predicate (migration 0061) and the `ON CONFLICT` predicate in
- * `src/midas/service.ts` stay in lockstep with the constant.
+ * predicate (migration 0061) stays in lockstep with the constant.
  */
 export const SINGLETON_BUCKET_TYPES_SQL_LIST = SINGLETON_BUCKET_TYPES.map(
 	(t) => `'${t}'`,

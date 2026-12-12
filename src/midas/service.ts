@@ -13,7 +13,6 @@ import {
 	midasAllocationTransfers,
 	midasBuckets,
 	SINGLETON_BUCKET_TYPES,
-	SINGLETON_BUCKET_TYPES_SQL_LIST,
 } from "../db/schema/midas";
 import {
 	formatSignedCentsToMoney,
@@ -1124,10 +1123,10 @@ export interface EnsureMidasSingletonBucketInTransactionParams {
  * Ensures a per-Midas-account singleton bucket (e.g. MEDIUM_TERM_RESERVE,
  * INCOME_BUFFER, PENDING_LONG_TERM) exists at a deterministic code, without
  * ever relying on catching a raw unique-constraint violation inside the
- * current transaction. Uses `ON CONFLICT ... DO NOTHING` against the partial
- * singleton-type unique index (`midas_buckets_singleton_type_idx`) -- which
- * never raises a Postgres error and therefore never aborts the surrounding
- * transaction -- then re-reads and independently validates the existing row
+ * current transaction. Uses `ON CONFLICT DO NOTHING` with no target, so a
+ * conflict on either unique index (singleton type, or account + code) never
+ * raises a Postgres error and never aborts the surrounding transaction. It
+ * then re-reads by type and independently validates the existing row
  * (same user, same Midas account, same bucket type, same deterministic
  * code/name contract) before returning it. Mirrors
  * `ensureDeterministicLedgerAccountInTransaction`'s safe-provisioning shape.
@@ -1191,18 +1190,11 @@ export async function ensureMidasSingletonBucketInTransaction({
 			name: trimmedName,
 			bucketType,
 		})
-		.onConflictDoNothing({
-			target: [midasBuckets.midasAccountId, midasBuckets.bucketType],
-			// Must match the `midas_buckets_singleton_type_idx` partial unique
-			// index predicate VERBATIM for ON CONFLICT inference to resolve it.
-			// Inlined (sql.raw) rather than parameterized so Postgres can prove
-			// the predicates equal; the list is a compile-time constant derived
-			// from SINGLETON_BUCKET_TYPES, so a new singleton type is covered
-			// automatically.
-			where: sql`${midasBuckets.bucketType} IN (${sql.raw(
-				SINGLETON_BUCKET_TYPES_SQL_LIST,
-			)})`,
-		})
+		// No conflict target: the table has TWO unique indexes, (account, type)
+		// for singletons and (account, code). Naming only one lets a concurrent
+		// insert trip the other with a raw 23505. Any conflict ends here, and
+		// the re-select and contract check below decide what it means.
+		.onConflictDoNothing()
 		.returning();
 
 	const row =
@@ -1732,10 +1724,6 @@ export async function listMidasAllocationTransfers({
  * one on their Midas account when none exists. Selects by TYPE first so a bucket
  * created under another code is returned as-is. Creates no transfer and moves
  * no money.
- *
- * Retries once on a unique violation: under real concurrency the loser can hit
- * `midas_buckets_account_code_idx`, which the helper's ON CONFLICT (bucket
- * type) does not cover. The winner has committed by then.
  */
 export async function ensureCoreEmergencyFundBucket(params: {
 	db: Database;
@@ -1747,34 +1735,26 @@ export async function ensureCoreEmergencyFundBucket(params: {
 		params.midasAccountId,
 		"midasAccountId",
 	);
-	const attempt = () =>
-		params.db.transaction(async (tx) => {
-			const [existing] = await tx
-				.select()
-				.from(midasBuckets)
-				.where(
-					and(
-						eq(midasBuckets.userId, userId),
-						eq(midasBuckets.midasAccountId, midasAccountId),
-						eq(midasBuckets.bucketType, "CORE_EMERGENCY_FUND"),
-					),
-				)
-				.limit(1);
-			if (existing) return existing as MidasBucketRecord;
-			return ensureMidasSingletonBucketInTransaction({
-				tx,
-				userId,
-				midasAccountId,
-				bucketType: "CORE_EMERGENCY_FUND",
-				code: "CORE_EMERGENCY_FUND",
-				name: "Acil Durum Fonu",
-			});
+	return await params.db.transaction(async (tx) => {
+		const [existing] = await tx
+			.select()
+			.from(midasBuckets)
+			.where(
+				and(
+					eq(midasBuckets.userId, userId),
+					eq(midasBuckets.midasAccountId, midasAccountId),
+					eq(midasBuckets.bucketType, "CORE_EMERGENCY_FUND"),
+				),
+			)
+			.limit(1);
+		if (existing) return existing as MidasBucketRecord;
+		return ensureMidasSingletonBucketInTransaction({
+			tx,
+			userId,
+			midasAccountId,
+			bucketType: "CORE_EMERGENCY_FUND",
+			code: "CORE_EMERGENCY_FUND",
+			name: "Acil Durum Fonu",
 		});
-	try {
-		return await attempt();
-	} catch (err) {
-		const e = err as { code?: string; cause?: { code?: string } };
-		if ((e.code ?? e.cause?.code) !== "23505") throw err;
-		return await attempt();
-	}
+	});
 }

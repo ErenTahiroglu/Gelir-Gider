@@ -11,6 +11,7 @@ import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import {
 	createMidasAccount,
 	ensureCoreEmergencyFundBucket,
+	ensureMidasSingletonBucketInTransaction,
 } from "../src/midas/service.ts";
 
 /**
@@ -83,7 +84,10 @@ const code = (reason: unknown) => {
  * behind the lock, then releases them together.
  */
 async function race<T>(
-	table: "midas_buckets" | "budget_v2_basic_living_config_revisions",
+	table:
+		| "midas_accounts"
+		| "midas_buckets"
+		| "budget_v2_basic_living_config_revisions",
 	start: () => Promise<T>[],
 ): Promise<PromiseSettledResult<T>[]> {
 	await admin.query("BEGIN");
@@ -102,6 +106,10 @@ async function race<T>(
 }
 
 const bucketOutcomes = new Set<string>();
+const linkOutcomes = new Set<string>();
+// The other two callers of the shared singleton helper: the Midas setup route
+// (PENDING_LONG_TERM) and Month Close (MEDIUM_TERM_RESERVE).
+const helperOutcomes = new Set<string>();
 const targetOutcomes = new Set<string>();
 
 for (let i = 0; i < ROUNDS; i++) {
@@ -117,11 +125,56 @@ for (let i = 0; i < ROUNDS; i++) {
 		name: "Midas",
 		accountType: "ASSET",
 	});
-	const account = await createMidasAccount({
-		db: first,
-		userId,
-		ledgerAccountId: ledger.id,
-	});
+	// A double submit of the link request.
+	const links = await race("midas_accounts", () =>
+		[first, second].map((db) =>
+			createMidasAccount({ db, userId, ledgerAccountId: ledger.id }),
+		),
+	);
+	const linked = links.flatMap((r) =>
+		r.status === "fulfilled" ? [r.value] : [],
+	);
+	linkOutcomes.add(
+		linked.length === 2 && linked[0]?.id === linked[1]?.id
+			? "one-account"
+			: links
+					.map((r) => (r.status === "fulfilled" ? "ok" : code(r.reason)))
+					.join("+"),
+	);
+	const account = linked[0];
+	if (!account) throw new Error("no Midas account");
+
+	for (const [bucketType, name] of [
+		["PENDING_LONG_TERM", "Pending Long-Term Investment"],
+		["MEDIUM_TERM_RESERVE", "Medium Term Reserve"],
+	] as const) {
+		const results = await race("midas_buckets", () =>
+			[first, second].map((db) =>
+				// biome-ignore lint/suspicious/noExplicitAny: driver transaction
+				db.transaction((tx: any) =>
+					ensureMidasSingletonBucketInTransaction({
+						tx,
+						userId,
+						midasAccountId: account.id,
+						bucketType,
+						code: bucketType,
+						name,
+					}),
+				),
+			),
+		);
+		const rows = results.flatMap((r) =>
+			r.status === "fulfilled" ? [r.value as { id: string }] : [],
+		);
+		helperOutcomes.add(
+			rows.length === 2 && rows[0]?.id === rows[1]?.id
+				? "one-bucket"
+				: results
+						.map((r) => (r.status === "fulfilled" ? "ok" : code(r.reason)))
+						.sort()
+						.join("+"),
+		);
+	}
 
 	const buckets = await race("midas_buckets", () =>
 		[first, second].map((db) =>
@@ -186,6 +239,46 @@ for (let i = 0; i < ROUNDS; i++) {
 	);
 }
 
+// A bucket of ANOTHER type already holds the code: a domain error, not a raw
+// unique violation and not a silent success.
+const clashUser = crypto.randomUUID();
+await admin.query(
+	"insert into users (id, display_name, currency, timezone, auth_initialized_at) values ($1,'U','TRY','Europe/Istanbul',now())",
+	[clashUser],
+);
+const clashLedger = await createLedgerAccount({
+	db: first,
+	userId: clashUser,
+	code: "MIDAS_CASH",
+	name: "Midas",
+	accountType: "ASSET",
+});
+const clashAccount = await createMidasAccount({
+	db: first,
+	userId: clashUser,
+	ledgerAccountId: clashLedger.id,
+});
+await admin.query(
+	"insert into midas_buckets (user_id, midas_account_id, code, name, bucket_type) values ($1,$2,'INCOME_BUFFER','x','SHORT_TERM_GOAL')",
+	[clashUser, clashAccount.id],
+);
+const clash = await first
+	// biome-ignore lint/suspicious/noExplicitAny: driver transaction
+	.transaction((tx: any) =>
+		ensureMidasSingletonBucketInTransaction({
+			tx,
+			userId: clashUser,
+			midasAccountId: clashAccount.id,
+			bucketType: "INCOME_BUFFER",
+			code: "INCOME_BUFFER",
+			name: "Income Buffer",
+		}),
+	)
+	.then(
+		() => "ok",
+		(err: unknown) => code(err),
+	);
+
 await Promise.all(pools.map((p) => p.end()));
 await admin.end();
 
@@ -198,7 +291,19 @@ const bucketsOk = [...bucketOutcomes].join() === "one-bucket";
 console.log(
 	`${bucketsOk ? "PASS" : "FAIL"}: concurrent emergency bucket -> ${[...bucketOutcomes].join(", ")}`,
 );
+const linkOk = [...linkOutcomes].join() === "one-account";
+const helperOk = [...helperOutcomes].join() === "one-bucket";
+const clashOk = clash === "MIDAS_INVALID_STATE";
+console.log(
+	`${linkOk ? "PASS" : "FAIL"}: concurrent Midas link -> ${[...linkOutcomes].join(", ")}`,
+);
+console.log(
+	`${helperOk ? "PASS" : "FAIL"}: concurrent singleton helper -> ${[...helperOutcomes].join(", ")}`,
+);
+console.log(`${clashOk ? "PASS" : "FAIL"}: code held by another type -> ${clash}`);
 console.log(
 	`${targetsOk ? "PASS" : "FAIL"}: concurrent target writes -> ${[...targetOutcomes].join(", ")}`,
 );
-process.exit(bucketsOk && targetsOk ? 0 : 1);
+process.exit(
+	bucketsOk && targetsOk && linkOk && helperOk && clashOk ? 0 : 1,
+);
