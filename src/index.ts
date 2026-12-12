@@ -42,7 +42,10 @@ import { spendingCategoryRouter } from "./http/spending-category-routes";
 import { transactionsRouter } from "./http/transactions-routes";
 import { runNotificationScheduler } from "./notifications/scheduler";
 import { WebPushTransport } from "./notifications/web-push";
-import { logOperationalEvent } from "./observability/logger";
+import {
+	describeErrorForLog,
+	logOperationalEvent,
+} from "./observability/logger";
 
 export const app = new Hono<{
 	Bindings: AppEnv;
@@ -137,13 +140,15 @@ app.notFound((c) => {
 });
 
 app.onError((_err, c) => {
-	console.error("app.onError caught error:", _err);
+	// Never log the raw error: driver/ORM errors embed SQL text and bound
+	// parameters. Only the class name and a code-shaped value are kept.
 	logOperationalEvent({
 		level: "error",
 		eventCode: "HTTP_REQUEST_FAILED",
 		component: "http",
 		requestId: c.get("requestId") ?? null,
 		statusCode: 500,
+		...describeErrorForLog(_err),
 	});
 	return c.json(
 		{

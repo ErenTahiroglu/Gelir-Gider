@@ -16,6 +16,10 @@ import {
 	getMonthClose,
 	previewMonthClose,
 } from "../month-close/service";
+import {
+	describeErrorForLog,
+	logOperationalEvent,
+} from "../observability/logger";
 import type { AuthVariables } from "./auth-middleware";
 import { requireAuthenticatedSession } from "./auth-middleware";
 import type { RequestIdVariables } from "./security-middleware";
@@ -42,7 +46,10 @@ function fail(c: Context<MonthCloseEnv>, code: string, status: number) {
 	return c.json(errorEnvelope(code), status as 400);
 }
 
-function mapMonthCloseDomainError(c: Context<MonthCloseEnv>, err: unknown) {
+export function mapMonthCloseDomainError(
+	c: Context<MonthCloseEnv>,
+	err: unknown,
+) {
 	const unwrapped = unwrapDomainError(err);
 	if (unwrapped instanceof MonthCloseError) {
 		switch (unwrapped.code) {
@@ -59,14 +66,25 @@ function mapMonthCloseDomainError(c: Context<MonthCloseEnv>, err: unknown) {
 			case "MONTH_CLOSE_IDEMPOTENCY_CONFLICT":
 				return fail(c, unwrapped.code, 409);
 			default:
-				console.error(
-					"mapMonthCloseDomainError unhandled MonthCloseError:",
-					unwrapped,
-				);
+				logOperationalEvent({
+					level: "error",
+					eventCode: "HTTP_REQUEST_FAILED",
+					component: "month-close",
+					requestId: c.get("requestId") ?? null,
+					statusCode: 500,
+					...describeErrorForLog(unwrapped),
+				});
 				return fail(c, "INTERNAL_ERROR", 500);
 		}
 	}
-	console.error("mapMonthCloseDomainError unhandled error:", err);
+	logOperationalEvent({
+		level: "error",
+		eventCode: "HTTP_REQUEST_FAILED",
+		component: "month-close",
+		requestId: c.get("requestId") ?? null,
+		statusCode: 500,
+		...describeErrorForLog(err),
+	});
 	return fail(c, "INTERNAL_ERROR", 500);
 }
 

@@ -39,6 +39,7 @@ import type { BackupEnvelope } from "../src/backups/crypto";
 import { envelopeKeyIdMatches } from "../src/backups/crypto";
 import { decryptAndParseBackup } from "../src/backups/verify";
 import { exportDatabaseSnapshot } from "../src/backups/export";
+import { describeErrorForLog } from "../src/observability/logger";
 import type {
 	BackupSnapshotPayload,
 	SchemaTableDescriptor,
@@ -562,7 +563,11 @@ const isDirectRun =
 
 if (isDirectRun) {
 	main().catch((err) => {
-		console.error("Restore failed:", err instanceof Error ? err.message : err);
+		// Never print err.message / err: driver errors embed SQL and bound values.
+		const { errorName, safeCode } = describeErrorForLog(err);
+		console.error(
+			`Restore failed: ${errorName}${safeCode ? ` (${safeCode})` : ""}`,
+		);
 		process.exitCode = 1;
 	});
 }

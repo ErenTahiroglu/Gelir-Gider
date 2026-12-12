@@ -10,6 +10,10 @@ import {
 import { type AppEnv, getDatabaseUrl } from "../config/env";
 import { createDatabase, type Database } from "../db/client";
 import { users } from "../db/schema/auth";
+import {
+	describeErrorForLog,
+	logOperationalEvent,
+} from "../observability/logger";
 
 export interface AuthenticatedRequestContext {
 	userId: string;
@@ -127,7 +131,17 @@ export const requireAuthenticatedSession: MiddlewareHandler<{
 			token: cookieToken,
 		});
 	} catch (err) {
-		console.error("requireAuthenticatedSession error:", err);
+		logOperationalEvent({
+			level: "error",
+			eventCode: "HTTP_REQUEST_FAILED",
+			component: "auth-session",
+			requestId:
+				((c as unknown as { get(k: string): unknown }).get("requestId") as
+					| string
+					| undefined) ?? null,
+			statusCode: 500,
+			...describeErrorForLog(err),
+		});
 		// Operational / DB error: Fail-closed with 500 without clearing browser cookie
 		return c.json(
 			{

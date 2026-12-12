@@ -36,6 +36,8 @@ export interface OperationalEvent {
 	counts?: Record<string, number> | null;
 	statusCode?: string | number | null;
 	safeCode?: string | null;
+	/** Constructor-style error name only (never the message). */
+	errorName?: string | null;
 }
 
 const ALLOWED_KEYS = new Set<string>([
@@ -48,7 +50,45 @@ const ALLOWED_KEYS = new Set<string>([
 	"counts",
 	"statusCode",
 	"safeCode",
+	"errorName",
 ]);
+
+const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+// SQLSTATE (5 chars), Node codes (ECONNRESET) and domain codes are upper case.
+const SAFE_CODE = /^[A-Z0-9_]{2,40}$/;
+
+/**
+ * Reduces an unknown thrown value to the only two facts that are safe to log:
+ * the error class name and a code-shaped identifier (PostgreSQL SQLSTATE or a
+ * domain error code). The message, stack, `cause`, SQL text, bound parameters,
+ * `detail` and connection details are never read, because driver and ORM
+ * errors embed them (for example "Failed query: ... params: ...").
+ * A value that does not look like a name or code is dropped, not truncated.
+ */
+export function describeErrorForLog(err: unknown): {
+	errorName: string;
+	safeCode: string | null;
+} {
+	if (!(err instanceof Error)) {
+		return { errorName: "NonError", safeCode: null };
+	}
+	try {
+		const errorName = SAFE_NAME.test(err.name) ? err.name : "UnknownError";
+		const raw = (err as { code?: unknown }).code;
+		const cause = (err as { cause?: unknown }).cause;
+		const causeCode =
+			cause && typeof cause === "object"
+				? (cause as { code?: unknown }).code
+				: undefined;
+		const pick = [raw, causeCode].find(
+			(v): v is string => typeof v === "string" && SAFE_CODE.test(v),
+		);
+		return { errorName, safeCode: pick ?? null };
+	} catch {
+		// A throwing getter must never break error handling.
+		return { errorName: "UnknownError", safeCode: null };
+	}
+}
 
 /**
  * Logs one structured operational event as a single JSON line. `console.log`
