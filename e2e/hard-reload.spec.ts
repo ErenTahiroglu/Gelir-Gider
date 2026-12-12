@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { authenticateOrUnlock } from "./helpers/auth";
 import { attachVirtualAuthenticator } from "./helpers/virtual-webauthn";
 
@@ -10,6 +10,29 @@ import { attachVirtualAuthenticator } from "./helpers/virtual-webauthn";
  * application HTML shell (never backend JSON 404/401) and properly render
  * the corresponding UI surfaces after authentication across desktop and mobile.
  */
+
+const UNLOCK_BUTTONS =
+	'[data-testid="unlock-passkey-button"], [data-testid="reauth-passkey-button"]';
+
+/**
+ * After a top-level navigation or reload the app boots first and only then
+ * shows either the passkey unlock/re-auth screen (a reload always returns to
+ * the Passkey-required state; see cold-passkey.spec.ts) or the requested
+ * surface. Wait for whichever appears first, then unlock if it was the lock
+ * screen.
+ *
+ * This replaces an instantaneous `isVisible({ timeout: 1500 })` probe:
+ * Playwright ignores the `timeout` option of `isVisible()` (it never waits),
+ * so the probe raced React's boot and, when it lost, the test waited 15 s for
+ * a surface that was hidden behind the lock screen (TH-02).
+ */
+async function unlockIfPrompted(page: Page, surface: Locator) {
+	const unlock = page.locator(UNLOCK_BUTTONS).first();
+	await expect(unlock.or(surface).first()).toBeVisible({ timeout: 15000 });
+	if (await unlock.isVisible()) {
+		await unlock.click();
+	}
+}
 
 interface HardReloadTarget {
 	path: string;
@@ -51,18 +74,6 @@ test.describe("Hard-Reload & Direct URL Navigation Matrix", () => {
 		// 1. Authenticate once to establish session
 		await authenticateOrUnlock(page);
 
-		// Helper to ensure unlock if prompted by passkey gate
-		async function handlePossibleUnlock() {
-			const unlockBtn = page
-				.locator(
-					'[data-testid="unlock-passkey-button"], [data-testid="reauth-passkey-button"]',
-				)
-				.first();
-			if (await unlockBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-				await unlockBtn.click();
-			}
-		}
-
 		// 2. Iterate through all major routes using direct page.goto() and page.reload()
 		for (const target of HARD_RELOAD_ROUTES) {
 			// A. Hard URL Navigation (page.goto)
@@ -79,11 +90,12 @@ test.describe("Hard-Reload & Direct URL Navigation Matrix", () => {
 				`Direct navigation to ${target.path} must return text/html, not application/json`,
 			).toContain("text/html");
 
-			// Handle passkey unlock if reauth gate prompted
-			await handlePossibleUnlock();
+			const surface = page.locator(target.surfaceSelector).first();
+
+			// Handle passkey unlock if the lock screen is shown
+			await unlockIfPrompted(page, surface);
 
 			// Ensure target UI surface renders
-			const surface = page.locator(target.surfaceSelector).first();
 			await expect(
 				surface,
 				`Surface for ${target.name} (${target.path}) must be visible after hard goto()`,
@@ -102,7 +114,7 @@ test.describe("Hard-Reload & Direct URL Navigation Matrix", () => {
 			expect(reloadResponse?.status()).toBe(200);
 			expect(reloadResponse?.headers()["content-type"] ?? "").toContain("text/html");
 
-			await handlePossibleUnlock();
+			await unlockIfPrompted(page, surface);
 
 			await expect(
 				surface,
@@ -130,17 +142,6 @@ test.describe("Hard-Reload & Direct URL Navigation Matrix", () => {
 		// 1. Authenticate and reach Dashboard
 		await authenticateOrUnlock(page);
 
-		async function handlePossibleUnlock() {
-			const unlockBtn = page
-				.locator(
-					'[data-testid="unlock-passkey-button"], [data-testid="reauth-passkey-button"]',
-				)
-				.first();
-			if (await unlockBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-				await unlockBtn.click();
-			}
-		}
-
 		// 2. Application is on /notifications
 		const notifNavResponse = await page.goto("/notifications", {
 			waitUntil: "domcontentloaded",
@@ -148,9 +149,8 @@ test.describe("Hard-Reload & Direct URL Navigation Matrix", () => {
 		expect(notifNavResponse?.status()).toBe(200);
 		expect(notifNavResponse?.headers()["content-type"] ?? "").toContain("text/html");
 
-		await handlePossibleUnlock();
-
 		const notifSurface = page.locator('[data-testid="notifications-page"]').first();
+		await unlockIfPrompted(page, notifSurface);
 		await expect(notifSurface).toBeVisible({ timeout: 15000 });
 
 		// 3. Update/new service worker is available -> reload/update activation occurs
@@ -159,7 +159,7 @@ test.describe("Hard-Reload & Direct URL Navigation Matrix", () => {
 		expect(reloadResponse?.status()).toBe(200);
 		expect(reloadResponse?.headers()["content-type"] ?? "").toContain("text/html");
 
-		await handlePossibleUnlock();
+		await unlockIfPrompted(page, notifSurface);
 
 		// 4. App returns to Notifications page
 		await expect(notifSurface).toBeVisible({ timeout: 15000 });
