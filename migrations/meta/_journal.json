@@ -561,6 +561,13 @@
       "when": 1790958000000,
       "tag": "0079_add_credential_enrollment_purpose",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1791044400000,
+      "tag": "0080_allow_cross_day_purchase_void_revision",
+      "breakpoints": true
     }
   ]
 }

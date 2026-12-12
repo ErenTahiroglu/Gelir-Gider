@@ -33,7 +33,10 @@ import {
 import { RewardError } from "../src/rewards/errors.ts";
 import { CreditCardError } from "../src/credit-cards/errors.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
-import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
+import {
+	recordCreditCardPurchase,
+	voidCreditCardPurchase,
+} from "../src/credit-cards/purchases.ts";
 import {
 	createCampaignPeriod,
 	confirmCampaignPeriod,
@@ -2042,6 +2045,94 @@ async function run() {
 		} catch (test12Err) {
 			console.error("[Test 12 Fatal Error]:", test12Err);
 			bad("Test 12 threw unexpected error", String(test12Err));
+		}
+
+		// ========================================================================
+		// TEST 13: G1E-C -- concurrent cross-day PURCHASE VOID (migration 0080)
+		// ========================================================================
+		try {
+			logOut("\n--- Test 13: G1E-C Concurrent Cross-Day Purchase VOID (Real PostgreSQL) ---");
+			const vCard = await createCreditCard({
+				db: dbA,
+				userId: USER_A,
+				code: "VOID_RACE_CARD",
+				displayName: "Void Race Card",
+				issuer: "Test Bank",
+				statementDay: 15,
+				dueDay: 25,
+				creditLimit: "10000.00",
+				occurredAt: new Date("2026-10-01T00:00:00Z"),
+				idempotencyKey: `void-race-card-${crypto.randomUUID()}`,
+			});
+			const vp = await recordCreditCardPurchase({
+				db: dbA,
+				userId: USER_A,
+				cardId: vCard.cardId,
+				amount: "100.00",
+				purchaseCategory: "MANDATORY_EXPENSE",
+				occurredAt: new Date("2026-11-01T09:00:00Z"),
+				idempotencyKey: `void-race-purchase-${crypto.randomUUID()}`,
+			});
+			const laterDay = new Date("2026-11-05T09:00:00Z");
+			// (a) two different keys race for the same revision: exactly one wins.
+			const settled = await Promise.allSettled([
+				voidCreditCardPurchase({
+					db: dbA, userId: USER_A, eventId: vp.eventId, expectedRevisionNo: vp.revisionNo,
+					occurredAt: laterDay, idempotencyKey: `void-race-a-${crypto.randomUUID()}`,
+				}),
+				voidCreditCardPurchase({
+					db: dbB, userId: USER_A, eventId: vp.eventId, expectedRevisionNo: vp.revisionNo,
+					occurredAt: laterDay, idempotencyKey: `void-race-b-${crypto.randomUUID()}`,
+				}),
+			]);
+			const won = settled.filter((r) => r.status === "fulfilled");
+			const lost = settled.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+			eq(won.length, 1, "13a: exactly one concurrent cross-day void succeeds");
+			eq(lost.length, 1, "13a: the other concurrent void is rejected");
+			chk(
+				lost[0]?.reason instanceof CreditCardError &&
+					["CREDIT_CARD_PURCHASE_NOT_ACTIVE", "CREDIT_CARD_REVISION_CONFLICT"].includes(
+						(lost[0].reason as CreditCardError).code,
+					),
+				`13a: loser gets a typed domain error (${(lost[0]?.reason as { code?: string })?.code})`,
+			);
+			const vrevs = await controlClient.query(
+				"select operation, purchase_date::text pd from credit_card_liability_event_revisions where event_id=$1 order by revision_no",
+				[vp.eventId],
+			);
+			eq(JSON.stringify(vrevs.rows.map((r: { operation: string }) => r.operation)), JSON.stringify(["CREATE", "VOID"]), "13a: exactly one VOID revision persisted");
+			eq(vrevs.rows[1]?.pd, "2026-11-01", "13a: VOID keeps the original purchase_date");
+			const led = await controlClient.query(
+				`select coalesce(sum(l.debit),0)::text d, coalesce(sum(l.credit),0)::text c
+				   from journal_lines l join journal_entries e on e.id=l.journal_entry_id
+				   join credit_card_ledger_links k on k.ledger_account_id = l.account_id
+				  where e.status='POSTED' and k.credit_card_id=$1`,
+				[vCard.cardId],
+			);
+			eq(led.rows[0]?.d, led.rows[0]?.c, "13a: card liability account debits equal credits after the single reversal (net zero)");
+
+			// (b) same key racing itself: both resolve to the same revision (replay).
+			const vp2 = await recordCreditCardPurchase({
+				db: dbA, userId: USER_A, cardId: vCard.cardId, amount: "40.00",
+				purchaseCategory: "MANDATORY_EXPENSE", occurredAt: new Date("2026-11-02T09:00:00Z"),
+				idempotencyKey: `void-race-purchase2-${crypto.randomUUID()}`,
+			});
+			const sameKey = `void-race-same-${crypto.randomUUID()}`;
+			const both = await Promise.allSettled([
+				voidCreditCardPurchase({ db: dbA, userId: USER_A, eventId: vp2.eventId, expectedRevisionNo: vp2.revisionNo, occurredAt: laterDay, idempotencyKey: sameKey }),
+				voidCreditCardPurchase({ db: dbB, userId: USER_A, eventId: vp2.eventId, expectedRevisionNo: vp2.revisionNo, occurredAt: laterDay, idempotencyKey: sameKey }),
+			]);
+			eq(both.filter((r) => r.status === "fulfilled").length, 2, "13b: same-key concurrent retries both resolve");
+			const ids = both.map((r) => (r.status === "fulfilled" ? r.value.revisionId : ""));
+			eq(ids[0] === ids[1] && ids[0] !== "", true, "13b: both return the same VOID revision");
+			const cnt = await controlClient.query(
+				"select count(*)::int c from credit_card_liability_event_revisions where event_id=$1 and operation='VOID'",
+				[vp2.eventId],
+			);
+			eq(cnt.rows[0]?.c, 1, "13b: exactly one VOID row persisted");
+		} catch (test13Err) {
+			console.error("[Test 13 Fatal Error]:", test13Err);
+			bad("Test 13 threw unexpected error", String(test13Err));
 		}
 	} catch (fatalErr) {
 		console.error("FATAL RUN ERROR:", fatalErr);

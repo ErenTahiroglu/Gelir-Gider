@@ -359,12 +359,18 @@ export function mapDbError(err: unknown, _context?: string): never {
 			"Opening balance already exists for this card",
 		);
 	}
+	// Only genuine revision-chain conflicts are reported as a stale revision. The
+	// guard trigger also raises for unrelated integrity violations (date or payload
+	// mismatch); those must NOT surface as "revision conflict", which sent users to
+	// reload a page that could never help. They fall through to the sanitized
+	// generic state error below.
 	if (
-		matchesDbConstraint(
-			err,
-			"cc_liability_event_revisions_event_rev_idx",
-			"trg_fn_guard_cc_liability_event_revision_insert",
-		)
+		matchesDbConstraint(err, "cc_liability_event_revisions_event_rev_idx") ||
+		causeChain.includes("branching forbidden") ||
+		causeChain.includes("is not predecessor of") ||
+		causeChain.includes("already has revisions") ||
+		causeChain.includes("no predecessor revision exists") ||
+		causeChain.includes("cannot create revision on void event")
 	) {
 		throw new CreditCardError(
 			"CREDIT_CARD_REVISION_CONFLICT",
