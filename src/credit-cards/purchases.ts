@@ -67,6 +67,7 @@ import {
 	validatePositiveIntegerRange,
 	validatePurchaseCategory,
 } from "./calendar";
+import { assertVoidChronology, getServerNow } from "./clock";
 import { CreditCardError } from "./errors";
 import {
 	calculateLiabilityEventCreateFingerprint,
@@ -252,7 +253,8 @@ export interface VoidCreditCardPurchaseInTransactionParams {
 	eventId: string;
 	expectedRevisionNo: number;
 	reasonNote?: string | null | undefined;
-	occurredAt: Date;
+	/** Omitted = trusted server time (INT-01). */
+	occurredAt?: Date | undefined;
 	idempotencyKey: string;
 	isCoordinatedWithSplit?: boolean | undefined;
 }
@@ -263,7 +265,8 @@ export interface VoidCreditCardPurchaseParams {
 	eventId: string;
 	expectedRevisionNo: number;
 	reasonNote?: string | null | undefined;
-	occurredAt: Date;
+	/** Omitted = trusted server time (INT-01). */
+	occurredAt?: Date | undefined;
 	idempotencyKey: string;
 }
 
@@ -1561,7 +1564,10 @@ export async function voidCreditCardPurchaseInTransaction({
 	const validUserId = validateCcCanonicalUuid(userId, "userId");
 	const validEventId = validateCcCanonicalUuid(eventId, "eventId");
 	const validExpectedRev = validateCcExpectedRevisionNo(expectedRevisionNo);
-	const validOccurredAt = validateCcOccurredAt(occurredAt);
+	// Omitted = trusted server time, resolved below ONLY on the fresh path.
+	// A replay never creates a new timestamp.
+	const explicitOccurredAt =
+		occurredAt === undefined ? undefined : validateCcOccurredAt(occurredAt);
 	const validKey = validateCcRequiredText(
 		idempotencyKey,
 		"idempotencyKey",
@@ -1588,7 +1594,7 @@ export async function voidCreditCardPurchaseInTransaction({
 			validEventId,
 			validExpectedRev,
 			validReason,
-			validOccurredAt,
+			explicitOccurredAt,
 		);
 	}
 
@@ -1687,7 +1693,7 @@ export async function voidCreditCardPurchaseInTransaction({
 			validEventId,
 			validExpectedRev,
 			validReason,
-			validOccurredAt,
+			explicitOccurredAt,
 		);
 	}
 
@@ -1719,6 +1725,17 @@ export async function voidCreditCardPurchaseInTransaction({
 			`Expected revision ${validExpectedRev} does not match current revision ${latestRev.revisionNo}`,
 		);
 	}
+
+	// INT-01 chronology (fresh path only; replays returned above): the VOID
+	// must not be earlier than the revision it cancels, and an explicit time
+	// must not be in the future of the trusted server clock.
+	const serverNow = getServerNow();
+	const validOccurredAt = explicitOccurredAt ?? serverNow;
+	assertVoidChronology({
+		occurredAt: validOccurredAt,
+		predecessorOccurredAt: latestRev.occurredAt,
+		serverNow,
+	});
 
 	if (!isCoordinatedWithSplit) {
 		const [existingSplit] = await tx
@@ -1868,8 +1885,10 @@ async function checkPurchaseVoidReplay(
 	eventId: string,
 	expectedRevisionNo: number,
 	reasonNote: string | null,
-	occurredAt: Date,
+	explicitOccurredAt: Date | undefined,
 ): Promise<CreditCardLiabilityEventLifecycleResult> {
+	// Omitted time = "whatever the server stamped on the first call".
+	const occurredAt = explicitOccurredAt ?? existingRev.occurredAt;
 	if (
 		existingRev.userId !== userId ||
 		existingRev.eventId !== eventId ||

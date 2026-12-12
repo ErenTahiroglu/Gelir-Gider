@@ -21,9 +21,7 @@ import {
 	voidCreditCardPurchase,
 	voidSharedCreditCardPurchase,
 } from "../../../api/credit-cards-api";
-import { ApiError } from "../../../api/errors";
 import { formatMoneyToTry } from "../../../lib/money";
-import { isDefiniteRejection } from "../../../lib/post-write";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { AttachSplitModal } from "./AttachSplitModal";
 
@@ -49,7 +47,6 @@ export function PurchaseDetailPage({
 	// Frozen with the idempotency key: a retry after a lost response must send the
 	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
 	// definite rejection, because nothing was stored and a fresh time is correct.
-	const occurredAtRef = useRef<string | null>(null);
 
 	const { data: cardData } = useQuery({
 		queryKey: ["credit-card", cardId],
@@ -113,9 +110,10 @@ export function PurchaseDetailPage({
 		setIsSubmittingVoid(true);
 		setVoidError(null);
 
-		// Absolute instant: no wall-clock/time-zone conversion (see CardArchiveModal).
-		occurredAtRef.current ??= new Date().toISOString();
-		const occurredAtIso = occurredAtRef.current;
+		// INT-01: no client time. The server stamps the cancellation with its
+		// trusted clock on the first call and a retry under the same key replays
+		// that stored time, so a skewed device clock can neither be rejected as
+		// "future" nor create a second timestamp.
 
 		const targetPurchaseId =
 			purchase.purchaseId ?? purchase.eventId ?? purchaseId ?? "";
@@ -130,7 +128,6 @@ export function PurchaseDetailPage({
 						expectedPurchaseRevisionNo: purchase.revisionNo,
 						expectedSplitRevisionNo: splitData?.split.revisionNo ?? 1,
 						reasonNote: voidReason.trim() || undefined,
-						occurredAt: occurredAtIso,
 					},
 					voidIdempotencyKeyRef.current,
 				);
@@ -142,7 +139,6 @@ export function PurchaseDetailPage({
 					{
 						expectedRevisionNo: purchase.revisionNo,
 						reasonNote: voidReason.trim() || undefined,
-						occurredAt: occurredAtIso,
 					},
 					voidIdempotencyKeyRef.current,
 				);
@@ -161,9 +157,6 @@ export function PurchaseDetailPage({
 
 			setIsVoidModalOpen(false);
 		} catch (err) {
-			if (err instanceof ApiError && isDefiniteRejection(err.status)) {
-				occurredAtRef.current = null;
-			}
 			setVoidError(mapCreditCardError(err));
 		} finally {
 			setIsSubmittingVoid(false);

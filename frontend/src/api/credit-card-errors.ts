@@ -77,6 +77,8 @@ export function mapCreditCardError(err: unknown): string {
 				return "Bu işlem daha önce farklı bilgilerle gönderilmiş. Lütfen formu gözden geçirin.";
 			case "CREDIT_CARD_PURCHASE_NOT_ACTIVE":
 				return "Kart harcaması aktif değil.";
+			case "CREDIT_CARD_VOID_TIME_INVALID":
+				return "İptal şu an yapılamıyor: kaydın zamanı sunucu saatinden ileride görünüyor. Kısa süre sonra tekrar deneyin.";
 			case "CREDIT_CARD_SPLIT_NOT_FOUND":
 				return "Ortak harcama paylaşımı bulunamadı.";
 			case "CREDIT_CARD_SPLIT_NOT_ACTIVE":

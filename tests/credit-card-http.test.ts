@@ -1033,6 +1033,105 @@ describe("Credit Cards Product HTTP Surface (Checkpoint 7B.3)", () => {
 			expect(body.status).toBe("VOID");
 		});
 
+		describe("INT-01 purchase VOID time", () => {
+			const existing = {
+				eventId: EVENT_ID,
+				cardId: CARD_ID,
+				userId: U1,
+				eventType: "PURCHASE",
+				status: "POSTED",
+				revisionNo: 1,
+				amount: "150.00",
+				personalExpenseAmount: "150.00",
+				externalReceivableAmount: "0.00",
+				split: null,
+				purchaseDate: "2026-09-10",
+				purchaseCategory: "MANDATORY_EXPENSE",
+				shortTermGoalId: null,
+				merchant: "Supermarket",
+				description: "Groceries",
+				installmentCount: null,
+				canonicalTransactionId: "tx-p1",
+				canonicalRevisionId: "11111111-1111-4111-8111-111111111111",
+				journalEntryId: null,
+				occurredAt: new Date("2026-09-10T12:00:00.000Z"),
+				createdAt: new Date("2026-09-10T12:00:00.000Z"),
+			} as never;
+			const post = (body: unknown) =>
+				app.request(
+					`/credit-cards/${CARD_ID}/purchases/${EVENT_ID}/void`,
+					{
+						method: "POST",
+						headers: {
+							Cookie: COOKIE,
+							Origin: ORIGIN,
+							"Content-Type": "application/json",
+							"Idempotency-Key": "purch-void-int01",
+						},
+						body: JSON.stringify(body),
+					},
+					mockEnv,
+				);
+
+			it("accepts a request without occurredAt and passes undefined to the service (server stamps the time)", async () => {
+				vi.spyOn(
+					purchasesModule,
+					"getCreditCardPurchase",
+				).mockResolvedValueOnce(existing);
+				const svc = vi
+					.spyOn(purchasesModule, "voidCreditCardPurchase")
+					.mockResolvedValueOnce({
+						eventId: EVENT_ID,
+						revisionId: "ev-rev-2",
+						revisionNo: 2,
+						operation: "VOID",
+						status: "VOID",
+						idempotentReplay: false,
+						snapshot: {},
+					} as never);
+				const res = await post({ expectedRevisionNo: 1 });
+				expect(res.status).toBe(200);
+				expect(svc.mock.calls[0]?.[0].occurredAt).toBeUndefined();
+			});
+
+			it("still rejects a malformed occurredAt with 400", async () => {
+				vi.spyOn(
+					purchasesModule,
+					"getCreditCardPurchase",
+				).mockResolvedValueOnce(existing);
+				const res = await post({
+					expectedRevisionNo: 1,
+					occurredAt: "not-a-date",
+				});
+				expect(res.status).toBe(400);
+			});
+
+			it("maps CREDIT_CARD_VOID_TIME_INVALID to 409 with a fixed safe message", async () => {
+				vi.spyOn(
+					purchasesModule,
+					"getCreditCardPurchase",
+				).mockResolvedValueOnce(existing);
+				vi.spyOn(
+					purchasesModule,
+					"voidCreditCardPurchase",
+				).mockRejectedValueOnce(
+					new CreditCardError(
+						"CREDIT_CARD_VOID_TIME_INVALID",
+						"Cancellation time is in the future (internal detail 150.00)",
+					),
+				);
+				const res = await post({
+					expectedRevisionNo: 1,
+					occurredAt: OCCURRED_AT,
+				});
+				expect(res.status).toBe(409);
+				const text = await res.text();
+				expect(text).toContain("CREDIT_CARD_VOID_TIME_INVALID");
+				expect(text).not.toContain("150.00");
+				expect(text).not.toContain("internal detail");
+			});
+		});
+
 		it("GET /credit-cards/:cardId/purchases/:id returns 404 for OPENING_BALANCE event", async () => {
 			vi.spyOn(purchasesModule, "getCreditCardPurchase").mockResolvedValueOnce({
 				eventId: EVENT_ID,

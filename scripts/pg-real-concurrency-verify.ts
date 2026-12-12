@@ -2134,6 +2134,63 @@ async function run() {
 			console.error("[Test 13 Fatal Error]:", test13Err);
 			bad("Test 13 threw unexpected error", String(test13Err));
 		}
+
+		// ========================================================================
+		// Test 14: INT-01 VOID chronology on real PostgreSQL
+		// ========================================================================
+		try {
+			logOut("\n--- Test 14: INT-01 VOID chronology (real PostgreSQL) ---");
+			const cCard = await createCreditCard({
+				db: dbA, userId: USER_A, code: "VOID_CHRONO_CARD", displayName: "Void Chrono Card",
+				issuer: "Test Bank", statementDay: 15, dueDay: 25, creditLimit: "10000.00",
+				occurredAt: new Date("2026-10-01T00:00:00Z"), idempotencyKey: `chrono-card-${crypto.randomUUID()}`,
+			});
+			const mk = (amount: string, at: string) =>
+				recordCreditCardPurchase({
+					db: dbA, userId: USER_A, cardId: cCard.cardId, amount,
+					purchaseCategory: "MANDATORY_EXPENSE", occurredAt: new Date(at),
+					idempotencyKey: `chrono-p-${crypto.randomUUID()}`,
+				});
+			const codeOf = async (fn: () => Promise<unknown>) => {
+				try { await fn(); return "OK"; } catch (x) { return (x as { code?: string })?.code ?? "ERR"; }
+			};
+			const counts = async () =>
+				(await controlClient.query(
+					`select (select count(*) from credit_card_liability_event_revisions)::int r,
+					        (select count(*) from journal_entries)::int j,
+					        (select count(*) from transaction_revisions)::int t`)).rows[0];
+
+			const c1 = await mk("70.00", "2026-11-03T09:00:00Z");
+			const before = await counts();
+			// Same real clock on both sides: a clearly future and a clearly earlier time are rejected.
+			eq(await codeOf(() => voidCreditCardPurchase({ db: dbA, userId: USER_A, eventId: c1.eventId, expectedRevisionNo: c1.revisionNo, occurredAt: new Date(Date.now() + 86_400_000), idempotencyKey: `chrono-f-${crypto.randomUUID()}` })), "CREDIT_CARD_VOID_TIME_INVALID", "14a: future-dated VOID rejected on real PG");
+			eq(await codeOf(() => voidCreditCardPurchase({ db: dbA, userId: USER_A, eventId: c1.eventId, expectedRevisionNo: c1.revisionNo, occurredAt: new Date("2026-11-03T08:59:59Z"), idempotencyKey: `chrono-e-${crypto.randomUUID()}` })), "CREDIT_CARD_VOID_TIME_INVALID", "14a: VOID earlier than the purchase rejected on real PG");
+			const after = await counts();
+			eq(JSON.stringify(after), JSON.stringify(before), "14a: rejections wrote no revision, journal entry or canonical revision");
+
+			// (b) same key, NO explicit time, raced from two connections: one VOID, both see the same stored revision/time.
+			const c2 = await mk("30.00", "2026-11-04T09:00:00Z");
+			const key = `chrono-same-${crypto.randomUUID()}`;
+			const pair = await Promise.allSettled([
+				voidCreditCardPurchase({ db: dbA, userId: USER_A, eventId: c2.eventId, expectedRevisionNo: c2.revisionNo, idempotencyKey: key }),
+				voidCreditCardPurchase({ db: dbB, userId: USER_A, eventId: c2.eventId, expectedRevisionNo: c2.revisionNo, idempotencyKey: key }),
+			]);
+			const okPair = pair.filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof voidCreditCardPurchase>>> => r.status === "fulfilled");
+			eq(okPair.length, 2, "14b: both racers of the same key resolve (one fresh, one replay)");
+			eq(new Set(okPair.map((r) => r.value.revisionId)).size, 1, "14b: both resolve to the SAME revision");
+			eq(okPair.filter((r) => r.value.idempotentReplay).length, 1, "14b: exactly one is a replay");
+			const cnt2 = await controlClient.query("select count(*)::int c from credit_card_liability_event_revisions where event_id=$1 and operation='VOID'", [c2.eventId]);
+			eq(cnt2.rows[0]?.c, 1, "14b: exactly one VOID revision persisted");
+			// (c) a later retry never creates a new timestamp.
+			const t1 = (await controlClient.query("select occurred_at::text t from credit_card_liability_event_revisions where event_id=$1 and operation='VOID'", [c2.eventId])).rows[0]?.t;
+			const again = await voidCreditCardPurchase({ db: dbA, userId: USER_A, eventId: c2.eventId, expectedRevisionNo: c2.revisionNo, idempotencyKey: key });
+			const t2 = (await controlClient.query("select occurred_at::text t from credit_card_liability_event_revisions where event_id=$1 and operation='VOID'", [c2.eventId])).rows[0]?.t;
+			eq(again.idempotentReplay, true, "14c: later retry is a replay");
+			eq(t2, t1, "14c: the stored VOID time is unchanged by the retry");
+		} catch (test14Err) {
+			console.error("[Test 14 Fatal Error]:", test14Err);
+			bad("Test 14 threw unexpected error", String(test14Err));
+		}
 	} catch (fatalErr) {
 		console.error("FATAL RUN ERROR:", fatalErr);
 		fail++;

@@ -16189,6 +16189,11 @@ async function resolverRuntime7B4() {
 			body: {
 				expectedPurchaseRevisionNo: 2,
 				expectedSplitRevisionNo: 3,
+				// This phase runs on schema 76 (before migration 0080), where a VOID
+				// time must stay on the purchase's Istanbul day. INT-01 server-time
+				// (omitted) cancellation is proven at head schema in
+				// pg-purchase-void-verify.ts.
+				occurredAt: "2026-06-04T18:00:00.000Z",
 			},
 		});
 		eqD(coordinatedVoidRes.status, 200, "7B.4-C: POST /shared-void returns 200");

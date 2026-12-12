@@ -192,6 +192,8 @@ describe("voidCreditCardPurchaseWithSplit — omitted-occurredAt retry determini
 		description: null,
 		installmentCount: null,
 		purchaseDate: "2026-06-10",
+		// Real rows always carry occurred_at (NOT NULL); INT-01 reads it.
+		occurredAt: new Date("2026-06-10T08:00:00.000Z"),
 		canonicalRevisionId: "canon-rev-1",
 	};
 
@@ -240,7 +242,7 @@ describe("voidCreditCardPurchaseWithSplit — omitted-occurredAt retry determini
 	});
 
 	// -- A. FRESH OMITTED-TIMESTAMP VOID -------------------------------------
-	it("A: fresh coordinated VOID with occurredAt omitted uses the split's effective timestamp, never a fresh wall-clock", async () => {
+	it("A: fresh coordinated VOID with occurredAt omitted reuses exactly the timestamp the split side resolved (INT-01: the split resolves trusted server time)", async () => {
 		const splitVoidSpy = stubSplitVoid(SPLIT_EFFECTIVE_AT, false);
 		stubPurchaseVoidLedgerDeps();
 		const { tx, inserted } = makeOrderedTx(freshVoidResults());

@@ -142,7 +142,7 @@ describe.each(FIXED_INSTANTS)(
 			);
 		});
 
-		it("unshared purchase void sends the exact current instant", async () => {
+		it("unshared purchase void sends NO client time (INT-01: server stamps it)", async () => {
 			vi.spyOn(creditCardsApi, "fetchCreditCard").mockResolvedValue({
 				card,
 			} as never);
@@ -166,14 +166,11 @@ describe.each(FIXED_INSTANTS)(
 			);
 			fireEvent.click(screen.getByTestId("confirm-void-purchase-btn"));
 			await waitFor(() => expect(voidFn).toHaveBeenCalledTimes(1));
-			const body = voidFn.mock.calls[0]?.[2] as { occurredAt: string };
-			expect(body.occurredAt).toBe(instant);
-			expect(formatIstanbulDateTimeLocal(new Date(body.occurredAt))).toMatch(
-				new RegExp(`^${istanbulDate}T`),
-			);
+			const body = voidFn.mock.calls[0]?.[2] as object;
+			expect("occurredAt" in body).toBe(false);
 		});
 
-		it("split void sends the exact current instant", async () => {
+		it("split void sends NO client time (INT-01: server stamps it)", async () => {
 			vi.spyOn(creditCardsApi, "fetchCreditCard").mockResolvedValue({
 				card,
 			} as never);
@@ -208,8 +205,8 @@ describe.each(FIXED_INSTANTS)(
 			if (!form) throw new Error("void split form not found");
 			fireEvent.submit(form);
 			await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-			const body = post.mock.calls[0]?.[1] as { occurredAt: string };
-			expect(body.occurredAt).toBe(instant);
+			const body = post.mock.calls[0]?.[1] as Record<string, unknown>;
+			expect("occurredAt" in body).toBe(false);
 		});
 	},
 );

@@ -37,6 +37,9 @@ import {
 	voidCreditCardPurchaseWithSplit,
 	getCreditCardPurchase,
 } from "../src/credit-cards/purchases.ts";
+import { setServerClockForTest } from "../src/credit-cards/clock.ts";
+import { voidCreditCardPurchaseSplit } from "../src/credit-cards/splits.ts";
+import { effectiveRevisionAsOf } from "../src/db/effective-revision.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import { recordPersonReceivableSettlement } from "../src/people/settlements.ts";
 import { extractErrorCauseChain } from "../src/credit-cards/boundary.ts";
@@ -291,7 +294,11 @@ async function crossDateCase(
 	});
 }
 
+/** Fixed trusted server clock for every chronology rule (no dependence on the calendar date). */
+const NOW = new Date("2027-06-01T12:00:00Z");
+
 async function main() {
+	setServerClockForTest(() => NOW);
 	console.log(
 		`== PURCHASE VOID verification (schema up to migration ${upto}${upgrade ? ", upgrade path" : ""}) ==`,
 	);
@@ -748,6 +755,191 @@ async function main() {
 		console.log(`    (observed settled-obligation outcome: ${e4 ? (e4 as { code?: string }).code : "ALLOWED"})`);
 		eq((e4 as { code?: string })?.code, "CREDIT_CARD_SPLIT_CONFLICT", "void is refused with the split conflict code after a person settlement exists");
 		eq(await snapRev(), n1, "the refused void wrote nothing");
+	});
+
+	// ---- Section G (INT-01): VOID chronology. Server clock is fixed at NOW.
+	const VOID_TIME = "CREDIT_CARD_VOID_TIME_INVALID";
+	const codeOf = async (fn: () => Promise<unknown>) => {
+		try {
+			await fn();
+			return "OK";
+		} catch (x) {
+			return (x as { code?: string })?.code ?? "ERR";
+		}
+	};
+	const T0 = D("2026-11-01T10:00:00Z");
+	const dbFingerprint = async (pg: PGlite) => {
+		const tables = (await pg.query<{ t: string }>(
+			"select table_name t from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1")).rows.map((r) => r.t);
+		const out: Record<string, string> = {};
+		for (const t of tables) {
+			out[t] = (await pg.query<{ h: string }>(
+				`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h from "${t}" x`)).rows[0]?.h ?? "";
+		}
+		return out;
+	};
+	const changedTables = (a: Record<string, string>, b: Record<string, string>) =>
+		Object.keys(b).filter((k) => a[k] !== b[k]).sort();
+
+	await section("INT-01 valid cancellations (delayed, equal, cross-month/year, Istanbul edge)", async (ctx) => {
+		for (const [label, created, voided] of [
+			["same day", "2026-11-01T10:00:00Z", "2026-11-01T18:00:00Z"],
+			["next day", "2026-11-01T10:00:00Z", "2026-11-02T09:00:00Z"],
+			["cross month", "2026-10-31T10:00:00Z", "2026-11-02T09:00:00Z"],
+			["cross year", "2026-12-31T10:00:00Z", "2027-01-02T09:00:00Z"],
+			["delayed by months (valid historical)", "2026-11-01T10:00:00Z", "2027-03-15T09:00:00Z"],
+			["equal to predecessor", "2026-11-03T10:00:00Z", "2026-11-03T10:00:00Z"],
+			["Istanbul midnight, before", "2026-11-04T20:59:59Z", "2026-11-04T21:00:01Z"],
+			["equal to the server clock", "2026-11-05T10:00:00Z", NOW.toISOString()],
+		] as const) {
+			const p = await purchase(ctx, D(created));
+			const r = await voidAt(ctx, p.eventId, p.revisionNo, D(voided));
+			eq(r.status, "VOID", `${label}: accepted`);
+		}
+		const t = await ledgerTotals(ctx.pg);
+		eq(t.balanced && Object.values(t.net).every((n) => n === 0n), true, "valid cancellations leave the ledger balanced and netted to zero");
+	});
+
+	await section("INT-01 rejected: earlier than predecessor, after an update, and future", async (ctx) => {
+		const p = await purchase(ctx, T0);
+		const before = await dbFingerprint(ctx.pg);
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, new Date(T0.getTime() - 1))), VOID_TIME, "1 ms before the predecessor is rejected");
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, D("2026-10-31T10:00:00Z"))), VOID_TIME, "a day before the predecessor is rejected");
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, new Date(NOW.getTime() + 1))), VOID_TIME, "1 ms after the server clock is rejected");
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, D("2027-12-01T00:00:00Z"))), VOID_TIME, "a far-future time is rejected");
+		const after = await dbFingerprint(ctx.pg);
+		eq(JSON.stringify(changedTables(before, after)), "[]", "rejected requests change no table at all (atomic)");
+		const ok = await voidAt(ctx, p.eventId, p.revisionNo, T0);
+		eq(ok.status, "VOID", "the same purchase can still be cancelled with a valid time afterwards");
+
+		const q = await purchase(ctx, D("2026-11-10T10:00:00Z"));
+		const u = await updateCreditCardPurchase({
+			db: ctx.db, userId: USER, eventId: q.eventId, expectedRevisionNo: q.revisionNo,
+			amount: "100.00", purchaseCategory: "MANDATORY_EXPENSE", merchant: "Shop2", description: "d",
+			occurredAt: D("2026-11-12T10:00:00Z"), idempotencyKey: key("upd"),
+		} as never);
+		eq(await codeOf(() => voidAt(ctx, q.eventId, u.revisionNo, D("2026-11-11T10:00:00Z"))), VOID_TIME, "earlier than the latest UPDATE (not just the CREATE) is rejected");
+		eq(await codeOf(() => voidAt(ctx, q.eventId, u.revisionNo, D("2026-11-12T10:00:00Z"))), "OK", "equal to the latest UPDATE is accepted");
+	});
+
+	await section("INT-01 server-generated time, replay and lost response", async (ctx) => {
+		const p = await purchase(ctx, T0);
+		const k = key("void-omit");
+		const first = await voidCreditCardPurchase({
+			db: ctx.db, userId: USER, eventId: p.eventId, expectedRevisionNo: p.revisionNo, idempotencyKey: k,
+		} as never);
+		eq(first.idempotentReplay, false, "omitted time: first call is fresh");
+		const stored = (await ctx.pg.query<{ t: string }>(
+			"select (extract(epoch from occurred_at)*1000)::bigint::text t from credit_card_liability_event_revisions where event_id=$1 and operation='VOID'", [p.eventId])).rows[0]?.t;
+		eq(stored, String(NOW.getTime()), "omitted time is stamped with the trusted server clock");
+		// The server clock moves on (and even backwards): a lost-response retry is a replay, never a new timestamp.
+		for (const later of [new Date("2027-07-01T00:00:00Z"), new Date("2026-11-02T00:00:00Z")]) {
+			setServerClockForTest(() => later);
+			const replay = await voidCreditCardPurchase({
+				db: ctx.db, userId: USER, eventId: p.eventId, expectedRevisionNo: p.revisionNo, idempotencyKey: k,
+			} as never);
+			eq(replay.idempotentReplay && replay.revisionId === first.revisionId, true, `retry with the clock at ${later.toISOString().slice(0, 10)} replays the stored revision`);
+		}
+		setServerClockForTest(() => NOW);
+		eq((await revisions(ctx.pg, p.eventId)).length, 2, "no extra revision after the retries");
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, D("2026-12-01T00:00:00Z"), k)), "CREDIT_CARD_IDEMPOTENCY_CONFLICT", "same key with a different explicit time is a conflict");
+
+		// An accepted explicit request replays even after the wall clock is now BEFORE its time.
+		const p2 = await purchase(ctx, T0);
+		const k2 = key("void-explicit");
+		const at = D("2027-01-10T10:00:00Z");
+		const a = await voidAt(ctx, p2.eventId, p2.revisionNo, at, k2);
+		setServerClockForTest(() => D("2026-12-01T00:00:00Z"));
+		const b = await voidAt(ctx, p2.eventId, p2.revisionNo, at, k2);
+		setServerClockForTest(() => NOW);
+		eq(b.idempotentReplay && b.revisionId === a.revisionId, true, "accepted explicit request replays although its time is now in the server's future");
+
+		// Offset and UTC spellings of the same instant are the same request.
+		const p3 = await purchase(ctx, T0);
+		const k3 = key("void-offset");
+		const viaOffset = new Date("2026-11-20T15:00:00+03:00");
+		const viaUtc = new Date("2026-11-20T12:00:00Z");
+		const c = await voidAt(ctx, p3.eventId, p3.revisionNo, viaOffset, k3);
+		const d = await voidAt(ctx, p3.eventId, p3.revisionNo, viaUtc, k3);
+		eq(d.idempotentReplay && d.revisionId === c.revisionId, true, "+03:00 and UTC spellings of one instant replay each other");
+	});
+
+	await section("INT-01 current state vs historical as-of, and sealed data untouched", async (ctx) => {
+		const p = await purchase(ctx, T0);
+		const before = await dbFingerprint(ctx.pg);
+		const voidTs = D("2026-11-05T09:00:00Z");
+		await voidAt(ctx, p.eventId, p.revisionNo, voidTs);
+		const after = await dbFingerprint(ctx.pg);
+		const changed = changedTables(before, after);
+		const allowed = new Set([
+			"credit_card_liability_event_revisions", "transaction_revisions", "transactions",
+			"journal_entries", "journal_lines", "ledger_account_balances", "transaction_ledger_links", "transaction_sources",
+		]);
+		const unexpected = changed.filter((t) => !allowed.has(t) && !/idempoten|receipt|link|balance|ledger/i.test(t));
+		eq(JSON.stringify(unexpected), "[]", "a valid delayed VOID only appends to lifecycle, canonical and ledger tables", `(changed: ${changed.join(", ")})`);
+		const revs = (await ctx.pg.query<{ revision_no: number; operation: string; ms: string }>(
+			"select revision_no, operation, (extract(epoch from occurred_at)*1000)::bigint::text ms from credit_card_liability_event_revisions where event_id=$1", [p.eventId])).rows
+			.map((r) => ({ revisionNo: r.revision_no, operation: r.operation, occurredAt: new Date(Number(r.ms)) }));
+		eq(effectiveRevisionAsOf(revs, D("2026-11-03T00:00:00Z"))?.operation, "CREATE", "as-of before the cancellation still reads the purchase as active");
+		eq(effectiveRevisionAsOf(revs, D("2026-11-06T00:00:00Z"))?.operation, "VOID", "as-of after the cancellation reads VOID");
+		eq(revs[revs.length - 1]?.operation, "VOID", "current state is VOID");
+		eq((await revisions(ctx.pg, p.eventId))[1]?.purchase_date, "2026-11-01", "the original purchase date is preserved");
+		const t = await ledgerTotals(ctx.pg);
+		eq(t.balanced && Object.values(t.net).every((n) => n === 0n), true, "card liability and expense balances return to zero, debits equal credits");
+	});
+
+	await section("INT-01 documented lockout: a future-dated predecessor blocks VOID until the clock catches up", async (ctx) => {
+		const future = new Date(NOW.getTime() + 3_600_000);
+		const p = await purchase(ctx, future);
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, NOW)), VOID_TIME, "explicit time before the future predecessor is rejected");
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, future)), VOID_TIME, "explicit time equal to the future predecessor is rejected (later than the server clock)");
+		eq(await codeOf(() => voidCreditCardPurchase({ db: ctx.db, userId: USER, eventId: p.eventId, expectedRevisionNo: p.revisionNo, idempotencyKey: key("lock") } as never)), VOID_TIME, "omitted time (server clock) is rejected too");
+		setServerClockForTest(() => new Date(future.getTime() + 1000));
+		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, future)), "OK", "once the server clock passes the predecessor, the VOID is accepted");
+		setServerClockForTest(() => NOW);
+	});
+
+	await section("INT-01 shared purchase and split chronology", async (ctx) => {
+		const { shared } = await sharedFixture(ctx);
+		const run = (extra: Record<string, unknown>, ks = key("vp"), ss = key("vs")) =>
+			voidCreditCardPurchaseWithSplit({
+				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
+				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
+				splitExpectedRevisionNo: shared.split.revisionNo,
+				purchaseIdempotencyKey: ks, splitIdempotencyKey: ss, ...extra,
+			} as never);
+		const before = await dbFingerprint(ctx.pg);
+		eq(await codeOf(() => run({ occurredAt: D("2026-12-11T08:59:59Z") })), VOID_TIME, "coordinated: earlier than the predecessor is rejected");
+		eq(await codeOf(() => run({ occurredAt: new Date(NOW.getTime() + 1) })), VOID_TIME, "coordinated: future time is rejected");
+		eq(JSON.stringify(changedTables(before, await dbFingerprint(ctx.pg))), "[]", "coordinated rejection rolls back everything");
+		const ks = key("vp");
+		const ss = key("vs");
+		const ok = await run({}, ks, ss);
+		eq(ok.purchase.status, "VOID", "coordinated: omitted time is accepted");
+		const times = (await ctx.pg.query<{ a: string; b: string }>(
+			`select (select (extract(epoch from occurred_at)*1000)::bigint::text from credit_card_liability_event_revisions where operation='VOID') a,
+			        (select (extract(epoch from occurred_at)*1000)::bigint::text from credit_card_purchase_split_revisions where operation='VOID') b`)).rows[0];
+		eq(times?.a === String(NOW.getTime()) && times?.b === times?.a, true, "purchase and split VOID share the trusted server time");
+		setServerClockForTest(() => D("2027-09-09T00:00:00Z"));
+		const replay = await run({}, ks, ss);
+		setServerClockForTest(() => NOW);
+		eq(replay.idempotentReplay, true, "coordinated retry after a lost response is a replay with the stored time");
+		eq((await revisions(ctx.pg, shared.purchase.eventId)).length, 2, "replay adds no purchase revision");
+		const t = await ledgerTotals(ctx.pg);
+		eq(t.balanced && Object.values(t.net).every((n) => n === 0n), true, "ledger balanced and netted to zero");
+	});
+
+	await section("INT-01 split-only cancellation chronology", async (ctx) => {
+		const { shared } = await sharedFixture(ctx);
+		const splitId = (await ctx.pg.query<{ id: string }>("select id from credit_card_purchase_splits limit 1")).rows[0]?.id as string;
+		const call = (extra: Record<string, unknown>) =>
+			voidCreditCardPurchaseSplit({
+				db: ctx.db, userId: USER, splitId, expectedRevisionNo: shared.split.revisionNo, idempotencyKey: key("sv"), ...extra,
+			} as never);
+		eq(await codeOf(() => call({ occurredAt: D("2026-12-11T08:00:00Z") })), VOID_TIME, "split: earlier than the split predecessor is rejected");
+		eq(await codeOf(() => call({ occurredAt: new Date(NOW.getTime() + 1000) })), VOID_TIME, "split: future time is rejected");
+		const r = await call({});
+		eq(r.split.occurredAt.getTime(), NOW.getTime(), "split: omitted time is the trusted server time");
 	});
 
 	// ---- Section E: negative-liability protection still effective.

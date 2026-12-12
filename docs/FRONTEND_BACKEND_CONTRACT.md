@@ -307,6 +307,20 @@ YYYY-MM-DDTHH:mm:ss.sssZ
 - The value must round-trip through `new Date(value).toISOString() === value`.
 - The frontend must supply the `occurredAt` from its own clock; the backend never
   substitutes the server clock for a client-supplied timestamp.
+- **Exception — credit-card purchase and split cancellation (VOID).** For
+  `POST .../purchases/:id/void`, `.../purchases/:id/shared-void` and
+  `.../purchases/:id/split/void`, `occurredAt` is optional. When it is omitted,
+  the backend stamps the cancellation with its own trusted clock on the first
+  call; a retry under the same `Idempotency-Key` replays the stored time and never
+  creates a new one. The frontend omits it. When it is supplied, it must not be
+  earlier than the revision it cancels (equal is allowed) and must not be later
+  than the server clock (no tolerance). A delayed recording with a past time that
+  satisfies both rules is accepted. Known consequence: a purchase or split whose latest revision carries a
+  time later than the server clock (for example a device clock that runs fast on
+  CREATE or UPDATE) cannot be cancelled until the server clock reaches that time;
+  the owner has not approved a tolerance or a future cap on CREATE/UPDATE. A violation returns `409`
+  `CREDIT_CARD_VOID_TIME_INVALID` and writes nothing. A replay of an already
+  accepted request is never re-checked against the clock.
 
 ### 5.4 Checkpoint Semantics
 
@@ -735,6 +749,7 @@ All routes require session authentication (`__Host-gg_session` cookie) with user
 | `CREDIT_CARD_IDEMPOTENCY_CONFLICT` | 409 | Idempotency-Key was already used with a different request |
 | `CREDIT_CARD_INVALID_STATE` | 409 | Credit card invalid state transition |
 | `CREDIT_CARD_PURCHASE_NOT_ACTIVE` | 409 | Credit card purchase is not active |
+| `CREDIT_CARD_VOID_TIME_INVALID` | 409 | Cancellation time is earlier than the record it cancels, or in the future |
 | `CREDIT_CARD_OPENING_BALANCE_CONFLICT` | 409 | Credit card opening balance conflict |
 | `CREDIT_CARD_LIABILITY_SHORTFALL` | 409 | Credit card liability shortfall |
 | `CREDIT_CARD_PAYMENT_CONFLICT` | 409 | Credit card statement payment conflict |

@@ -261,7 +261,8 @@ export interface UpdatePurchasePayload {
 export interface VoidPurchasePayload {
 	expectedRevisionNo: number;
 	reasonNote?: string | undefined;
-	occurredAt: string;
+	/** Omitted = server time (INT-01). */
+	occurredAt?: string | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +367,8 @@ export interface VoidSharedPurchasePayload {
 	expectedPurchaseRevisionNo: number;
 	expectedSplitRevisionNo: number;
 	reasonNote?: string | undefined;
-	occurredAt: string;
+	/** Omitted = server time (INT-01). */
+	occurredAt?: string | undefined;
 }
 
 // ---------------------------------------------------------------------------

@@ -119,6 +119,7 @@ function mapCreditCardDomainError(c: Context<CreditCardEnv>, err: unknown) {
 			case "CREDIT_CARD_IDEMPOTENCY_CONFLICT":
 			case "CREDIT_CARD_INVALID_STATE":
 			case "CREDIT_CARD_PURCHASE_NOT_ACTIVE":
+			case "CREDIT_CARD_VOID_TIME_INVALID":
 			case "CREDIT_CARD_OPENING_BALANCE_CONFLICT":
 			case "CREDIT_CARD_LIABILITY_SHORTFALL":
 			case "CREDIT_CARD_PAYMENT_CONFLICT":
@@ -2170,8 +2171,12 @@ creditCardRouter.post("/:cardId/purchases/:id/void", async (c) => {
 		}
 	}
 
-	const occurredAt = parseCanonicalInstant(rawOccurredAt);
-	if (!occurredAt) return fail(c, "CREDIT_CARD_INVALID_INPUT", 400);
+	// INT-01: omitted = trusted server time (resolved in the service).
+	let occurredAt: Date | undefined;
+	if (rawOccurredAt !== undefined) {
+		occurredAt = parseCanonicalInstant(rawOccurredAt) ?? undefined;
+		if (!occurredAt) return fail(c, "CREDIT_CARD_INVALID_INPUT", 400);
+	}
 
 	const db = createDatabase(getDatabaseUrl(c.env));
 	try {

@@ -20,9 +20,7 @@ import {
 	fetchCreditCardPurchase,
 	fetchPurchaseSplit,
 } from "../../../api/credit-cards-api";
-import { ApiError } from "../../../api/errors";
 import { formatMoneyToTry } from "../../../lib/money";
-import { isDefiniteRejection } from "../../../lib/post-write";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { ReviseSplitModal } from "./ReviseSplitModal";
 
@@ -44,7 +42,6 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 	// Frozen with the idempotency key: a retry after a lost response must send the
 	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
 	// definite rejection, because nothing was stored and a fresh time is correct.
-	const occurredAtRef = useRef<string | null>(null);
 
 	const { data: cardData } = useQuery({
 		queryKey: ["credit-card", cardId],
@@ -105,9 +102,10 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 		setIsSubmittingVoid(true);
 		setVoidError(null);
 
-		// Absolute instant: no wall-clock/time-zone conversion (see CardArchiveModal).
-		occurredAtRef.current ??= new Date().toISOString();
-		const occurredAtIso = occurredAtRef.current;
+		// INT-01: no client time. The server stamps the cancellation with its
+		// trusted clock on the first call and a retry under the same key replays
+		// that stored time, so a skewed device clock can neither be rejected as
+		// "future" nor create a second timestamp.
 
 		try {
 			await apiPost(
@@ -115,7 +113,6 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 				{
 					expectedRevisionNo: split.revisionNo,
 					reasonNote: voidReason.trim() || undefined,
-					occurredAt: occurredAtIso,
 				},
 				{
 					headers: {
@@ -137,9 +134,6 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 
 			setIsVoidOpen(false);
 		} catch (err) {
-			if (err instanceof ApiError && isDefiniteRejection(err.status)) {
-				occurredAtRef.current = null;
-			}
 			setVoidError(mapCreditCardError(err));
 		} finally {
 			setIsSubmittingVoid(false);

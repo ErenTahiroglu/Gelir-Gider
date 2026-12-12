@@ -44,6 +44,7 @@ import {
 	validateCcPositiveMoneyString,
 	validateGregorianDateString,
 } from "./calendar";
+import { assertVoidChronology, getServerNow } from "./clock";
 import { CreditCardError } from "./errors";
 import {
 	calculateSplitCreateFingerprint,
@@ -2121,7 +2122,16 @@ export async function voidSplitInTransaction(
 		);
 	}
 
-	const occurredAt = params.occurredAt ?? latestSplitRev.occurredAt;
+	// INT-01: omitted = trusted server time (a replay returned above and never
+	// reaches this line). Not earlier than the split revision it cancels; an
+	// explicit time is never in the future of the server clock.
+	const serverNow = getServerNow();
+	const occurredAt = params.occurredAt ?? serverNow;
+	assertVoidChronology({
+		occurredAt,
+		predecessorOccurredAt: latestSplitRev.occurredAt,
+		serverNow,
+	});
 
 	// Gather current active participants and lock people
 	const currentItems = await tx
