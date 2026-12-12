@@ -84,6 +84,11 @@ test.describe("WCAG 2.2 AA Accessibility Audits via Axe (F10)", () => {
 
 		// 8. Audit Imports
 		await navigateSPA("/imports");
+		// Audit only after the lazy route has rendered. Without this the audit
+		// can run on an empty page and pass without checking the CSV dropzone.
+		await page
+			.locator('[data-testid="csv-dropzone"]')
+			.waitFor({ state: "visible", timeout: 10000 });
 		const importsAxe = await new AxeBuilder({ page })
 			.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
 			.analyze();

@@ -149,6 +149,25 @@ export function CsvImportForm({ onSuccess }: CsvImportFormProps = {}) {
 			</p>
 
 			<form onSubmit={handleSubmit} className="csv-import-form">
+				{/* The file input is a SIBLING of the dropzone, not a child: a
+				    role="button" element must not contain focusable content (axe
+				    nested-interactive). tabIndex -1 keeps a single keyboard stop (the
+				    dropzone); the dropzone opens the chooser by calling input.click(). */}
+				<input
+					ref={fileInputRef}
+					type="file"
+					accept=".csv,text/csv"
+					className="visually-hidden"
+					tabIndex={-1}
+					aria-label="CSV Ekstre Dosyası Seç"
+					data-testid="csv-file-input"
+					onChange={(e) => {
+						const file = e.target.files?.[0];
+						if (file) {
+							handleFile(file);
+						}
+					}}
+				/>
 				{/* biome-ignore lint/a11y/useSemanticElements: file dropzone with drag and drop events */}
 				<div
 					className={`file-dropzone ${isDragOver ? "drag-over" : ""} ${
@@ -168,21 +187,6 @@ export function CsvImportForm({ onSuccess }: CsvImportFormProps = {}) {
 					aria-label="CSV dosyasını buraya sürükleyin veya dosya seçmek için tıklayın"
 					data-testid="csv-dropzone"
 				>
-					<input
-						ref={fileInputRef}
-						type="file"
-						accept=".csv,text/csv"
-						className="visually-hidden"
-						aria-label="CSV Ekstre Dosyası Seç"
-						data-testid="csv-file-input"
-						onChange={(e) => {
-							const file = e.target.files?.[0];
-							if (file) {
-								handleFile(file);
-							}
-						}}
-					/>
-
 					{selectedFile ? (
 						<div className="selected-file-info">
 							<FileSpreadsheet
