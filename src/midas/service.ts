@@ -1726,3 +1726,55 @@ export async function listMidasAllocationTransfers({
 
 	return rows;
 }
+
+/**
+ * Owner setup: returns the user's CORE_EMERGENCY_FUND bucket, creating an empty
+ * one on their Midas account when none exists. Selects by TYPE first so a bucket
+ * created under another code is returned as-is. Creates no transfer and moves
+ * no money.
+ *
+ * Retries once on a unique violation: under real concurrency the loser can hit
+ * `midas_buckets_account_code_idx`, which the helper's ON CONFLICT (bucket
+ * type) does not cover. The winner has committed by then.
+ */
+export async function ensureCoreEmergencyFundBucket(params: {
+	db: Database;
+	userId: string;
+	midasAccountId: string;
+}): Promise<MidasBucketRecord> {
+	const userId = normalizeCanonicalUuid(params.userId, "userId");
+	const midasAccountId = normalizeCanonicalUuid(
+		params.midasAccountId,
+		"midasAccountId",
+	);
+	const attempt = () =>
+		params.db.transaction(async (tx) => {
+			const [existing] = await tx
+				.select()
+				.from(midasBuckets)
+				.where(
+					and(
+						eq(midasBuckets.userId, userId),
+						eq(midasBuckets.midasAccountId, midasAccountId),
+						eq(midasBuckets.bucketType, "CORE_EMERGENCY_FUND"),
+					),
+				)
+				.limit(1);
+			if (existing) return existing as MidasBucketRecord;
+			return ensureMidasSingletonBucketInTransaction({
+				tx,
+				userId,
+				midasAccountId,
+				bucketType: "CORE_EMERGENCY_FUND",
+				code: "CORE_EMERGENCY_FUND",
+				name: "Acil Durum Fonu",
+			});
+		});
+	try {
+		return await attempt();
+	} catch (err) {
+		const e = err as { code?: string; cause?: { code?: string } };
+		if ((e.code ?? e.cause?.code) !== "23505") throw err;
+		return await attempt();
+	}
+}

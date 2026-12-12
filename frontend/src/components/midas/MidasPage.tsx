@@ -20,6 +20,7 @@ import { fetchMidasLiquidity } from "../../api/f7-api";
 import type { MidasBucketProductDto } from "../../api/f7-types";
 import { classifyMidasLiquidityState } from "../../lib/midas-state";
 import { formatMoneyToTry } from "../../lib/money";
+import { BudgetSetupCard } from "./BudgetSetupCard";
 import { MidasSetupCard } from "./MidasSetupCard";
 import { MidasTransferHistory } from "./MidasTransferHistory";
 import { ReserveTransferModal } from "./ReserveTransferModal";
@@ -123,6 +124,7 @@ export function MidasPage() {
 					</p>
 				</div>
 				<MidasSetupCard onSetupSuccess={() => void refetch()} />
+				<BudgetSetupCard midasAccountId={null} hasEmergencyBucket={false} />
 			</div>
 		);
 	}
@@ -179,6 +181,13 @@ export function MidasPage() {
 					<span className="hidden-mobile">Yenile</span>
 				</button>
 			</div>
+
+			<BudgetSetupCard
+				midasAccountId={liquidity.midasAccountId}
+				hasEmergencyBucket={liquidity.buckets.some(
+					(b) => b.bucketType === "CORE_EMERGENCY_FUND",
+				)}
+			/>
 
 			{/* Primary Authoritative Metrics (Section 15 & 16) */}
 			<div className="metrics-grid" data-testid="midas-top-metrics">

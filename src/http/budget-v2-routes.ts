@@ -2,6 +2,12 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
+	createBasicLivingTarget,
+	getBasicLivingConfigRevisionByKey,
+	getLatestBasicLivingConfigRevision,
+	updateBasicLivingTarget,
+} from "../budget/basic-living-config-v2";
+import {
 	BUDGET_V2_PRODUCT_API_VERSION,
 	BudgetV2DecisionCenterError,
 	buildBudgetV2CheckpointTimeline,
@@ -18,6 +24,7 @@ import {
 } from "../budget/recommendation-feedback-service-v2";
 import { type AppEnv, getDatabaseUrl } from "../config/env";
 import { createDatabase } from "../db/client";
+import { dateToIstanbulPeriodMonth } from "../month-close/calendar";
 import type { AuthVariables } from "./auth-middleware";
 import { requireAuthenticatedSession } from "./auth-middleware";
 import type { RequestIdVariables } from "./security-middleware";
@@ -337,3 +344,114 @@ budgetV2Router.post(
 		}
 	},
 );
+
+// --- /budget-v2/basic-living ------------------------------------------
+//
+// Owner setup of the monthly basic-living target. A policy-config log only:
+// no ledger posting, no plan, no checkpoint request. Currency, source and
+// effective month are decided HERE -- a client-supplied future month could
+// never be moved back (revisions are append-only and month-monotonic).
+
+function basicLivingBody(
+	item: Awaited<ReturnType<typeof getLatestBasicLivingConfigRevision>>,
+) {
+	return {
+		basicLiving: item && {
+			revisionNo: item.revisionNo,
+			monthlyTargetAmount: item.monthlyTargetAmount,
+			currency: item.currency,
+			effectivePeriodMonth: item.effectivePeriodMonth,
+		},
+	};
+}
+
+budgetV2Router.get("/basic-living", async (c) => {
+	if (!validateStrictQueryParams(c, [])) {
+		return fail(c, "BUDGET_INVALID_INPUT", 400);
+	}
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		const item = await getLatestBasicLivingConfigRevision({
+			db,
+			userId: c.get("auth").userId,
+		});
+		return c.json(basicLivingBody(item), 200);
+	} catch (err) {
+		return mapDomainError(c, err);
+	}
+});
+
+budgetV2Router.post("/basic-living", async (c) => {
+	const idem = readIdempotencyKey(c);
+	if (!idem.ok) return fail(c, "BUDGET_INVALID_INPUT", 400);
+
+	const parsed = await readJsonObject(c);
+	if (!parsed.ok) return fail(c, "BUDGET_INVALID_INPUT", 400);
+	const body = parsed.value;
+	if (!hasOnlyKeys(body, ["monthlyTargetAmount", "expectedRevisionNo"])) {
+		return fail(c, "BUDGET_INVALID_INPUT", 400);
+	}
+	const { monthlyTargetAmount, expectedRevisionNo } = body;
+	if (typeof monthlyTargetAmount !== "string") {
+		return fail(c, "BUDGET_INVALID_INPUT", 400);
+	}
+	if (
+		expectedRevisionNo !== null &&
+		!(Number.isInteger(expectedRevisionNo) && Number(expectedRevisionNo) >= 1)
+	) {
+		return fail(c, "BUDGET_INVALID_INPUT", 400);
+	}
+
+	const db = createDatabase(getDatabaseUrl(c.env));
+	const userId = c.get("auth").userId;
+	// A retry keeps the month of the original command: the month is part of the
+	// replay check, and the retry may arrive after the month has changed.
+	let effectivePeriodMonth: string;
+	try {
+		const stored = await getBasicLivingConfigRevisionByKey({
+			db,
+			userId,
+			idempotencyKey: idem.key,
+		});
+		effectivePeriodMonth =
+			stored?.effectivePeriodMonth.slice(0, 7) ??
+			dateToIstanbulPeriodMonth(new Date());
+	} catch (err) {
+		return mapDomainError(c, err);
+	}
+	const target = {
+		db,
+		userId,
+		effectivePeriodMonth,
+		monthlyTargetAmount,
+		currency: "TRY",
+		sourceKind: "USER_APPROVED" as const,
+		idempotencyKey: idem.key,
+	};
+	const write = () =>
+		expectedRevisionNo === null
+			? createBasicLivingTarget(target)
+			: updateBasicLivingTarget({
+					...target,
+					expectedRevisionNo: Number(expectedRevisionNo),
+				});
+	try {
+		// A concurrent writer can win a unique index between the domain's check
+		// and its insert. It has committed by then, so one retry lets the domain
+		// answer with a replay (same key) or a revision conflict.
+		const result = await write().catch((err) => {
+			const e = err as { code?: string; cause?: { code?: string } };
+			if ((e.code ?? e.cause?.code) !== "23505") throw err;
+			return write();
+		});
+		return c.json(basicLivingBody(result.config), 200);
+	} catch (err) {
+		if (
+			err instanceof BudgetError &&
+			err.code === "BUDGET_BASIC_LIVING_CONFIG_NOT_FOUND"
+		) {
+			return fail(c, "BUDGET_REVISION_CONFLICT", 409);
+		}
+		return mapDomainError(c, err);
+	}
+});

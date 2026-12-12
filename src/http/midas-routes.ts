@@ -13,6 +13,7 @@ import {
 import {
 	createMidasAccount,
 	createMidasAllocationTransfer,
+	ensureCoreEmergencyFundBucket,
 	ensureMidasSingletonBucketInTransaction,
 	getMidasLiquidityState,
 	reverseMidasAllocationTransfer,
@@ -203,6 +204,41 @@ midasRouter.get("/liquidity", async (c) => {
 		return mapMidasDomainError(c, err);
 	}
 });
+
+/**
+ * POST /midas/buckets/emergency-fund
+ * Owner setup of the empty emergency-fund bucket. Naturally idempotent.
+ */
+midasRouter.post(
+	"/buckets/emergency-fund",
+	bodyLimit({ maxSize: BODY_LIMIT_BYTES }),
+	async (c) => {
+		const parsed = await readJsonObject(c);
+		if (!parsed.ok) return fail(c, "MIDAS_INVALID_INPUT", 400);
+		const body = parsed.value;
+		if (
+			!hasOnlyKeys(body, ["midasAccountId"]) ||
+			typeof body.midasAccountId !== "string" ||
+			!isUuid(body.midasAccountId)
+		) {
+			return fail(c, "MIDAS_INVALID_INPUT", 400);
+		}
+		const db = createDatabase(getDatabaseUrl(c.env));
+		try {
+			const bucket = await ensureCoreEmergencyFundBucket({
+				db,
+				userId: c.get("auth").userId,
+				midasAccountId: body.midasAccountId,
+			});
+			return c.json(
+				{ bucket: { bucketId: bucket.id, bucketType: bucket.bucketType } },
+				200,
+			);
+		} catch (err) {
+			return mapMidasDomainError(c, err);
+		}
+	},
+);
 
 /**
  * 12. GET /midas/transfers

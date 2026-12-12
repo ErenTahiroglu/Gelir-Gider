@@ -60,6 +60,11 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"Bu işlem daha önce farklı bilgilerle gönderilmiş. Lütfen işlemi yenileyin.",
 
 	// Midas
+	BUDGET_INVALID_INPUT: "Girilen bütçe bilgisi geçersiz.",
+	BUDGET_REVISION_CONFLICT:
+		"Bu kayıt başka bir işlemle değişti. Güncel değeri kontrol edip yeniden deneyin.",
+	BUDGET_IDEMPOTENCY_CONFLICT:
+		"Aynı istek farklı bilgilerle daha önce gönderilmiş.",
 	MIDAS_INVALID_INPUT: "Girilen Midas bilgileri geçersiz.",
 	MIDAS_ACCOUNT_NOT_FOUND: "Midas likidite hesabı bulunamadı.",
 	MIDAS_ACCOUNT_CONFLICT: "Bu kullanıcı için zaten bir Midas hesabı bağlı.",

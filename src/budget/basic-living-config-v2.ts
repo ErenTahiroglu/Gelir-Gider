@@ -508,3 +508,29 @@ export async function listBasicLivingConfigRevisions(params: {
 		.orderBy(desc(budgetV2BasicLivingConfigRevisions.revisionNo));
 	return rows.map(toItem);
 }
+
+/**
+ * Read-only: the revision already stored under one user's idempotency key, or
+ * null. Lets a caller that derives a parameter from the clock re-issue a retry
+ * with the value the original command used.
+ */
+export async function getBasicLivingConfigRevisionByKey(params: {
+	db: Database;
+	userId: string;
+	idempotencyKey: string;
+}): Promise<BasicLivingConfigItem | null> {
+	const [row] = await params.db
+		.select()
+		.from(budgetV2BasicLivingConfigRevisions)
+		.where(
+			and(
+				eq(budgetV2BasicLivingConfigRevisions.userId, params.userId),
+				eq(
+					budgetV2BasicLivingConfigRevisions.idempotencyKey,
+					params.idempotencyKey,
+				),
+			),
+		)
+		.limit(1);
+	return row ? toItem(row) : null;
+}
