@@ -137,8 +137,9 @@ The Worker defines two automated cron triggers in `wrangler.jsonc` and `src/inde
 
 - Backups are encrypted at rest using authenticated symmetric encryption (**AES-256-GCM**).
 - `BACKUP_ENCRYPTION_KEY` is a 32-byte cryptographic key stored independently in Cloudflare Worker secrets and operator offline storage. It is **never** stored in the database or in R2.
-- Backup envelopes include an unencrypted header containing `keyId`, `iv`, `authTag`, `createdAt`, and `schemaVersion`.
-- **Key Rotation:** When generating a new key, update `BACKUP_ENCRYPTION_KEY` and set `BACKUP_ENCRYPTION_KEY_ID` to the new version (e.g., `v2`). Historical backups remain decryptable using their respective historical keys stored in operator key custody.
+- A backup envelope (`GG_BACKUP` format `V1`, `src/backups/crypto.ts`) is a JSON document with these plaintext fields: `magic`, `formatVersion`, `backupId`, `createdAt`, `keyId`, `algorithm`, `ivBase64`, `ciphertextBase64`, `ciphertextSha256`. There is no separate `authTag` field: the AES-GCM authentication tag is part of `ciphertextBase64`. There is no `schemaVersion` field in the envelope; the table schema fingerprint and row counts are inside the encrypted payload (manifest).
+- The six header fields `magic`, `formatVersion`, `backupId`, `createdAt`, `keyId` and `algorithm` are bound into the AES-GCM tag as Additional Authenticated Data. A change to any of them, to the IV or to the ciphertext makes decryption fail.
+- **Key Rotation:** When generating a new key, update `BACKUP_ENCRYPTION_KEY` and set `BACKUP_ENCRYPTION_KEY_ID` to the new version (e.g., `v2`). Historical backups remain decryptable only if the operator keeps the historical key. The restore tool reads ONE key from `BACKUP_ENCRYPTION_KEY` per run and does not look up a key by `keyId`; the operator must supply the key that matches the backup. `--expect-key-id <id>` makes the tool stop before decryption if the envelope `keyId` differs.
 
 ---
 
@@ -148,13 +149,13 @@ The Worker defines two automated cron triggers in `wrangler.jsonc` and `src/inde
 > **RESTORE SAFETY RULES:**
 > 1. **Never restore over an active production database.**
 > 2. **Always test restore on a disposable database target first.**
-> 3. The restore utility enforces `--confirm-empty-target`. It will refuse to execute if the target database contains existing tables or active data unless explicitly configured and verified empty.
+> 3. The restore utility requires `--confirm-empty-target` AND checks that every backup table in the target has zero rows. It refuses to run otherwise. There is no override option.
 
 Restore Flow:
 1. Provision a clean, empty disposable PostgreSQL instance.
 2. Fetch encrypted backup object from R2.
-3. Decrypt snapshot using the key matching the backup's `keyId`.
-4. Verify checksum, table schemas, and record count.
+3. Decrypt the snapshot with the key that matches the backup's `keyId` (supplied by the operator in `BACKUP_ENCRYPTION_KEY`; optionally check with `--expect-key-id`).
+4. Verify the ciphertext SHA-256, the manifest hash, the table schema fingerprint and the per-table row counts.
 5. Ingest snapshot into target database.
 6. Verify ledger balance consistency and invariant triggers.
 
