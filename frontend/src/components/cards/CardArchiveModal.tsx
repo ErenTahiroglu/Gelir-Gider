@@ -13,7 +13,8 @@ import { useRef, useState } from "react";
 import { mapCreditCardError } from "../../api/credit-card-errors";
 import { archiveCreditCard } from "../../api/credit-cards-api";
 import type { CreditCardItem } from "../../api/credit-cards-types";
-import { parseIstanbulDateTimeLocalToIso } from "../../lib/istanbul-date";
+import { ApiError } from "../../api/errors";
+import { isDefiniteRejection } from "../../lib/post-write";
 import { AccessibleModal } from "../common/AccessibleModal";
 
 export interface CardArchiveModalProps {
@@ -35,15 +36,21 @@ export function CardArchiveModal({
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
 	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	// Frozen with the idempotency key: a retry after a lost response must send the
+	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
+	// definite rejection, because nothing was stored and a fresh time is correct.
+	const occurredAtRef = useRef<string | null>(null);
 
 	const handleArchive = async () => {
 		setIsSubmitting(true);
 		setErrorMessage(null);
 
 		try {
-			const occurredAtIso = parseIstanbulDateTimeLocalToIso(
-				new Date().toISOString().slice(0, 16),
-			);
+			// An absolute instant needs no time-zone conversion. (The previous
+			// UTC wall-clock string re-read as Istanbul time stamped the archive
+			// three hours in the past.)
+			occurredAtRef.current ??= new Date().toISOString();
+			const occurredAtIso = occurredAtRef.current;
 
 			await archiveCreditCard(
 				card.cardId,
@@ -67,6 +74,9 @@ export function CardArchiveModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
+			if (err instanceof ApiError && isDefiniteRejection(err.status)) {
+				occurredAtRef.current = null;
+			}
 			setErrorMessage(mapCreditCardError(err));
 		} finally {
 			setIsSubmitting(false);

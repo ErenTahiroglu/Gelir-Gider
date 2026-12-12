@@ -21,8 +21,9 @@ import {
 	voidCreditCardPurchase,
 	voidSharedCreditCardPurchase,
 } from "../../../api/credit-cards-api";
-import { parseIstanbulDateTimeLocalToIso } from "../../../lib/istanbul-date";
+import { ApiError } from "../../../api/errors";
 import { formatMoneyToTry } from "../../../lib/money";
+import { isDefiniteRejection } from "../../../lib/post-write";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { AttachSplitModal } from "./AttachSplitModal";
 
@@ -45,6 +46,10 @@ export function PurchaseDetailPage({
 	const [voidError, setVoidError] = useState<string | null>(null);
 
 	const voidIdempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	// Frozen with the idempotency key: a retry after a lost response must send the
+	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
+	// definite rejection, because nothing was stored and a fresh time is correct.
+	const occurredAtRef = useRef<string | null>(null);
 
 	const { data: cardData } = useQuery({
 		queryKey: ["credit-card", cardId],
@@ -108,9 +113,9 @@ export function PurchaseDetailPage({
 		setIsSubmittingVoid(true);
 		setVoidError(null);
 
-		const occurredAtIso = parseIstanbulDateTimeLocalToIso(
-			new Date().toISOString().slice(0, 16),
-		);
+		// Absolute instant: no wall-clock/time-zone conversion (see CardArchiveModal).
+		occurredAtRef.current ??= new Date().toISOString();
+		const occurredAtIso = occurredAtRef.current;
 
 		const targetPurchaseId =
 			purchase.purchaseId ?? purchase.eventId ?? purchaseId ?? "";
@@ -156,6 +161,9 @@ export function PurchaseDetailPage({
 
 			setIsVoidModalOpen(false);
 		} catch (err) {
+			if (err instanceof ApiError && isDefiniteRejection(err.status)) {
+				occurredAtRef.current = null;
+			}
 			setVoidError(mapCreditCardError(err));
 		} finally {
 			setIsSubmittingVoid(false);

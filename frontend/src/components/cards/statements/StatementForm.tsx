@@ -24,6 +24,7 @@ import type {
 import { ApiError } from "../../../api/errors";
 import {
 	formatIstanbulDateTimeLocal,
+	getIstanbulPeriodMonth,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
 import {
@@ -66,9 +67,8 @@ export function StatementForm({
 		CreditCardStatementItem | undefined
 	>(initialStatement);
 
-	// Calculate default cycleMonth: current year-month
-	const now = new Date();
-	const defaultCycleMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+	// Default cycleMonth: the CURRENT ISTANBUL year-month, not the device's.
+	const defaultCycleMonth = getIstanbulPeriodMonth(new Date());
 
 	const [cycleMonth, setCycleMonth] = useState<string>(
 		initialStatement
