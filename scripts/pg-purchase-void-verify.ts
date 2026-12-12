@@ -575,7 +575,7 @@ async function main() {
 		["next day", D("2026-12-12T09:00:00Z")],
 	] as const) {
 		await section(`INT-02 shared purchase void, ${label}`, async (ctx) => {
-			const { shared, person } = await sharedFixture(ctx);
+			const { shared } = await sharedFixture(ctx);
 			const before = await ledgerTotals(ctx.pg);
 			const nonZeroBefore = Object.values(before.net).filter((n) => n !== 0n).length;
 			eq(nonZeroBefore >= 3, true, `${label}: liability, personal expense and receivable accounts all carry a balance before void`, `(${nonZeroBefore} accounts)`);
@@ -615,7 +615,6 @@ async function main() {
 			eq(JSON.stringify(splitOps), JSON.stringify(["CREATE", "VOID"]), `${label}: split chain is CREATE then VOID`);
 			const oblOps = (await ctx.pg.query<{ operation: string }>("select operation from person_obligation_revisions order by revision_no")).rows.map((r) => r.operation);
 			eq(oblOps[oblOps.length - 1], "VOID", `${label}: person obligation (external receivable) is VOID`);
-			void person;
 
 			// Idempotent replay: same keys and same payload add nothing.
 			const revCount = Number((await ctx.pg.query<{ c: string }>("select count(*)::text c from credit_card_liability_event_revisions")).rows[0]?.c);
@@ -642,7 +641,7 @@ async function main() {
 			} catch (x) {
 				conflict = x;
 			}
-			eq(typeof (conflict as { code?: string })?.code, "string", `${label}: same key with a different time is refused`, `(${(conflict as { code?: string })?.code})`);
+			eq((conflict as { code?: string })?.code, "CREDIT_CARD_SPLIT_IDEMPOTENCY_CONFLICT", `${label}: same key with a different time is refused as an idempotency conflict`);
 		});
 	}
 
@@ -656,10 +655,13 @@ async function main() {
 			je: (await ctx.pg.query<{ c: string }>("select count(*)::text c from journal_entries")).rows[0]?.c,
 		});
 		const before = await snap();
+		const kvp = key("vp");
+		const kvs = key("vs");
 		// Fail the LAST write (the ledger reversal of the purchase) after the split and
 		// obligation voids have already been written inside the same transaction.
 		await ctx.pg.query(`create function zz_block_reversal() returns trigger language plpgsql as $$
-			begin if new.reversal_of_entry_id is not null then raise exception 'injected reversal failure'; end if; return new; end $$`);
+			begin if new.reversal_of_entry_id is not null then perform nextval('zz_fired'); raise exception 'injected reversal failure'; end if; return new; end $$`);
+		await ctx.pg.query("create sequence zz_fired");
 		await ctx.pg.query("create trigger zz_block before insert on journal_entries for each row execute function zz_block_reversal()");
 		let failed: unknown;
 		try {
@@ -667,13 +669,14 @@ async function main() {
 				db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
 				purchaseExpectedRevisionNo: shared.purchase.revisionNo,
 				splitExpectedRevisionNo: shared.split.revisionNo,
-				purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+				purchaseIdempotencyKey: kvp, splitIdempotencyKey: kvs,
 				occurredAt: D("2026-12-12T09:00:00Z"),
 			} as never);
 		} catch (x) {
 			failed = x;
 		}
-		eq(failed !== undefined, true, "injected failure makes the coordinated void throw");
+		const fired = (await ctx.pg.query<{ is_called: boolean }>("select is_called from zz_fired")).rows[0]?.is_called;
+		eq(failed !== undefined && fired === true, true, "the void throws, and the injected trigger on the reversal insert really fired (sequence is not rolled back)");
 		eq(JSON.stringify(await snap()), JSON.stringify(before), "nothing persisted: revisions, split, obligation, canonical and journals are unchanged");
 		const t1 = await ledgerTotals(ctx.pg);
 		eq(Object.values(t1.net).some((n) => n !== 0n) && t1.balanced, true, "ledger still shows the original balanced postings");
@@ -682,10 +685,10 @@ async function main() {
 			db: ctx.db, userId: USER, purchaseEventId: shared.purchase.eventId,
 			purchaseExpectedRevisionNo: shared.purchase.revisionNo,
 			splitExpectedRevisionNo: shared.split.revisionNo,
-			purchaseIdempotencyKey: key("vp"), splitIdempotencyKey: key("vs"),
+			purchaseIdempotencyKey: kvp, splitIdempotencyKey: kvs,
 			occurredAt: D("2026-12-12T09:00:00Z"),
 		} as never);
-		eq(ok2.purchase.status, "VOID", "after the fault is removed the same void succeeds");
+		eq(ok2.purchase.status, "VOID", "after the fault is removed a retry with the SAME idempotency keys succeeds (no key leaked by the rolled-back attempt)");
 		const t2 = await ledgerTotals(ctx.pg);
 		eq(Object.values(t2.net).every((n) => n === 0n) && t2.balanced, true, "and the ledger then nets to zero");
 	});
@@ -710,7 +713,7 @@ async function main() {
 				occurredAt: D("2026-12-12T09:00:00Z"),
 			} as never);
 		} catch (x) { e2 = x; }
-		eq(typeof (e2 as { code?: string })?.code, "string", "stale split revision is refused", `(${(e2 as { code?: string })?.code})`);
+		eq((e2 as { code?: string })?.code, "CREDIT_CARD_SPLIT_REVISION_CONFLICT", "stale split revision is refused with the split revision conflict code");
 		// 3) Stale purchase revision is refused.
 		let e3: unknown;
 		try {
@@ -722,7 +725,7 @@ async function main() {
 				occurredAt: D("2026-12-12T09:00:00Z"),
 			} as never);
 		} catch (x) { e3 = x; }
-		eq(typeof (e3 as { code?: string })?.code, "string", "stale purchase revision is refused", `(${(e3 as { code?: string })?.code})`);
+		eq((e3 as { code?: string })?.code, "CREDIT_CARD_REVISION_CONFLICT", "stale purchase revision is refused with the revision conflict code");
 		eq(await snapRev(), n0, "none of the refused calls wrote anything");
 		// 4) A person settlement against the obligation blocks the void (no silent unwind of settled money).
 		const asset = await createLedgerAccount({ db: ctx.db, userId: USER, code: "ASSET_T", name: "Cash", accountType: "ASSET" } as never);
@@ -743,7 +746,7 @@ async function main() {
 			} as never);
 		} catch (x) { e4 = x; }
 		console.log(`    (observed settled-obligation outcome: ${e4 ? (e4 as { code?: string }).code : "ALLOWED"})`);
-		eq(e4 !== undefined, true, "void is refused after a person settlement exists");
+		eq((e4 as { code?: string })?.code, "CREDIT_CARD_SPLIT_CONFLICT", "void is refused with the split conflict code after a person settlement exists");
 		eq(await snapRev(), n1, "the refused void wrote nothing");
 	});
 
