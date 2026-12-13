@@ -1,0 +1,168 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+	type CashFlow,
+	type Figure,
+	fetchCashFlow,
+} from "../../api/cash-flow-api";
+import { formatMoneyToTry } from "../../lib/money";
+
+const REASONS: Record<string, string> = {
+	ONLY_MIDAS_COUNTED: "Yalnız Midas hesabı sayılır.",
+	STATEMENTS_ENTERED_BY_HAND: "Ekstre tutarları elle girilmiştir.",
+	STATEMENT_EXCEEDS_RECORDED_DEBT:
+		"Bir ekstre, kayıtlı kart borcundan büyüktür.",
+	DEBT_WITHOUT_DUE_DATE: "Vadesi olmayan borç tümüyle düşülür.",
+	NO_LIQUIDITY_ACCOUNT: "Midas hesabı kurulmamış.",
+	NO_LIVING_TARGET: "Temel yaşam hedefi girilmemiş.",
+	FORECAST: "Gelecek rakamları tahmindir.",
+	EXPECTED_INCOME_WITHOUT_DATE: "Tarihi olmayan beklenen gelir sayılmaz.",
+	INCOME_OVERDUE: "Geciken beklenen gelir sayılmaz.",
+	NO_RECURRING_INCOME_AMOUNT: "Düzenli gelir tutarı girilmemiş.",
+	SOURCE_WITHOUT_AMOUNT: "Bir gelir kaynağının tutarı yok.",
+	RECORDS_MAY_BE_INCOMPLETE: "Ay rakamları yalnız girilen kayıtlardandır.",
+	UNCLASSIFIED_SPENDING: "Sınıflandırılmamış harcama var.",
+	SPLIT_UNRESOLVED: "Bir ortak harcamanın payı okunamadı; tamamı sayıldı.",
+	SUPPORT_ROLE_MISSING: "Türü seçilmemiş aile desteği var.",
+};
+
+const day = (iso: string) => iso.split("-").reverse().join(".");
+const percent = (bp: number) =>
+	`%${(bp / 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`;
+
+function Value<T>({
+	figure,
+	format,
+}: {
+	figure: Figure<T>;
+	format: (value: T) => string;
+}) {
+	if (figure.state === "NOT_APPLICABLE") return <span>uygulanamaz</span>;
+	if (figure.value === null) return <span>veri yok</span>;
+	return (
+		<span>
+			{format(figure.value)}
+			{figure.state === "QUALIFIED" && <small> (yaklaşık)</small>}
+		</span>
+	);
+}
+
+function Figures({ flow }: { flow: CashFlow }) {
+	const { window: month, horizons } = flow;
+	const reasons = new Set(
+		[
+			...horizons.flatMap((h) => [
+				h.spendable,
+				h.forecastInflow,
+				h.forecastOutflow,
+				h.incomeEnding,
+			]),
+			month.necessaryOutflow,
+			month.coverageBp,
+			month.familySupport,
+		].flatMap((f) => f.reasons),
+	);
+	return (
+		<>
+			<table>
+				<thead>
+					<tr>
+						<th scope="col">Süre</th>
+						<th scope="col">Borçlar sonrası nakit</th>
+						<th scope="col">Beklenen gelir (tahmin)</th>
+						<th scope="col">Temel yaşam (tahmin)</th>
+					</tr>
+				</thead>
+				<tbody>
+					{horizons.map((h) => (
+						<tr key={h.days}>
+							<th scope="row">{h.days} gün</th>
+							<td>
+								<Value figure={h.spendable} format={formatMoneyToTry} />
+							</td>
+							<td>
+								<Value figure={h.forecastInflow} format={formatMoneyToTry} />
+							</td>
+							<td>
+								<Value figure={h.forecastOutflow} format={formatMoneyToTry} />
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+			<h4>Biten gelirler</h4>
+			<ul>
+				{horizons.map((h) => (
+					<li key={h.days}>
+						{h.days} gün:{" "}
+						{h.incomeEnding.confirmedShareBp === null
+							? "veri yok"
+							: `kesin ${percent(h.incomeEnding.confirmedShareBp)}, tahmini ${percent(h.incomeEnding.forecastShareBp ?? 0)}`}
+					</li>
+				))}
+				{horizons.at(-1)?.incomeEnding.sources.map((s) => (
+					<li key={s.name}>
+						{s.name}:{" "}
+						{s.confirmedEnd
+							? `${day(s.confirmedEnd)} (kesin)`
+							: s.forecastEnd && `${day(s.forecastEnd)} (tahmin)`}
+					</li>
+				))}
+			</ul>
+			<h4>{day(month.month)} ayı</h4>
+			<dl>
+				<dt>Zorunlu gider</dt>
+				<dd>
+					<Value figure={month.necessaryOutflow} format={formatMoneyToTry} />
+				</dd>
+				<dt>Bağımsız gelir</dt>
+				<dd>
+					<Value figure={month.independentIncome} format={formatMoneyToTry} />
+				</dd>
+				<dt>Zorunlu gideri karşılama</dt>
+				<dd>
+					<Value figure={month.coverageBp} format={percent} />
+				</dd>
+				<dt>Açık</dt>
+				<dd>
+					<Value figure={month.deficit} format={formatMoneyToTry} />
+				</dd>
+				<dt>Aile desteği</dt>
+				<dd>
+					<Value figure={month.familySupport} format={formatMoneyToTry} />
+				</dd>
+			</dl>
+			<ul>
+				{[...reasons].map((reason) => (
+					<li key={reason}>
+						<small>{REASONS[reason] ?? reason}</small>
+					</li>
+				))}
+			</ul>
+		</>
+	);
+}
+
+export function CashFlowCard() {
+	const [open, setOpen] = useState(false);
+	const flow = useQuery({
+		queryKey: ["dashboard", "cash-flow"],
+		queryFn: fetchCashFlow,
+		enabled: open,
+	});
+	return (
+		<section className="card">
+			<button
+				type="button"
+				className="btn"
+				aria-expanded={open}
+				onClick={() => setOpen(!open)}
+			>
+				Nakit akışı ve yükümlülükler
+			</button>
+			{open && flow.isError && <p role="alert">Rakamlar okunamadı.</p>}
+			{open && flow.isPending && <p>Okunuyor…</p>}
+			{open && flow.data && <Figures flow={flow.data} />}
+		</section>
+	);
+}
