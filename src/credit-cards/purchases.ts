@@ -67,7 +67,11 @@ import {
 	validatePositiveIntegerRange,
 	validatePurchaseCategory,
 } from "./calendar";
-import { assertVoidChronology, getServerNow } from "./clock";
+import {
+	assertNotFutureEvent,
+	assertVoidChronology,
+	getServerNow,
+} from "./clock";
 import { CreditCardError } from "./errors";
 import {
 	calculateLiabilityEventCreateFingerprint,
@@ -746,6 +750,7 @@ export async function recordCreditCardPurchaseInTransaction({
 		},
 	});
 
+	assertNotFutureEvent(validOccurredAt);
 	// 7. Insert Credit Card Liability Event Anchor
 	await tx.insert(creditCardLiabilityEvents).values({
 		id: eventId,
@@ -1209,6 +1214,7 @@ export async function updateCreditCardPurchaseInTransaction({
 			`Cannot update VOID purchase "${validEventId}"`,
 		);
 	}
+	assertNotFutureEvent(validOccurredAt);
 
 	if (latestRev.revisionNo !== validExpectedRev) {
 		throw new CreditCardError(
@@ -2338,6 +2344,7 @@ export async function recordCreditCardOpeningBalanceInTransaction({
 		);
 	}
 
+	assertNotFutureEvent(validOccurredAt);
 	// 4. Resolve Ledger Accounts
 	const liabilityAccountId = await ensureCreditCardLedgerLinkInTransaction(
 		tx,
@@ -2693,6 +2700,7 @@ export async function updateCreditCardOpeningBalanceInTransaction({
 		.orderBy(desc(creditCardLiabilityEventRevisions.revisionNo))
 		.limit(1);
 
+	assertNotFutureEvent(validOccurredAt);
 	if (!latestRev) {
 		throw new CreditCardError(
 			"CREDIT_CARD_INVALID_STATE",

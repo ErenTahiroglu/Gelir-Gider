@@ -33,6 +33,10 @@ import {
 	createShortTermGoal,
 	updateShortTermGoal,
 } from "../src/short-term-goals/service.ts";
+import { setServerClockForTest } from "../src/credit-cards/clock.ts";
+
+// The synthetic history below ends here; card writes may not be later.
+setServerClockForTest(() => new Date("2027-03-15T09:00:00Z"));
 
 /**
  * S1a setup prerequisites on a disposable in-memory PGlite at head schema.

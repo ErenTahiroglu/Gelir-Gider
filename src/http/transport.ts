@@ -226,6 +226,7 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	CREDIT_CARD_PURCHASE_NOT_FOUND: "Credit card purchase not found",
 	CREDIT_CARD_PURCHASE_NOT_ACTIVE: "Credit card purchase is not active",
 	CREDIT_CARD_VOID_TIME_INVALID: "Cancellation time is not valid",
+	CREDIT_CARD_FUTURE_DATE: "The event time is in the future",
 	CREDIT_CARD_OPENING_BALANCE_CONFLICT: "Credit card opening balance conflict",
 	CREDIT_CARD_LEDGER_ACCOUNT_INVALID: "Invalid ledger account for credit card",
 	CREDIT_CARD_LIABILITY_SHORTFALL: "Credit card liability shortfall",

@@ -31,6 +31,10 @@ import {
 	createMidasAccount,
 } from "../src/midas/service.ts";
 import { createPerson } from "../src/people/people.ts";
+import { setServerClockForTest } from "../src/credit-cards/clock.ts";
+
+// The synthetic history below ends here; card writes may not be later.
+setServerClockForTest(() => new Date("2028-03-01T00:00:00Z"));
 
 /**
  * One purchase must not be decomposed into statements for more than it cost,

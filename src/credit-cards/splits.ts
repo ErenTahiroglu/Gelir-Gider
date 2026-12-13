@@ -44,7 +44,11 @@ import {
 	validateCcPositiveMoneyString,
 	validateGregorianDateString,
 } from "./calendar";
-import { assertVoidChronology, getServerNow } from "./clock";
+import {
+	assertNotFutureEvent,
+	assertVoidChronology,
+	getServerNow,
+} from "./clock";
 import { CreditCardError } from "./errors";
 import {
 	calculateSplitCreateFingerprint,
@@ -1221,6 +1225,7 @@ export async function createSplitInTransaction(
 		latestPurchaseRev.amount,
 	).cents;
 	const occurredAt = params.occurredAt ?? latestPurchaseRev.occurredAt;
+	assertNotFutureEvent(occurredAt);
 
 	// Calculate allocation
 	const allocation = calculateAllocations({
@@ -1654,6 +1659,7 @@ export async function updateSplitInTransaction(
 		latestPurchaseRev.amount,
 	).cents;
 	const occurredAt = params.occurredAt ?? latestPurchaseRev.occurredAt;
+	assertNotFutureEvent(occurredAt);
 
 	// Calculate new allocations against purchase gross amount
 	const allocation = calculateAllocations({

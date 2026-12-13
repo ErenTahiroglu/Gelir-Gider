@@ -42,6 +42,7 @@ import {
 	validateCcRequiredText,
 	validatePaymentMethod,
 } from "./calendar";
+import { assertNotFutureEvent } from "./clock";
 import { CreditCardError } from "./errors";
 import {
 	calculateStatementPayFingerprint,
@@ -265,6 +266,7 @@ export async function payCreditCardStatementInTransaction({
 		.orderBy(desc(creditCardStatementRevisions.revisionNo))
 		.limit(1);
 
+	assertNotFutureEvent(validOccurredAt);
 	if (!latestRev) {
 		throw new CreditCardError(
 			"CREDIT_CARD_INVALID_STATE",
@@ -967,6 +969,7 @@ export async function reopenCreditCardStatementPaymentInTransaction({
 		.orderBy(desc(creditCardStatementRevisions.revisionNo))
 		.limit(1);
 
+	assertNotFutureEvent(validOccurredAt);
 	if (!latestRev) {
 		throw new CreditCardError(
 			"CREDIT_CARD_INVALID_STATE",

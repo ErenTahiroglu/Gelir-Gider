@@ -18,6 +18,20 @@ export function setServerClockForTest(fn: (() => Date) | null): void {
 }
 
 /**
+ * DEC-10: a CREATE or UPDATE records something that has happened, so its time
+ * cannot be later than the trusted server clock (no tolerance). Call it on the
+ * fresh path only: an idempotent replay returns the stored result.
+ */
+export function assertNotFutureEvent(occurredAt: Date): void {
+	if (occurredAt.getTime() > getServerNow().getTime()) {
+		throw new CreditCardError(
+			"CREDIT_CARD_FUTURE_DATE",
+			"The event time is in the future",
+		);
+	}
+}
+
+/**
  * INT-01: chronology rule for a NEW purchase/split VOID. Equal to the
  * predecessor is allowed; earlier is not. A time later than the trusted server
  * clock is not allowed (no tolerance). Delayed recording with a valid

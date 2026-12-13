@@ -121,6 +121,7 @@ function mapCreditCardDomainError(c: Context<CreditCardEnv>, err: unknown) {
 			case "CREDIT_CARD_INVALID_STATE":
 			case "CREDIT_CARD_PURCHASE_NOT_ACTIVE":
 			case "CREDIT_CARD_VOID_TIME_INVALID":
+			case "CREDIT_CARD_FUTURE_DATE":
 			case "CREDIT_CARD_OPENING_BALANCE_CONFLICT":
 			case "CREDIT_CARD_LIABILITY_SHORTFALL":
 			case "CREDIT_CARD_PAYMENT_CONFLICT":

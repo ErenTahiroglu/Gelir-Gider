@@ -890,7 +890,10 @@ async function main() {
 
 	await section("INT-01 documented lockout: a future-dated predecessor blocks VOID until the clock catches up", async (ctx) => {
 		const future = new Date(NOW.getTime() + 3_600_000);
+		// Such a record can only predate DEC-10, which now refuses future times.
+		setServerClockForTest(() => future);
 		const p = await purchase(ctx, future);
+		setServerClockForTest(() => NOW);
 		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, NOW)), VOID_TIME, "explicit time before the future predecessor is rejected");
 		eq(await codeOf(() => voidAt(ctx, p.eventId, p.revisionNo, future)), VOID_TIME, "explicit time equal to the future predecessor is rejected (later than the server clock)");
 		eq(await codeOf(() => voidCreditCardPurchase({ db: ctx.db, userId: USER, eventId: p.eventId, expectedRevisionNo: p.revisionNo, idempotencyKey: key("lock") } as never)), VOID_TIME, "omitted time (server clock) is rejected too");

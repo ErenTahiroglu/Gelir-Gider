@@ -49,6 +49,7 @@ import {
 	validateReservePlacement,
 	validateStatementStatusFilter,
 } from "./calendar";
+import { assertNotFutureEvent } from "./clock";
 import { CreditCardError } from "./errors";
 import {
 	calculateCreditCardArchiveFingerprint,
@@ -517,6 +518,7 @@ export async function createCreditCardInTransaction(
 			};
 		}
 
+		assertNotFutureEvent(occurredAt);
 		// Check for existing card code
 		const [existingCard] = await params.tx
 			.select({ id: creditCards.id })
@@ -800,6 +802,7 @@ export async function updateCreditCardInTransaction(
 				},
 			};
 		}
+		assertNotFutureEvent(occurredAt);
 
 		// Load authoritative current latest revision
 		const [latest] = await params.tx
@@ -1589,6 +1592,7 @@ export async function createCreditCardStatementInTransaction(
 			};
 		}
 
+		assertNotFutureEvent(occurredAt);
 		// 3. Lock Midas allocation state via helper (strict global order: card -> ledger_accounts -> midas_accounts)
 		await lockMidasAllocationStateInTransaction({
 			tx: params.tx,
@@ -1955,6 +1959,7 @@ export async function updateCreditCardStatementInTransaction(
 			};
 		}
 
+		assertNotFutureEvent(occurredAt);
 		// 3. Lock Midas allocation state via helper (strict global order: statement -> ledger_accounts -> midas_accounts)
 		await lockMidasAllocationStateInTransaction({
 			tx: params.tx,
