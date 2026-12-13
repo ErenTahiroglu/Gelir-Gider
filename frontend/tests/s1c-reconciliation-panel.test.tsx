@@ -436,6 +436,21 @@ describe("ReconciliationPanel concurrent changes", () => {
 		expect(error.textContent).not.toContain("Internal state detail");
 	});
 
+	it("explains an over-allocation in Turkish", async () => {
+		vi.mocked(api.saveReconciliation).mockRejectedValueOnce(
+			new ApiError({
+				status: 409,
+				code: "CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED",
+				message: "Statement lines exceed the purchase amount",
+			}),
+		);
+		panel();
+		await enterAll();
+		click(/mutabakatı kaydet/i);
+		const error = await screen.findByTestId("reconciliation-error");
+		expect(error.textContent).toMatch(/harcama tutarını aşıyor/);
+	});
+
 	it("shows Turkish text for an internal server error", async () => {
 		vi.mocked(api.saveReconciliation).mockRejectedValueOnce(
 			new ApiError({

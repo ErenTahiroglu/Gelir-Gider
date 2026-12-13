@@ -77,6 +77,8 @@ export function mapCreditCardError(err: unknown): string {
 				return "Satırların toplamı ekstre tutarına eşit değil.";
 			case "CREDIT_CARD_STATEMENT_RECONCILIATION_CONFLICT":
 				return "Ekstre, harcama veya mutabakat kaydı değişmiş.";
+			case "CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED":
+				return "Bu satırlar, diğer ekstrelerdekilerle birlikte harcama tutarını aşıyor veya bir kişinin payını geçiyor.";
 			case "CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT":
 				return "Bu istek daha önce farklı bilgilerle gönderilmiş.";
 			case "CREDIT_CARD_IDEMPOTENCY_CONFLICT":

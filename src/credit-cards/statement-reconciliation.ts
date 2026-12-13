@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Database, DatabaseOrTransaction } from "../db/client";
 import { effectiveRevisionAsOf } from "../db/effective-revision";
 import { creditCardLiabilityEventRevisions } from "../db/schema/credit-card-ledger";
@@ -462,7 +462,8 @@ interface ActiveSplitInfo {
 	splitRevisionId: string;
 	userShareCents: bigint;
 	sealed: boolean;
-	participantPersonIds: Set<string>;
+	/** personId -> kurus */
+	participantShares: Map<string, bigint>;
 }
 
 /**
@@ -499,14 +500,19 @@ async function activeSplitForPurchase(
 		.where(eq(creditCardPurchaseSplitRevisionSeals.splitRevisionId, rev.id))
 		.limit(1);
 	const items = await db
-		.select({ personId: creditCardPurchaseSplitRevisionItems.personId })
+		.select({
+			personId: creditCardPurchaseSplitRevisionItems.personId,
+			share: creditCardPurchaseSplitRevisionItems.shareAmount,
+		})
 		.from(creditCardPurchaseSplitRevisionItems)
 		.where(eq(creditCardPurchaseSplitRevisionItems.splitRevisionId, rev.id));
 	return {
 		splitRevisionId: rev.id,
 		userShareCents: parseAggregateMoneyString(rev.userShare).cents,
 		sealed: Boolean(seal),
-		participantPersonIds: new Set(items.map((i) => i.personId)),
+		participantShares: new Map(
+			items.map((i) => [i.personId, parseAggregateMoneyString(i.share).cents]),
+		),
 	};
 }
 
@@ -545,7 +551,7 @@ async function assertPurchaseComponentSplitConsistency(
 		fail(`active split revision "${active.splitRevisionId}" is not sealed`);
 	}
 	if (c.ownership === "EXTERNAL_PERSON") {
-		if (!c.personId || !active.participantPersonIds.has(c.personId)) {
+		if (!c.personId || !active.participantShares.has(c.personId)) {
 			fail(
 				`personId ${c.personId} is not a participant of split revision "${active.splitRevisionId}"`,
 			);
@@ -591,12 +597,297 @@ async function purchaseComponentStaleReason(
 	}
 	if (
 		item.ownership === "EXTERNAL_PERSON" &&
-		(!item.personId || !active.participantPersonIds.has(item.personId))
+		(!item.personId || !active.participantShares.has(item.personId))
 	) {
 		return `personId ${item.personId} is no longer a participant of split ${active.splitRevisionId}`;
 	}
 	if (item.ownership === "PERSONAL" && active.userShareCents <= 0n) {
 		return `split ${active.splitRevisionId} user share is now zero; PERSONAL ownership incompatible`;
+	}
+	return null;
+}
+
+interface LiveAllocation {
+	eventId: string;
+	ownership: string;
+	personId: string | null;
+	splitRevisionId: string | null;
+	amount: string;
+	/** YYYY-MM of the statement that holds the line. */
+	cycle: string;
+}
+
+/** Latest revision per key; with `asOf`, the one effective at that time. */
+function revisionPerKey<T extends { revisionNo: number; occurredAt: Date }>(
+	rows: T[],
+	key: (row: T) => string,
+	asOf: Date | undefined,
+): Map<string, T> {
+	const grouped = new Map<string, T[]>();
+	for (const row of rows) {
+		grouped.set(key(row), [...(grouped.get(key(row)) ?? []), row]);
+	}
+	const out = new Map<string, T>();
+	for (const [k, group] of grouped) {
+		const row = asOf
+			? effectiveRevisionAsOf(group, asOf)
+			: group.reduce((a, b) => (b.revisionNo > a.revisionNo ? b : a));
+		if (row) out.set(k, row);
+	}
+	return out;
+}
+
+/**
+ * Purchase lines that the user's OTHER statements hold, now or as of a time:
+ * the effective non-VOID reconciliation revision of each non-VOID statement.
+ */
+async function liveAllocationsElsewhere(
+	db: DatabaseOrTransaction,
+	userId: string,
+	statementId: string,
+	eventIds: string[],
+	asOf?: Date,
+): Promise<LiveAllocation[]> {
+	if (eventIds.length === 0) return [];
+
+	const hits = await db
+		.select({
+			eventId: creditCardStatementReconciliationComponents.purchaseEventId,
+			ownership: creditCardStatementReconciliationComponents.ownership,
+			personId: creditCardStatementReconciliationComponents.personId,
+			splitRevisionId:
+				creditCardStatementReconciliationComponents.purchaseSplitRevisionId,
+			amount: creditCardStatementReconciliationComponents.amount,
+			revisionId: creditCardStatementReconciliationRevisions.id,
+			anchorId: creditCardStatementReconciliations.id,
+			statementId: creditCardStatements.id,
+			year: creditCardStatements.cycleYear,
+			month: creditCardStatements.cycleMonth,
+		})
+		.from(creditCardStatementReconciliationComponents)
+		.innerJoin(
+			creditCardStatementReconciliationRevisions,
+			eq(
+				creditCardStatementReconciliationRevisions.id,
+				creditCardStatementReconciliationComponents.reconciliationRevisionId,
+			),
+		)
+		.innerJoin(
+			creditCardStatementReconciliations,
+			eq(
+				creditCardStatementReconciliations.id,
+				creditCardStatementReconciliationRevisions.reconciliationId,
+			),
+		)
+		.innerJoin(
+			creditCardStatements,
+			eq(
+				creditCardStatements.id,
+				creditCardStatementReconciliations.statementId,
+			),
+		)
+		.where(
+			and(
+				eq(creditCardStatementReconciliations.userId, userId),
+				ne(creditCardStatements.id, statementId),
+				inArray(
+					creditCardStatementReconciliationComponents.purchaseEventId,
+					eventIds,
+				),
+			),
+		);
+	if (hits.length === 0) return [];
+
+	// Only the effective revision of each reconciliation counts. A VOID
+	// revision has no components, so an older one drops out here.
+	const latest = revisionPerKey(
+		await db
+			.select({
+				id: creditCardStatementReconciliationRevisions.id,
+				anchorId: creditCardStatementReconciliationRevisions.reconciliationId,
+				revisionNo: creditCardStatementReconciliationRevisions.revisionNo,
+				occurredAt: creditCardStatementReconciliationRevisions.occurredAt,
+			})
+			.from(creditCardStatementReconciliationRevisions)
+			.where(
+				inArray(
+					creditCardStatementReconciliationRevisions.reconciliationId,
+					hits.map((h) => h.anchorId),
+				),
+			),
+		(r) => r.anchorId,
+		asOf,
+	);
+
+	// A VOID statement is not budgeted, so its lines claim nothing.
+	const current = revisionPerKey(
+		await db
+			.select({
+				statementId: creditCardStatementRevisions.statementId,
+				revisionNo: creditCardStatementRevisions.revisionNo,
+				occurredAt: creditCardStatementRevisions.occurredAt,
+				status: creditCardStatementRevisions.status,
+			})
+			.from(creditCardStatementRevisions)
+			.where(
+				inArray(
+					creditCardStatementRevisions.statementId,
+					hits.map((h) => h.statementId),
+				),
+			),
+		(r) => r.statementId,
+		asOf,
+	);
+
+	return hits.flatMap((h) =>
+		h.eventId &&
+		latest.get(h.anchorId)?.id === h.revisionId &&
+		current.get(h.statementId)?.status !== "VOID"
+			? [
+					{
+						eventId: h.eventId,
+						ownership: h.ownership,
+						personId: h.personId,
+						splitRevisionId: h.splitRevisionId,
+						amount: h.amount,
+						cycle: `${h.year}-${String(h.month).padStart(2, "0")}`,
+					},
+				]
+			: [],
+	);
+}
+
+/**
+ * Over all statements, the lines for one purchase must not add up to more than
+ * the purchase, nor one owner's lines to more than that owner's share of a
+ * split. Partial lines stay valid, so instalment rows are not refused.
+ */
+async function assertPurchaseAllocationLimit(
+	db: Database,
+	userId: string,
+	statementId: string,
+	comps: NormalizedComponent[],
+): Promise<void> {
+	const lines = comps.flatMap((c) =>
+		c.purchaseEventId ? [{ ...c, eventId: c.purchaseEventId }] : [],
+	);
+	const eventIds = [...new Set(lines.map((l) => l.eventId))];
+	if (eventIds.length === 0) return;
+	const elsewhere = await liveAllocationsElsewhere(
+		db,
+		userId,
+		statementId,
+		eventIds,
+	);
+
+	for (const eventId of eventIds) {
+		const all = [
+			...lines
+				.filter((l) => l.eventId === eventId)
+				.map((l) => ({ ...l, cents: l.amountCents })),
+			...elsewhere
+				.filter((e) => e.eventId === eventId)
+				.map((e) => ({
+					...e,
+					cents: parsePositiveMoneyString(e.amount).cents,
+				})),
+		];
+		const check = (limit: bigint, used: typeof all, what: string): void => {
+			const total = used.reduce((sum, l) => sum + l.cents, 0n);
+			if (total > limit) {
+				throw new CreditCardError(
+					"CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED",
+					`purchase ${eventId}: statement lines total ${total} kurus, more than ${what} (${limit} kurus)`,
+				);
+			}
+		};
+
+		const [event] = await db
+			.select({ amount: creditCardLiabilityEventRevisions.amount })
+			.from(creditCardLiabilityEventRevisions)
+			.where(eq(creditCardLiabilityEventRevisions.eventId, eventId))
+			.orderBy(desc(creditCardLiabilityEventRevisions.revisionNo))
+			.limit(1);
+		if (!event) continue; // the insert guard rejects an unknown purchase
+		check(parsePositiveMoneyString(event.amount).cents, all, "the purchase");
+
+		const split = await activeSplitForPurchase(db, eventId);
+		if (!split) continue;
+		// Lines from before this split are stale already. Counting them against
+		// the new shares would block the correction of every one of them.
+		const onSplit = all.filter(
+			(l) =>
+				("splitRevisionId" in l
+					? l.splitRevisionId
+					: l.purchaseSplitRevisionId) === split.splitRevisionId,
+		);
+		// Only owners named in this reconciliation; others are not being written.
+		for (const line of lines.filter((l) => l.eventId === eventId)) {
+			const mine = onSplit.filter((l) => l.personId === line.personId);
+			check(
+				line.personId
+					? (split.participantShares.get(line.personId) ?? 0n)
+					: split.userShareCents,
+				mine,
+				line.personId ? "that person's share" : "your share",
+			);
+		}
+	}
+}
+
+/**
+ * A purchase edited down after reconciliation can leave the statements holding
+ * more than it cost. All of them are then unusable until enough of them are
+ * corrected to bring the total within the new amount.
+ */
+async function overClaimReason(
+	db: DatabaseOrTransaction,
+	userId: string,
+	statementId: string,
+	components: ReconciliationComponentItem[],
+	asOf?: Date,
+): Promise<string | null> {
+	const own = new Map<string, bigint>();
+	for (const c of components) {
+		if (!c.purchaseEventId) continue;
+		own.set(
+			c.purchaseEventId,
+			(own.get(c.purchaseEventId) ?? 0n) +
+				parsePositiveMoneyString(c.amount).cents,
+		);
+	}
+	if (own.size === 0) return null;
+	const eventIds = [...own.keys()];
+	for (const e of await liveAllocationsElsewhere(
+		db,
+		userId,
+		statementId,
+		eventIds,
+		asOf,
+	)) {
+		own.set(
+			e.eventId,
+			(own.get(e.eventId) ?? 0n) + parsePositiveMoneyString(e.amount).cents,
+		);
+	}
+	const purchases = revisionPerKey(
+		await db
+			.select({
+				eventId: creditCardLiabilityEventRevisions.eventId,
+				revisionNo: creditCardLiabilityEventRevisions.revisionNo,
+				occurredAt: creditCardLiabilityEventRevisions.occurredAt,
+				amount: creditCardLiabilityEventRevisions.amount,
+			})
+			.from(creditCardLiabilityEventRevisions)
+			.where(inArray(creditCardLiabilityEventRevisions.eventId, eventIds)),
+		(r) => r.eventId,
+		asOf,
+	);
+	for (const [eventId, total] of own) {
+		const purchase = purchases.get(eventId);
+		if (purchase && total > parsePositiveMoneyString(purchase.amount).cents) {
+			return `statements hold more of purchase ${eventId} than it cost`;
+		}
 	}
 	return null;
 }
@@ -803,6 +1094,13 @@ export async function reconcileStatement(
 	return await db.transaction(async (txRaw) => {
 		const tx = txRaw as unknown as Database;
 
+		// One allocator at a time, so two statements cannot both claim the same
+		// amount of a purchase. Only this path takes the lock, and takes it
+		// first, so it cannot deadlock against row locks elsewhere.
+		await tx.execute(
+			sql`SELECT pg_advisory_xact_lock(hashtext('cc-recon-allocation'), hashtext(${userId}))`,
+		);
+
 		const [stmt] = await tx
 			.select()
 			.from(creditCardStatements)
@@ -861,6 +1159,7 @@ export async function reconcileStatement(
 		for (const c of comps) {
 			await assertPurchaseComponentSplitConsistency(tx, c);
 		}
+		await assertPurchaseAllocationLimit(tx, userId, statementId, comps);
 
 		// Anchor (find-or-create; unique on statement_id).
 		let [anchor] = await tx
@@ -1255,6 +1554,11 @@ export async function getStatementReconciliation(params: {
 		}
 	}
 
+	const overClaim = await overClaimReason(db, userId, statementId, components);
+	if (overClaim) {
+		return { ...base, status: "STALE", staleReason: overClaim };
+	}
+
 	let personalCents = 0n;
 	const externalByPerson = new Map<string, bigint>();
 	for (const c of components) {
@@ -1379,6 +1683,17 @@ export async function getStatementReconciliationAsOf(params: {
 		if (reason) {
 			return { ...base, status: "STALE", staleReason: reason };
 		}
+	}
+
+	const overClaim = await overClaimReason(
+		db,
+		userId,
+		statementId,
+		components,
+		asOf,
+	);
+	if (overClaim) {
+		return { ...base, status: "STALE", staleReason: overClaim };
 	}
 
 	let personalCents = 0n;
@@ -1532,112 +1847,6 @@ async function draftSplitsFor(
 }
 
 /**
- * Cycles of the user's OTHER statements whose latest reconciliation names one
- * of these purchases. Informational: instalments make repeats legitimate.
- */
-async function otherStatementsUsing(
-	db: Database,
-	userId: string,
-	statementId: string,
-	eventIds: string[],
-): Promise<Map<string, string[]>> {
-	const out = new Map<string, string[]>();
-	if (eventIds.length === 0) return out;
-
-	const hits = await db
-		.select({
-			eventId: creditCardStatementReconciliationComponents.purchaseEventId,
-			revisionId: creditCardStatementReconciliationRevisions.id,
-			anchorId: creditCardStatementReconciliations.id,
-			statementId: creditCardStatements.id,
-			year: creditCardStatements.cycleYear,
-			month: creditCardStatements.cycleMonth,
-		})
-		.from(creditCardStatementReconciliationComponents)
-		.innerJoin(
-			creditCardStatementReconciliationRevisions,
-			eq(
-				creditCardStatementReconciliationRevisions.id,
-				creditCardStatementReconciliationComponents.reconciliationRevisionId,
-			),
-		)
-		.innerJoin(
-			creditCardStatementReconciliations,
-			eq(
-				creditCardStatementReconciliations.id,
-				creditCardStatementReconciliationRevisions.reconciliationId,
-			),
-		)
-		.innerJoin(
-			creditCardStatements,
-			eq(
-				creditCardStatements.id,
-				creditCardStatementReconciliations.statementId,
-			),
-		)
-		.where(
-			and(
-				eq(creditCardStatementReconciliations.userId, userId),
-				ne(creditCardStatements.id, statementId),
-				inArray(
-					creditCardStatementReconciliationComponents.purchaseEventId,
-					eventIds,
-				),
-			),
-		);
-	if (hits.length === 0) return out;
-
-	// Only the latest revision of each reconciliation counts.
-	const revisions = await db
-		.select({
-			id: creditCardStatementReconciliationRevisions.id,
-			anchorId: creditCardStatementReconciliationRevisions.reconciliationId,
-			no: creditCardStatementReconciliationRevisions.revisionNo,
-		})
-		.from(creditCardStatementReconciliationRevisions)
-		.where(
-			inArray(
-				creditCardStatementReconciliationRevisions.reconciliationId,
-				hits.map((h) => h.anchorId),
-			),
-		);
-	const latest = new Map<string, { id: string; no: number }>();
-	for (const r of revisions) {
-		const seen = latest.get(r.anchorId);
-		if (!seen || r.no > seen.no) latest.set(r.anchorId, r);
-	}
-
-	// A VOID statement is not budgeted, so its record is not a second use.
-	const statementRevisions = await db
-		.select({
-			statementId: creditCardStatementRevisions.statementId,
-			no: creditCardStatementRevisions.revisionNo,
-			status: creditCardStatementRevisions.status,
-		})
-		.from(creditCardStatementRevisions)
-		.where(
-			inArray(
-				creditCardStatementRevisions.statementId,
-				hits.map((h) => h.statementId),
-			),
-		);
-	const current = new Map<string, { no: number; status: string }>();
-	for (const r of statementRevisions) {
-		const seen = current.get(r.statementId);
-		if (!seen || r.no > seen.no) current.set(r.statementId, r);
-	}
-
-	for (const h of hits) {
-		if (!h.eventId || latest.get(h.anchorId)?.id !== h.revisionId) continue;
-		if (current.get(h.statementId)?.status === "VOID") continue;
-		const cycle = `${h.year}-${String(h.month).padStart(2, "0")}`;
-		const seen = out.get(h.eventId) ?? [];
-		if (!seen.includes(cycle)) out.set(h.eventId, [...seen, cycle].sort());
-	}
-	return out;
-}
-
-/**
  * The evidence a user can choose from when reconciling a statement. It names
  * ids only; it proposes no components and no amounts for the statement.
  */
@@ -1686,7 +1895,18 @@ export async function getStatementReconciliationDraft(params: {
 
 	const eventIds = listed.map((p) => p.eventId);
 	const splits = await draftSplitsFor(db, eventIds);
-	const usedIn = await otherStatementsUsing(db, userId, statementId, eventIds);
+	const usedIn = new Map<string, string[]>();
+	for (const a of await liveAllocationsElsewhere(
+		db,
+		userId,
+		statementId,
+		eventIds,
+	)) {
+		const seen = usedIn.get(a.eventId) ?? [];
+		if (!seen.includes(a.cycle)) {
+			usedIn.set(a.eventId, [...seen, a.cycle].sort());
+		}
+	}
 	const purchases: ReconciliationDraftPurchase[] = listed.map((p) => ({
 		eventId: p.eventId,
 		purchaseDate: p.purchaseDate as string,

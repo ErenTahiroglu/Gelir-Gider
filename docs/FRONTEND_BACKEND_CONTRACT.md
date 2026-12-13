@@ -617,6 +617,7 @@ All routes require session authentication (`__Host-gg_session` cookie) with user
 - **`GET /credit-cards/:cardId/statements/:id/reconciliation/draft`**: Read only. The ids a new reconciliation must name.
   - Returns `{ draft: { statementRevisionId, statementAmount, purchases: [{ eventId, purchaseDate, amount, merchant, split: { splitRevisionId, userShareAmount, participants } | null, usedInStatements }], purchasesTruncated } }`. Lists the newest 100 posted purchases of the card; it assigns none to the statement.
 - **`POST /credit-cards/:cardId/statements/:id/reconcile`**: Persist explicit statement reconciliation mutation.
+  - Refused with `CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED` when the lines of all current statements for one purchase would exceed the purchase, or one owner's lines their share. Records whose lines for a purchase together exceed it (after a purchase edit) read as `STALE`.
   - Header: `Idempotency-Key` (required).
   - Body (closed): `{ statementRevisionId, components: [ { componentNo, componentType ("PURCHASE"|"ADJUSTMENT"), amount, ownership ("PERSONAL"|"EXTERNAL_PERSON"), personId?, purchaseEventId?, purchaseSplitRevisionId?, adjustmentKind?, note? } ], expectedRevisionNo?, occurredAt? }`
 - **`POST /credit-cards/:cardId/statements/:id/reconcile/void`**: Void statement reconciliation.
@@ -764,6 +765,7 @@ All routes require session authentication (`__Host-gg_session` cookie) with user
 | `CREDIT_CARD_SPLIT_CONFLICT` | 409 | Credit card split conflict or active-settlement reduction conflict |
 | `CREDIT_CARD_STATEMENT_RECONCILIATION_CONFLICT` | 409 | Statement reconciliation conflict |
 | `CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT` | 409 | Statement reconciliation idempotency conflict |
+| `CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED` | 409 | Statement lines exceed the purchase amount |
 
 ---
 

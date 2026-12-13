@@ -110,6 +110,36 @@ test.describe("Statement reconciliation (S1c)", () => {
 		await page.getByTestId("reconciliation-panel").screenshot({
 			path: test.info().outputPath("reconciled.png"),
 		});
+		// --- a second statement cannot claim the same purchase again
+		await load(page, `${cardPath}/statements/new`);
+		await page.locator("#statement-amount").fill("120,50");
+		await page.getByTestId("reserve-placement-outside").check();
+		// last month, so it differs from the first statement's default period
+		const earlier = new Date();
+		earlier.setUTCMonth(earlier.getUTCMonth() - 1, 15);
+		await page
+			.getByTestId("statement-cycle-month-input")
+			.fill(earlier.toISOString().slice(0, 7));
+		await page.getByTestId("statement-submit-button").click();
+		await expect(page.getByTestId("statement-form")).toHaveCount(0);
+		await load(page, cardPath);
+		await page
+			.getByTestId(/^reconciliation-badge-/)
+			.filter({ hasText: "Henüz mutabık değil" })
+			.waitFor();
+		await page
+			.getByRole("link", { name: `${earlier.toISOString().slice(0, 7)} Dönemi` })
+			.click();
+		await page.getByRole("checkbox", { name: /Kırtasiye/ }).check();
+		await expect(page.getByText(/ekstresinde de kullanılmış/)).toBeVisible();
+		await page.getByRole("button", { name: "Tamamını yaz" }).click();
+		await save.click();
+		await expect(page.getByTestId("reconciliation-error")).toContainText(
+			"harcama tutarını aşıyor",
+		);
+		await load(page);
+		await expect(status).toHaveText("Henüz mutabık değil");
+
 		expect(paymentCalls).toEqual([]);
 		expect(serverErrors).toEqual([]);
 	});

@@ -143,6 +143,7 @@ const SAVE_ERRORS = new Set([
 	"CREDIT_CARD_STATEMENT_RECONCILIATION_NOT_BALANCED",
 	"CREDIT_CARD_STATEMENT_RECONCILIATION_CONFLICT",
 	"CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT",
+	"CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED",
 	"UNAUTHENTICATED",
 ]);
 const saveErrorText = (err: unknown) =>
@@ -356,7 +357,7 @@ function ReconciliationForm({
 							{p.usedInStatements.length > 0 ? (
 								<p className="text-sm text-secondary">
 									Bu harcama {p.usedInStatements.join(", ")} ekstresinde de
-									kullanılmış. Taksit değilse iki kez sayılır.
+									kullanılmış. Ekstrelerdeki toplam, harcama tutarını aşamaz.
 								</p>
 							) : null}
 							{open

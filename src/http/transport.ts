@@ -251,6 +251,8 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 		"Statement reconciliation is not balanced",
 	CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT:
 		"Statement reconciliation idempotency conflict",
+	CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED:
+		"Statement lines exceed the purchase amount",
 	PEOPLE_INVALID_INPUT: "Invalid people request",
 	PEOPLE_NOT_FOUND: "Person not found",
 	PEOPLE_NOT_ACTIVE: "Person is not active",

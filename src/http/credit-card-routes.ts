@@ -133,6 +133,7 @@ function mapCreditCardDomainError(c: Context<CreditCardEnv>, err: unknown) {
 			case "CREDIT_CARD_SPLIT_CONFLICT":
 			case "CREDIT_CARD_STATEMENT_RECONCILIATION_CONFLICT":
 			case "CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT":
+			case "CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED":
 				return fail(c, err.code, 409);
 			default:
 				return fail(c, "INTERNAL_ERROR", 500);
