@@ -1,10 +1,9 @@
 /**
- * Report only: what the service worker downloads at installation. Sizes are
- * the files in dist/; the gzip column is each file compressed on its own at
- * level 9 and summed (the plan's definition), so it is an estimate of
- * transfer, not a network measurement. No size limit is applied; it fails only
- * if it cannot read the precache list or a file named in it.
- * The provisional target is 460,800 bytes; enforcing it is slice S14b.
+ * What the service worker downloads at installation. Sizes are the files in
+ * dist/; the gzip column is each file compressed on its own at level 9 and
+ * summed (the plan's definition), so it is an estimate of transfer, not a
+ * network measurement. Fails above 460,800 bytes (DEC-9), or if it cannot read
+ * the precache list or a file named in it.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -43,3 +42,11 @@ for (const [type, sum] of [...groups].sort((a, b) => b[1].gzip - a[1].gzip)) {
 console.log(
 	`precache total: ${total.files} files, ${total.raw} bytes raw, ${total.gzip} bytes gzip (estimate)`,
 );
+const LIMIT = 460800;
+if (total.gzip > LIMIT) {
+	console.error(
+		`precache is ${total.gzip - LIMIT} bytes over the ${LIMIT} byte limit`,
+	);
+	process.exit(1);
+}
+console.log(`precache limit ${LIMIT}: ${LIMIT - total.gzip} bytes left`);
