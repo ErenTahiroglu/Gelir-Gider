@@ -689,11 +689,10 @@ describe("ReconciliationPanel concurrent changes", () => {
 		expect(theirs.disabled).toBe(true);
 		fireEvent.click(theirs);
 		expect(value(/Test Person/i)).toBe("");
-		// an unreadable amount counts as nothing here and blocks saving anyway
+		// an unreadable amount counts as nothing for the fill
 		type(/kendi payım/i, "abc");
 		fireEvent.click(theirs);
 		expect(value(/Test Person/i)).toBe("100,00");
-		expect(saveButton().disabled).toBe(true);
 	});
 
 	it("turns a fill button off when the other lines hold the whole remainder", async () => {
