@@ -65,10 +65,12 @@ export function InstallmentPanel({
 	}
 	if (!data) return <p>Taksit satırları okunuyor…</p>;
 	if (data.purchaseVoid) {
-		return data.rows.length === 0 ? null : (
+		// A refused write keeps its reason on screen.
+		return data.rows.length === 0 && !write.error ? null : (
 			<section className="card">
 				<h3>Taksit satırları</h3>
 				<p>Harcama iptal edilmiş; satırlar kullanılmıyor.</p>
+				{write.error && <p role="alert">{write.error}</p>}
 				<RowList rows={data.rows} />
 			</section>
 		);

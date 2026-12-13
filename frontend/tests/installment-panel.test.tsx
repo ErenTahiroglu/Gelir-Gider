@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/api/errors";
 import * as api from "../src/api/installments-api";
 import { InstallmentPanel } from "../src/components/cards/purchases/InstallmentPanel";
 
@@ -111,5 +112,31 @@ describe("installment panel", () => {
 		expect(await screen.findByText(/iptal edilmiş/)).toBeInTheDocument();
 		expect(screen.queryByLabelText("Taksit satırları")).toBeNull();
 		expect(screen.queryByRole("button")).toBeNull();
+	});
+
+	it("keeps the reason when the purchase was cancelled elsewhere", async () => {
+		vi.mocked(api.saveInstallments).mockRejectedValue(
+			new ApiError({
+				status: 409,
+				code: "INSTALLMENT_PURCHASE_VOID",
+				message: "The card purchase is cancelled",
+			}),
+		);
+		open();
+		await screen.findByText(/Satır girilmemiş/);
+		vi.mocked(api.fetchInstallments).mockResolvedValue({
+			revisionNo: 0,
+			rows: [],
+			state: "NONE",
+			purchaseAmount: "300.00",
+			purchaseVoid: true,
+		});
+		type("20.07.2027 100,00");
+		press("Önizle");
+		press("Satırları kaydet");
+		await waitFor(() =>
+			expect(screen.queryByLabelText("Taksit satırları")).toBeNull(),
+		);
+		expect(screen.getByRole("alert")).toHaveTextContent("iptal edilmiş");
 	});
 });
