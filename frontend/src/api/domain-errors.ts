@@ -8,6 +8,8 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"Kayıt başka yerde değişti. Sayfayı yenileyip tekrar deneyin.",
 	HISTORY_IDEMPOTENCY_CONFLICT: "Aynı istek farklı bilgilerle gönderildi.",
 	HISTORY_ALREADY_WITHDRAWN: "Bu liste zaten geri çekilmiş.",
+	HISTORY_OVERLAP_NOT_CONFIRMED:
+		"Bu günlerde başka liste var. Listeleri yeniden okuyup onaylayın.",
 	CONTEXT_INVALID_INPUT: "Kayıt bilgileri geçersiz.",
 	CONTEXT_NOT_FOUND: "Kayıt bulunamadı.",
 	CONTEXT_ALREADY_EXISTS:

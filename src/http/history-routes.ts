@@ -111,6 +111,7 @@ historyRouter.post("/batches", async (c) => {
 		"currency",
 		"fileName",
 		"rows",
+		"replacesBatchIds",
 	]);
 	if (!input) return fail(c, INVALID, 400);
 	return run(

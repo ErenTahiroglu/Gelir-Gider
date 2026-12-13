@@ -128,6 +128,9 @@ export function HistoryPanel() {
 			parserVersion: "1" as const,
 			currency: "TRY" as const,
 			rows,
+			...(hidden.length > 0 && {
+				replacesBatchIds: hidden.map((b) => b.batchId),
+			}),
 		};
 		void run({
 			send: () => addHistoryBatch(body),
@@ -319,7 +322,8 @@ export function HistoryPanel() {
 							<p>
 								Bu liste, dönemindeki günlerde aşağıdaki listelerin yerini alır.
 								O günlerde yalnız bu satırlar sayılır. Eksik satır eklemek için
-								o günlerin bütün satırlarını yapıştırın.
+								o günlerin bütün satırlarını yapıştırın. Eski listedeki düzeltme
+								ve çıkarmalar taşınmaz.
 							</p>
 							<ul>
 								{hidden.map((b) => (

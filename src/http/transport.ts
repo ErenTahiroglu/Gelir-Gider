@@ -222,6 +222,7 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	HISTORY_IDEMPOTENCY_CONFLICT:
 		"Idempotency key was used for a different request",
 	HISTORY_ALREADY_WITHDRAWN: "This list is already withdrawn",
+	HISTORY_OVERLAP_NOT_CONFIRMED: "Confirm the lists that lose days",
 	CONTEXT_INVALID_INPUT: "Invalid financial context request",
 	CONTEXT_NOT_FOUND: "Financial context record not found",
 	CONTEXT_ALREADY_EXISTS: "This income already has an end date record",

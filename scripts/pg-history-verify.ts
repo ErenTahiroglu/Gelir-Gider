@@ -136,6 +136,15 @@ const batch = {
 	],
 };
 
+/** Adds a list and confirms every list that it may hide. */
+const addOver = async (input: typeof batch) =>
+	addHistoryBatch(db, USER, {
+		...input,
+		replacesBatchIds: (await listHistoryBatches(db, USER))
+			.filter((b) => !b.withdrawn)
+			.map((b) => b.batchId),
+	});
+
 console.log("-- cut-over");
 eq(
 	await codeOf(() => addHistoryBatch(db, USER, batch)),
@@ -220,7 +229,7 @@ eq(await month("2027-03"), ["UNKNOWN", null, null], "no list, no figure");
 eq(await month("2027-04"), ["LEDGER", null, null], "ledger from the cut-over");
 
 console.log("-- a day belongs to the newest list that covers it");
-const overlap = await addHistoryBatch(db, USER, {
+const february = {
 	...batch,
 	coverageStart: "2027-02-01",
 	coverageEnd: "2027-03-15",
@@ -231,7 +240,13 @@ const overlap = await addHistoryBatch(db, USER, {
 		row("2027-02-20", "500.00", "Card payment", "TRANSFER"),
 		row("2027-03-02", "7.00", "Bus"),
 	],
-});
+};
+eq(
+	await codeOf(() => addHistoryBatch(db, USER, february)),
+	"HISTORY_OVERLAP_NOT_CONFIRMED",
+	"older days are not hidden without a confirmation",
+);
+const overlap = await addOver(february);
 eq(await month("2027-02"), ["COVERED", "25.50", "100.00"], "same event once");
 eq(
 	(await historySummary(db, USER, { from: "2027-02", to: "2027-02" }))[0]
@@ -341,7 +356,7 @@ eq(
 	"the withdrawn list stays visible",
 );
 eq(
-	(await addHistoryBatch(db, USER, batch)).idempotentReplay,
+	(await addOver(batch)).idempotentReplay,
 	false,
 	"a withdrawn list can be added again",
 );
@@ -355,11 +370,11 @@ eq(
 console.log("-- pasting an older list again brings it back");
 const one = { ...batch, rows: [row("2027-01-05", "1.00", "one")] };
 const other = { ...batch, rows: [row("2027-01-05", "2.00", "two")] };
-await addHistoryBatch(db, USER, one);
-await addHistoryBatch(db, USER, other);
+await addOver(one);
+await addOver(other);
 eq(await month("2027-01"), ["COVERED", "2.00", "0.00"], "the newer one");
 eq(
-	(await addHistoryBatch(db, USER, one)).idempotentReplay,
+	(await addOver(one)).idempotentReplay,
 	false,
 	"a hidden list is added again",
 );

@@ -26,6 +26,7 @@ export interface HistoryBatchInput {
 	parserVersion: "1";
 	currency: "TRY";
 	rows: HistoryRowInput[];
+	replacesBatchIds?: string[];
 }
 
 export interface HistoryBatch {

@@ -144,8 +144,9 @@ await setHistoryCutover(source.db, USER, {
 	expectedRevisionNo: 0,
 	idempotencyKey: "r-cut",
 });
-const list = (fileName: string, amount: string) =>
+const list = (fileName: string, amount: string, replacesBatchIds: string[]) =>
 	addHistoryBatch(source.db, USER, {
+		replacesBatchIds,
 		accountId: bank.id,
 		coverageStart: "2026-05-01",
 		coverageEnd: "2026-05-31",
@@ -157,8 +158,8 @@ const list = (fileName: string, amount: string) =>
 			{ date: "2026-05-02", direction: "OUTFLOW", amount, description: "x" },
 		],
 	});
-const older = await list("old.csv", "10.00");
-const newer = await list("new.csv", "11.00");
+const older = await list("old.csv", "10.00", []);
+const newer = await list("new.csv", "11.00", [older.batchId]);
 const [listRow] = await listHistoryRows(source.db, USER, older.batchId);
 await reviseHistoryRow(source.db, USER, listRow?.rowId as string, {
 	date: "2026-05-02",

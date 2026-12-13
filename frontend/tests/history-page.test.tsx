@@ -120,6 +120,7 @@ describe("history panel", () => {
 		);
 		fireEvent.click(approve);
 		await waitFor(() => expect(sent()).toHaveLength(1));
+		expect(sent()[0]?.[0]).toMatchObject({ replacesBatchIds: ["b-1"] });
 	});
 
 	it("refuses an amount whose separators are not clear", async () => {

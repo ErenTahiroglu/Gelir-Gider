@@ -34,7 +34,8 @@ export type HistoryErrorCode =
 	| "HISTORY_CUTOVER_REQUIRED"
 	| "HISTORY_REVISION_CONFLICT"
 	| "HISTORY_IDEMPOTENCY_CONFLICT"
-	| "HISTORY_ALREADY_WITHDRAWN";
+	| "HISTORY_ALREADY_WITHDRAWN"
+	| "HISTORY_OVERLAP_NOT_CONFIRMED";
 
 export class HistoryError extends Error {
 	constructor(
@@ -251,6 +252,8 @@ export async function addHistoryBatch(
 		currency: unknown;
 		fileName?: unknown;
 		rows: unknown;
+		/** The active lists whose days the owner agreed to replace. */
+		replacesBatchIds?: unknown;
 	},
 ) {
 	const accountId = uuid(input.accountId);
@@ -264,6 +267,9 @@ export async function addHistoryBatch(
 		throw invalid();
 	}
 	const rows = input.rows.map(rowFields);
+	const confirmed = input.replacesBatchIds ?? [];
+	if (!Array.isArray(confirmed)) throw invalid();
+	const replaces = new Set(confirmed.map(uuid));
 	if (
 		rows.some((r) => r.occurredOn < coverageStart || r.occurredOn > coverageEnd)
 	) {
@@ -298,18 +304,22 @@ export async function addHistoryBatch(
 				),
 			)
 			.orderBy(asc(batches.createdAt), asc(batches.id));
-		const newest = active
+		const overlapping = active
 			.map((r) => r.batch)
 			.filter(
 				(b) => b.coverageStart <= coverageEnd && coverageStart <= b.coverageEnd,
-			)
-			.at(-1);
+			);
+		const newest = overlapping.at(-1);
 		if (newest?.identityHash === identityHash) {
 			return {
 				batchId: newest.id,
 				rowCount: rows.length,
 				idempotentReplay: true,
 			};
+		}
+		// The screen may be stale, so the server holds the confirmation.
+		if (overlapping.some((b) => !replaces.has(b.id))) {
+			throw conflict("HISTORY_OVERLAP_NOT_CONFIRMED");
 		}
 		const [batch] = await tx
 			.insert(batches)
