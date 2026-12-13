@@ -4,9 +4,7 @@ import migration0063Sql from "../migrations/0063_add_budget_v2_semantic_classifi
 import journal from "../migrations/meta/_journal.json";
 import { computeRestoreOrderFromSchema } from "../scripts/restore-backup";
 import { getBackupTableDescriptors } from "../src/backups/registry";
-import {
-	STG_BUDGET_V2_PURPOSES,
-} from "../src/db/schema/budget-v2-semantics";
+import { STG_BUDGET_V2_PURPOSES } from "../src/db/schema/budget-v2-semantics";
 
 const sql = migration0063Sql;
 
