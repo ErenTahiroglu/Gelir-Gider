@@ -1,9 +1,10 @@
 /**
  * Report only: what the service worker downloads at installation. Sizes are
- * the files in dist/; the gzip column compresses each file on its own, so it is
- * an estimate of transfer, not a network measurement. No size limit is
- * applied; it fails only if it cannot read the precache list.
- * The provisional target (S14b, not yet decided) is 460,800 bytes gzip.
+ * the files in dist/; the gzip column is each file compressed on its own at
+ * level 9 and summed (the plan's definition), so it is an estimate of
+ * transfer, not a network measurement. No size limit is applied; it fails only
+ * if it cannot read the precache list or a file named in it.
+ * The provisional target is 460,800 bytes; enforcing it is slice S14b.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -26,7 +27,7 @@ for (const url of urls) {
 	groups.set(type, {
 		files: sum.files + 1,
 		raw: sum.raw + data.length,
-		gzip: sum.gzip + zlib.gzipSync(data).length,
+		gzip: sum.gzip + zlib.gzipSync(data, { level: 9 }).length,
 	});
 }
 
