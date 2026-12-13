@@ -147,6 +147,7 @@ export function PurchaseDetailPage({
 
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ["card-purchases", cardId] }),
+				queryClient.invalidateQueries({ queryKey: ["installments"] }),
 				queryClient.invalidateQueries({
 					queryKey: ["card-purchase", cardId, purchaseId],
 				}),

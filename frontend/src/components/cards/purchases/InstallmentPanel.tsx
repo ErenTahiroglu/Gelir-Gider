@@ -47,20 +47,32 @@ export function InstallmentPanel({
 	const [text, setText] = useState("");
 	const [preview, setPreview] = useState<InstallmentRow[] | null>(null);
 	const write = useExclusiveWrite({
-		refresh: () =>
-			queryClient.invalidateQueries({ queryKey: ["installments"] }),
+		refresh: async () => {
+			await queryClient.invalidateQueries({ queryKey: ["installments"] });
+			await queryClient.invalidateQueries({
+				queryKey: ["dashboard", "cash-flow"],
+			});
+		},
 		reread: () => schedule.refetch(),
 		reset: () => setPreview(null),
 	});
 	const { locked, run, setError } = write;
 
 	const data = schedule.data;
-	if (schedule.isError) {
+	// A failed re-read keeps the screen, so the retry buttons stay.
+	if (schedule.isError && !data) {
 		return <p role="alert">Taksit satırları okunamadı.</p>;
 	}
 	if (!data) return <p>Taksit satırları okunuyor…</p>;
-	// Without installments there is nothing to ask for.
-	if ((installmentCount ?? 1) < 2 && data.state === "NONE") return null;
+	if (data.purchaseVoid) {
+		return data.rows.length === 0 ? null : (
+			<section className="card">
+				<h3>Taksit satırları</h3>
+				<p>Harcama iptal edilmiş; satırlar kullanılmıyor.</p>
+				<RowList rows={data.rows} />
+			</section>
+		);
+	}
 
 	function read() {
 		setPreview(null);
@@ -85,7 +97,7 @@ export function InstallmentPanel({
 		});
 	}
 
-	return (
+	const panel = (
 		<section className="card">
 			<h3>Taksit satırları</h3>
 			<p>{STATES[data.state]}</p>
@@ -174,5 +186,13 @@ export function InstallmentPanel({
 				</div>
 			)}
 		</section>
+	);
+	// The count is often not recorded, so entry stays possible without it.
+	if ((installmentCount ?? 1) > 1 || data.state !== "NONE") return panel;
+	return (
+		<details>
+			<summary>Taksit satırı ekle</summary>
+			{panel}
+		</details>
 	);
 }

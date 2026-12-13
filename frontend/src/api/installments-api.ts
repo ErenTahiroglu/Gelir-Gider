@@ -11,6 +11,7 @@ export interface InstallmentSchedule {
 	rows: InstallmentRow[];
 	state: "NONE" | "PARTIAL" | "COMPLETE" | "STALE";
 	purchaseAmount: string;
+	purchaseVoid: boolean;
 }
 
 const path = (purchaseId: string) =>

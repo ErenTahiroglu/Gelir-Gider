@@ -150,6 +150,7 @@ export async function getInstallmentSchedule(
 			rows: schedule?.rows ?? [],
 			state: stateOf(schedule, purchase),
 			purchaseAmount: purchase.amount,
+			purchaseVoid: purchase.operation === "VOID",
 		};
 	});
 }
@@ -192,6 +193,12 @@ export async function saveInstallmentSchedule(
 			}
 			return { revisionNo: replay.revisionNo, idempotentReplay: true };
 		}
+		// The lock of a purchase edit or cancel, so neither slips in between.
+		await tx
+			.select({ id: purchases.id })
+			.from(purchases)
+			.where(and(eq(purchases.id, eventId), eq(purchases.userId, userId)))
+			.for("update");
 		const purchase = await ownedPurchase(tx, userId, eventId);
 		if (purchase.operation === "VOID") {
 			throw new InstallmentError("INSTALLMENT_PURCHASE_VOID", 409);
@@ -221,14 +228,21 @@ export async function saveInstallmentSchedule(
 	});
 }
 
+/** A bank may move a due date over a weekend or a holiday. */
+const SAME_BILL_DAYS = 7;
+const daysApart = (a: string, b: string) =>
+	Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+
 /**
  * What the known rows say falls due, not yet on a statement. A breakdown of
- * card debt: it must never be added to or subtracted from that debt again.
+ * card debt: it must never be added to or subtracted from that debt again, and
+ * it is never more than the debt of the card that is not on a statement.
  */
 export async function upcomingInstallments(
 	tx: DatabaseTransaction,
 	userId: string,
 	today: string,
+	unbilledByCard: Map<string, bigint>,
 ) {
 	const events = currentRevisions(
 		await tx
@@ -256,32 +270,33 @@ export async function upcomingInstallments(
 		.orderBy(schedules.revisionNo)) {
 		latest.set(row.purchaseEventId, row);
 	}
-	// A statement that is not void has billed the rows of its due month.
-	const billed = new Set(
-		currentRevisions(
-			await tx
-				.select({
-					id: creditCardStatementRevisions.statementId,
-					cardId: creditCardStatements.creditCardId,
-					revisionNo: creditCardStatementRevisions.revisionNo,
-					operation: creditCardStatementRevisions.operation,
-					status: creditCardStatementRevisions.status,
-					dueDate: creditCardStatementRevisions.dueDate,
-				})
-				.from(creditCardStatementRevisions)
-				.innerJoin(
-					creditCardStatements,
-					eq(creditCardStatements.id, creditCardStatementRevisions.statementId),
-				)
-				.where(eq(creditCardStatements.userId, userId)),
-			(row) => row.id,
-		)
-			.filter((s) => s.status !== "VOID")
-			.map((s) => `${s.cardId}:${s.dueDate.slice(0, 7)}`),
-	);
+	// A statement that is not void has billed the row due at about its date.
+	const statements = currentRevisions(
+		await tx
+			.select({
+				id: creditCardStatementRevisions.statementId,
+				cardId: creditCardStatements.creditCardId,
+				revisionNo: creditCardStatementRevisions.revisionNo,
+				operation: creditCardStatementRevisions.operation,
+				status: creditCardStatementRevisions.status,
+				dueDate: creditCardStatementRevisions.dueDate,
+			})
+			.from(creditCardStatementRevisions)
+			.innerJoin(
+				creditCardStatements,
+				eq(creditCardStatements.id, creditCardStatementRevisions.statementId),
+			)
+			.where(eq(creditCardStatements.userId, userId)),
+		(row) => row.id,
+	).filter((s) => s.status !== "VOID");
+	const billed = (cardId: string, dueDate: string) =>
+		statements.some(
+			(s) =>
+				s.cardId === cardId && daysApart(s.dueDate, dueDate) <= SAME_BILL_DAYS,
+		);
 
 	const reasons = new Set<string>();
-	const rows: InstallmentRow[] = [];
+	const rows: Array<InstallmentRow & { cardId: string }> = [];
 	for (const event of events) {
 		if (event.type === "OPENING_BALANCE") {
 			reasons.add("OPENING_BALANCE_WITHOUT_ROWS");
@@ -289,23 +304,35 @@ export async function upcomingInstallments(
 		}
 		const schedule = latest.get(event.eventId);
 		const state = stateOf(schedule, event as Purchase);
-		if ((event.installmentCount ?? 1) > 1 && state !== "COMPLETE") {
+		// Saved rows that do not cover the purchase are a known gap too.
+		const expected = (event.installmentCount ?? 1) > 1 || state !== "NONE";
+		if (expected && state !== "COMPLETE") {
 			reasons.add("INSTALLMENTS_MISSING");
 		}
 		if (!schedule || state === "STALE") continue;
 		rows.push(
-			...schedule.rows.filter(
-				(r) =>
-					r.dueDate >= today &&
-					!billed.has(`${event.cardId}:${r.dueDate.slice(0, 7)}`),
-			),
+			...schedule.rows
+				.filter((r) => r.dueDate >= today && !billed(event.cardId, r.dueDate))
+				.map((r) => ({ ...r, cardId: event.cardId })),
 		);
 	}
 
-	return (end: string) => ({
-		cents: rows
-			.filter((r) => r.dueDate <= end)
-			.reduce((sum, r) => sum + cents(r.amount), 0n),
-		reasons,
-	});
+	return (end: string) => {
+		const byCard = new Map<string, bigint>();
+		for (const row of rows.filter((r) => r.dueDate <= end)) {
+			byCard.set(
+				row.cardId,
+				(byCard.get(row.cardId) ?? 0n) + cents(row.amount),
+			);
+		}
+		const why = new Set(reasons);
+		let total = 0n;
+		for (const [cardId, sum] of byCard) {
+			const debt = unbilledByCard.get(cardId) ?? 0n;
+			// Paid early, for example: these rows will not be billed in full.
+			if (sum > debt) why.add("ROWS_EXCEED_CARD_DEBT");
+			total += sum < debt ? sum : debt;
+		}
+		return { cents: total, reasons: why };
+	};
 }

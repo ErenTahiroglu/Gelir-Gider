@@ -264,6 +264,81 @@ eq(
 	"an empty list is no schedule",
 );
 
+console.log("-- what the implementation review found");
+// The June statement is due on 20.06; a row a few days off is the same bill.
+const shoes = await buy("90.00", null);
+await save(
+	[
+		{ dueDate: "2027-06-22", amount: "30.00" },
+		{ dueDate: "2027-06-29", amount: "30.00" },
+	],
+	0,
+	key(),
+	shoes.eventId,
+);
+const first = async () =>
+	(await getCashFlow(db, USER, {})).horizons[0]?.installmentsDue;
+eq(
+	await first(),
+	{ state: "QUALIFIED", value: "30.00", reasons: ["INSTALLMENTS_MISSING"] },
+	"billed within a week; partial rows are named without a count",
+);
+// Rows are a part of the card debt: they cannot be more than what is left.
+const spare = await createCreditCard({
+	db,
+	userId: USER,
+	code: "SPARE",
+	displayName: "Spare",
+	issuer: "Bank",
+	statementDay: 10,
+	dueDay: 20,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+const sofa = await recordCreditCardPurchase({
+	db,
+	userId: USER,
+	cardId: spare.cardId,
+	amount: "400.00",
+	installmentCount: 2,
+	purchaseCategory: "DISCRETIONARY_SPEND",
+	occurredAt: at("2027-05-05"),
+	idempotencyKey: key(),
+});
+await save(
+	[
+		{ dueDate: "2027-07-01", amount: "200.00" },
+		{ dueDate: "2027-07-08", amount: "200.00" },
+	],
+	0,
+	key(),
+	sofa.eventId,
+);
+eq((await first())?.value, "430.00", "rows of two cards add up");
+await createCreditCardStatement({
+	db,
+	userId: USER,
+	midasAccountId: midas.id,
+	cardId: spare.cardId,
+	cycleMonth: "2027-05",
+	statementAmount: "350.00",
+	reservePlacement: "OUTSIDE_MIDAS",
+	occurredAt: at("2027-05-11"),
+	idempotencyKey: key(),
+});
+const capped = await first();
+eq(
+	[capped?.value, capped?.reasons.includes("ROWS_EXCEED_CARD_DEBT")],
+	["80.00", true],
+	"only the debt that is not on a statement can still fall due",
+);
+eq(
+	(await getInstallmentSchedule(db, USER, phone.eventId)).purchaseVoid,
+	true,
+	"a cancelled purchase says so",
+);
+
 console.log("-- immutability");
 for (const statement of [
 	"update credit_card_installment_revisions set rows = '[]'",

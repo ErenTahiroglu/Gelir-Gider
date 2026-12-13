@@ -15,6 +15,7 @@ function open(
 		rows: [],
 		state: "NONE",
 		purchaseAmount: "300.00",
+		purchaseVoid: false,
 		...schedule,
 	});
 	render(
@@ -92,5 +93,23 @@ describe("installment panel", () => {
 		expect(screen.getByLabelText("Taksit satırları")).toHaveValue(
 			"20.06.2027 300,00",
 		);
+	});
+
+	it("lets rows be entered when no installment count was recorded", async () => {
+		open({}, null);
+		expect(await screen.findByText("Taksit satırı ekle")).toBeInTheDocument();
+		expect(screen.getByLabelText("Taksit satırları")).toBeInTheDocument();
+	});
+
+	it("offers no entry on a cancelled purchase", async () => {
+		open({
+			purchaseVoid: true,
+			state: "STALE",
+			revisionNo: 1,
+			rows: [{ dueDate: "2027-06-20", amount: "300.00" }],
+		});
+		expect(await screen.findByText(/iptal edilmiş/)).toBeInTheDocument();
+		expect(screen.queryByLabelText("Taksit satırları")).toBeNull();
+		expect(screen.queryByRole("button")).toBeNull();
 	});
 });

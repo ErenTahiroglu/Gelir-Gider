@@ -164,26 +164,8 @@ async function payablesOf(tx: DatabaseTransaction, userId: string) {
 	}));
 }
 
-async function spendableNow(
-	tx: DatabaseTransaction,
-	userId: string,
-	today: string,
-	payables: Awaited<ReturnType<typeof payablesOf>>,
-) {
-	const [midas] = await tx
-		.select({ id: midasAccounts.id })
-		.from(midasAccounts)
-		.where(eq(midasAccounts.userId, userId))
-		.limit(1);
-	if (!midas) return null;
-	const state = await getMidasLiquidityStateInTransaction({
-		tx,
-		userId,
-		midasAccountId: midas.id,
-	});
-
-	const reasons = new Set(["ONLY_MIDAS_COUNTED"]);
-	const open = currentRevisions(
+async function openStatementsOf(tx: DatabaseTransaction, userId: string) {
+	return currentRevisions(
 		await tx
 			.select({
 				id: creditCardStatementRevisions.statementId,
@@ -203,7 +185,14 @@ async function spendableNow(
 			.where(eq(creditCardStatements.userId, userId)),
 		(row) => row.id,
 	).filter((s) => s.status === "OPEN");
+}
 
+/** Card debt that is on no open statement, per card. */
+async function unbilledByCardOf(
+	tx: DatabaseTransaction,
+	userId: string,
+	open: Awaited<ReturnType<typeof openStatementsOf>>,
+) {
 	const links = await tx
 		.select({
 			cardId: creditCardLedgerLinks.creditCardId,
@@ -211,16 +200,43 @@ async function spendableNow(
 		})
 		.from(creditCardLedgerLinks)
 		.where(eq(creditCardLedgerLinks.userId, userId));
-	let unbilled = 0n;
+	const byCard = new Map<string, bigint>();
+	let exceeds = false;
 	for (const link of links) {
 		const debt = await accountBalance(tx, link.accountId);
 		const billed = sum(
 			open.filter((s) => s.cardId === link.cardId).map((s) => cents(s.amount)),
 		);
 		// Statement amounts are typed by hand; fees can exceed the recorded debt.
-		if (billed > debt) reasons.add("STATEMENT_EXCEEDS_RECORDED_DEBT");
-		unbilled += max(0n, debt - billed);
+		if (billed > debt) exceeds = true;
+		byCard.set(link.cardId, max(0n, debt - billed));
 	}
+	return { byCard, exceeds };
+}
+
+async function spendableNow(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+	payables: Awaited<ReturnType<typeof payablesOf>>,
+) {
+	const [midas] = await tx
+		.select({ id: midasAccounts.id })
+		.from(midasAccounts)
+		.where(eq(midasAccounts.userId, userId))
+		.limit(1);
+	if (!midas) return null;
+	const state = await getMidasLiquidityStateInTransaction({
+		tx,
+		userId,
+		midasAccountId: midas.id,
+	});
+
+	const reasons = new Set(["ONLY_MIDAS_COUNTED"]);
+	const open = await openStatementsOf(tx, userId);
+	const { byCard, exceeds } = await unbilledByCardOf(tx, userId, open);
+	if (exceeds) reasons.add("STATEMENT_EXCEEDS_RECORDED_DEBT");
+	const unbilled = sum([...byCard.values()]);
 	if (open.length > 0) reasons.add("STATEMENTS_ENTERED_BY_HAND");
 
 	const bucketBalance = new Map(
@@ -558,7 +574,17 @@ export async function getCashFlow(
 				await listIncomeEntitlements({ db: snapshot, userId })
 			).filter((e) => e.status === "ACTIVE" && cents(e.outstandingAmount) > 0n);
 
-			const installments = await upcomingInstallments(tx, userId, today);
+			const { byCard } = await unbilledByCardOf(
+				tx,
+				userId,
+				await openStatementsOf(tx, userId),
+			);
+			const installments = await upcomingInstallments(
+				tx,
+				userId,
+				today,
+				byCard,
+			);
 
 			return {
 				modelVersion: CASH_FLOW_MODEL_VERSION,

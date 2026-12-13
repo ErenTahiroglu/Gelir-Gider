@@ -25,6 +25,8 @@ const REASONS: Record<string, string> = {
 	SPLIT_UNRESOLVED: "Bir ortak harcamanın payı okunamadı; tamamı sayıldı.",
 	SUPPORT_ROLE_MISSING: "Türü seçilmemiş aile desteği var.",
 	INSTALLMENTS_MISSING: "Taksit satırı eksik harcama var.",
+	ROWS_EXCEED_CARD_DEBT:
+		"Taksit satırları kartın ekstresiz borcundan büyük; borç kadarı sayıldı.",
 	OPENING_BALANCE_WITHOUT_ROWS:
 		"Açılış borcundaki taksitler satır olarak bilinmiyor.",
 };
