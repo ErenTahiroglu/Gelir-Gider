@@ -215,6 +215,14 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_REVISION_CONFLICT: "Family purchase revision is stale",
 	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:
 		"Idempotency-Key was already used with a different request",
+	CONTEXT_INVALID_INPUT: "Invalid financial context request",
+	CONTEXT_NOT_FOUND: "Financial context record not found",
+	CONTEXT_ALREADY_EXISTS: "This income already has an end date record",
+	CONTEXT_ALREADY_VOID: "Financial context record is already cancelled",
+	CONTEXT_REVISION_CONFLICT: "Financial context revision is stale",
+	CONTEXT_IDEMPOTENCY_CONFLICT:
+		"Idempotency-Key was already used with a different request",
+	CONTEXT_CONFLICTS_WITH_INCOME: "Income is recorded after this end date",
 	CREDIT_CARD_INVALID_INPUT: "Invalid credit card request",
 	CREDIT_CARD_NOT_FOUND: "Credit card not found",
 	CREDIT_CARD_NOT_ACTIVE: "Credit card is not active",

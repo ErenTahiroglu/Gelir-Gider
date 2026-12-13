@@ -1,6 +1,16 @@
 import { registerDomainErrorMessages } from "./errors";
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
+	CONTEXT_INVALID_INPUT: "Kayıt bilgileri geçersiz.",
+	CONTEXT_NOT_FOUND: "Kayıt bulunamadı.",
+	CONTEXT_ALREADY_EXISTS:
+		"Bu gelir için zaten bir bitiş kaydı var. Onu düzeltin.",
+	CONTEXT_ALREADY_VOID: "Bu kayıt zaten iptal edilmiş.",
+	CONTEXT_REVISION_CONFLICT: "Kayıt başka yerde değişti. Yeniden açın.",
+	CONTEXT_IDEMPOTENCY_CONFLICT:
+		"Bu istek daha önce farklı bilgiyle gönderildi.",
+	CONTEXT_CONFLICTS_WITH_INCOME:
+		"Bu tarihten sonra alınmış veya beklenen gelir var.",
 	FAMILY_CONSUMPTION_INVALID_INPUT: "Harcama bilgileri geçersiz.",
 	FAMILY_CONSUMPTION_NOT_FOUND: "Kayıt bulunamadı.",
 	FAMILY_CONSUMPTION_FUTURE_DATE: "Harcama tarihi gelecekte olamaz.",

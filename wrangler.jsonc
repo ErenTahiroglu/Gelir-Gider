@@ -22,6 +22,8 @@
 			"/manual-expenses/*",
 			"/family-consumption",
 			"/family-consumption/*",
+			"/financial-context",
+			"/financial-context/*",
 			"/quick-entry",
 			"/quick-entry/*",
 			"/spending",

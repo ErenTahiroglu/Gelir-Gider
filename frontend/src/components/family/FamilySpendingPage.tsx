@@ -4,7 +4,6 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, isNetworkUncertainError } from "../../api/errors";
 import {
 	createFamilySpending,
 	type FamilySpendingFields,
@@ -16,6 +15,8 @@ import {
 import { fetchSpendingCategories } from "../../api/manual-expenses-api";
 import { getIstanbulCalendarDate } from "../../lib/istanbul-date";
 import { formatMoneyToTry, normalizeTurkishMoneyInput } from "../../lib/money";
+import { useExclusiveWrite } from "../../lib/use-exclusive-write";
+import { WriteStatus } from "../common/WriteStatus";
 
 const today = () => getIstanbulCalendarDate().dateString;
 const emptyForm = () => ({
@@ -26,25 +27,6 @@ const emptyForm = () => ({
 	description: "",
 	instrumentLabel: "",
 });
-
-/** The server may or may not have stored the write. */
-const outcomeUnknown = (error: unknown) =>
-	!(error instanceof ApiError) ||
-	isNetworkUncertainError(error) ||
-	error.status >= 500 ||
-	error.status === 408 ||
-	error.status === 429;
-
-/** One write with its body and idempotency key fixed, so a retry is identical. */
-interface Write {
-	send: () => Promise<unknown>;
-	done: () => void;
-}
-
-const messageOf = (error: unknown) =>
-	error instanceof ApiError && !outcomeUnknown(error)
-		? error.userMessage
-		: "Sonuç alınamadı. Aynı bilgilerle tekrar deneyin; kayıt iki kez oluşmaz.";
 
 export function FamilySpendingPage() {
 	const queryClient = useQueryClient();
@@ -63,13 +45,6 @@ export function FamilySpendingPage() {
 	const [form, setForm] = useState(emptyForm);
 	const [editing, setEditing] = useState<FamilySpendingRecord | null>(null);
 	const [cancelling, setCancelling] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [saved, setSaved] = useState(false);
-	const [pending, setPending] = useState<Write | null>(null);
-	// Nothing else can be written while one outcome is open.
-	const locked = busy || pending !== null;
-
 	const chosen = active.find((c) => c.id === form.spendingCategoryId);
 	const fixedType =
 		chosen?.defaultBudgetCategory === "MANDATORY_EXPENSE" ||
@@ -83,43 +58,16 @@ export function FamilySpendingPage() {
 	const reset = () => {
 		setForm(emptyForm());
 		setEditing(null);
+		setCancelling(null);
 	};
 
-	const refresh = () =>
-		queryClient.invalidateQueries({ queryKey: ["family-spending"] });
-
-	async function run(write: Write) {
-		setBusy(true);
-		setError(null);
-		setSaved(false);
-		try {
-			await write.send();
-			setPending(null);
-			write.done();
-			setSaved(true);
-		} catch (e) {
-			setError(messageOf(e));
-			setPending(outcomeUnknown(e) ? write : null);
-			if (outcomeUnknown(e)) return;
-			// The record on screen is stale: it has to be opened again.
-			if ((e as ApiError).code.endsWith("REVISION_CONFLICT")) reset();
-		} finally {
-			setBusy(false);
-		}
-		await refresh();
-	}
-
-	/** Gives up the unknown write, but only once the list can be seen. */
-	async function checkList() {
-		setBusy(true);
-		const read = await list.refetch();
-		setBusy(false);
-		if (read.isError) return;
-		setPending(null);
-		setError(null);
-		setCancelling(null);
-		reset();
-	}
+	const write = useExclusiveWrite({
+		refresh: () =>
+			queryClient.invalidateQueries({ queryKey: ["family-spending"] }),
+		reread: () => list.refetch(),
+		reset,
+	});
+	const { locked, run, setError } = write;
 
 	function submit(event: React.FormEvent) {
 		event.preventDefault();
@@ -292,32 +240,7 @@ export function FamilySpendingPage() {
 				</fieldset>
 			</form>
 
-			{error && (
-				<div className="error-alert" role="alert">
-					{error}
-				</div>
-			)}
-			{saved && <p role="status">Kaydedildi.</p>}
-			{pending && (
-				<p>
-					<button
-						type="button"
-						className="btn btn-primary"
-						disabled={busy}
-						onClick={() => void run(pending)}
-					>
-						Tekrar dene
-					</button>{" "}
-					<button
-						type="button"
-						className="btn btn-secondary"
-						disabled={busy}
-						onClick={() => void checkList()}
-					>
-						Listeyi kontrol et
-					</button>
-				</p>
-			)}
+			<WriteStatus write={write} />
 
 			<h2>Kayıtlar</h2>
 			{list.isError && (

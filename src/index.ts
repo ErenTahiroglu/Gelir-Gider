@@ -21,6 +21,7 @@ import { budgetV2Router } from "./http/budget-v2-routes";
 import { campaignsRouter } from "./http/campaign-routes";
 import { creditCardRouter } from "./http/credit-card-routes";
 import { familyConsumptionRouter } from "./http/family-consumption-routes";
+import { financialContextRouter } from "./http/financial-context-routes";
 import { importsRouter } from "./http/imports-routes";
 import { incomeRouter } from "./http/income-routes";
 import { ledgerRouter } from "./http/ledger-routes";
@@ -128,6 +129,7 @@ app.route("/spending", spendingCategoryRouter);
 app.route("/quick-entry", quickEntryTemplateRouter);
 app.route("/manual-expenses", manualExpenseRouter);
 app.route("/family-consumption", familyConsumptionRouter);
+app.route("/financial-context", financialContextRouter);
 
 app.notFound((c) => {
 	return c.json(

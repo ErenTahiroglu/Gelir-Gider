@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import "../../api/domain-errors";
 import { IncomeEntitlementsPanel } from "./IncomeEntitlementsPanel";
 import { IncomeOverviewPanel } from "./IncomeOverviewPanel";
@@ -6,12 +6,17 @@ import { IncomeReceiptsPanel } from "./IncomeReceiptsPanel";
 import { IncomeSourcesPanel } from "./IncomeSourcesPanel";
 import { ReferenceIncomePanel } from "./ReferenceIncomePanel";
 
+const ContextPanel = lazy(() =>
+	import("./ContextPanel").then((m) => ({ default: m.ContextPanel })),
+);
+
 type IncomeTab =
 	| "overview"
 	| "sources"
 	| "entitlements"
 	| "receipts"
-	| "reference";
+	| "reference"
+	| "context";
 
 export function IncomePage() {
 	const [activeTab, setActiveTab] = useState<IncomeTab>("overview");
@@ -89,6 +94,17 @@ export function IncomePage() {
 					>
 						Referans Gelir
 					</button>
+
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === "context"}
+						className={`segmented-tab ${activeTab === "context" ? "active" : ""}`}
+						onClick={() => setActiveTab("context")}
+						data-testid="tab-context"
+					>
+						Durum ve Geçişler
+					</button>
 				</div>
 			</div>
 
@@ -103,6 +119,11 @@ export function IncomePage() {
 				{activeTab === "entitlements" && <IncomeEntitlementsPanel />}
 				{activeTab === "receipts" && <IncomeReceiptsPanel />}
 				{activeTab === "reference" && <ReferenceIncomePanel />}
+				{activeTab === "context" && (
+					<Suspense fallback={<p>Yükleniyor…</p>}>
+						<ContextPanel />
+					</Suspense>
+				)}
 			</div>
 		</div>
 	);
