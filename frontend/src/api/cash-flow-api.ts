@@ -42,8 +42,30 @@ export interface ShortWindow {
 	reasons: string[];
 }
 
+export interface SupportCeiling {
+	months: Array<{
+		month: string;
+		used: string;
+		ceiling: string | null;
+		state: "NOT_APPLICABLE" | "BELOW" | "REACHED" | "EXCEEDED";
+		reasons: string[];
+	}>;
+	forward: {
+		days: number;
+		state: string;
+		months: Array<{
+			month: string;
+			need: string;
+			remaining: string | null;
+			state: "NO_NEED" | "WITHIN" | "EXCEEDS" | "NOT_APPLICABLE";
+		}>;
+		reasons: string[];
+	};
+}
+
 export interface CashFlow {
 	today: string;
+	support: SupportCeiling;
 	shortWindow: ShortWindow | null;
 	horizons: CashFlowHorizon[];
 	window: {

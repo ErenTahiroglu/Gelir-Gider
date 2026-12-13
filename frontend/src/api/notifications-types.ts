@@ -9,7 +9,9 @@ export type NotificationEventType =
 	| "BUDGET_THRESHOLD"
 	| "NO_SPEND_CHECK"
 	| "INCOME_ENDING"
-	| "PROJECTED_DEFICIT";
+	| "PROJECTED_DEFICIT"
+	| "SUPPORT_CEILING_USED"
+	| "SUPPORT_CEILING_RISK";
 
 export interface NotificationEventDto {
 	id: string;

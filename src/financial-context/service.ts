@@ -478,5 +478,6 @@ export async function supportCeilingAsOf(
 			row.effectiveDate <= day &&
 			(row.untilDate === null || row.untilDate >= day),
 	);
-	return fact?.amount ?? null;
+	// An arrangement that was ended is not a ceiling of its old amount.
+	return fact && fact.state !== "ENDED" ? fact.amount : null;
 }

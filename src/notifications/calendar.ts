@@ -429,6 +429,8 @@ const NOTIFICATION_TYPE_VALUES = new Set([
 	"NO_SPEND_CHECK",
 	"INCOME_ENDING",
 	"PROJECTED_DEFICIT",
+	"SUPPORT_CEILING_USED",
+	"SUPPORT_CEILING_RISK",
 ]);
 
 export function validateNotificationOptionalType(

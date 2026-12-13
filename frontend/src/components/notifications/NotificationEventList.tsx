@@ -61,7 +61,7 @@ function getNotificationTypeDetails(type: NotificationEventType): {
 		case "INCOME_ENDING":
 			return {
 				title: "Gelir Sona Eriyor",
-				description: "Kayıtlı bir gelir 30 gün içinde sona eriyor.",
+				description: "Kayıtlı bir gelir yakında sona eriyor.",
 				link: "/",
 				linkLabel: "Özete Git",
 				icon: <Clock size={18} aria-hidden="true" />,
@@ -70,6 +70,23 @@ function getNotificationTypeDetails(type: NotificationEventType): {
 			return {
 				title: "Nakit Açığı Riski",
 				description: "Kayıtlara göre nakit açığı riski var.",
+				link: "/",
+				linkLabel: "Özete Git",
+				icon: <AlertTriangle size={18} aria-hidden="true" />,
+			};
+		case "SUPPORT_CEILING_USED":
+			return {
+				title: "Aile Desteği Sınırı",
+				description: "Bir ayın aile desteği sınırına ulaşıldı veya aşıldı.",
+				link: "/",
+				linkLabel: "Özete Git",
+				icon: <AlertTriangle size={18} aria-hidden="true" />,
+			};
+		case "SUPPORT_CEILING_RISK":
+			return {
+				title: "Destek Sınırı Riski",
+				description:
+					"Yaklaşan ödemeler, kalan destek sınırından fazlasını gerektirebilir.",
 				link: "/",
 				linkLabel: "Özete Git",
 				icon: <AlertTriangle size={18} aria-hidden="true" />,

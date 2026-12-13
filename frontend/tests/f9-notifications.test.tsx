@@ -113,17 +113,31 @@ describe("F9 — Notification Center & Web Push Test Suite", () => {
 					notificationType: "PROJECTED_DEFICIT",
 					subjectId: "user-1",
 				},
+				{
+					...at,
+					id: "evt-6",
+					notificationType: "SUPPORT_CEILING_USED",
+					subjectId: "user-1",
+				},
+				{
+					...at,
+					id: "evt-7",
+					notificationType: "SUPPORT_CEILING_RISK",
+					subjectId: "user-1",
+				},
 			],
 			nextCursor: null,
 		});
 		const { wrapper } = createWrapper();
 		render(<NotificationEventList />, { wrapper });
 		expect(
-			await screen.findByText("Kayıtlı bir gelir 30 gün içinde sona eriyor."),
+			await screen.findByText("Kayıtlı bir gelir yakında sona eriyor."),
 		).toBeInTheDocument();
 		expect(
 			screen.getByText("Kayıtlara göre nakit açığı riski var."),
 		).toBeInTheDocument();
+		expect(screen.getByText("Aile Desteği Sınırı")).toBeInTheDocument();
+		expect(screen.getByText("Destek Sınırı Riski")).toBeInTheDocument();
 	});
 
 	it("preserves privacy by rendering generic safe copy without financial amounts or unread state", async () => {

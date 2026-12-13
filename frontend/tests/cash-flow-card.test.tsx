@@ -34,6 +34,36 @@ const horizon = (days: number) => ({
 
 const flow = {
 	today: "2027-06-15",
+	support: {
+		months: [
+			{
+				month: "2027-06",
+				used: "1001.00",
+				ceiling: "1000.00",
+				state: "EXCEEDED",
+				reasons: ["SUPPORT_ROLE_MISSING"],
+			},
+		],
+		forward: {
+			days: 7,
+			state: "EXCEEDS",
+			months: [
+				{
+					month: "2027-06",
+					need: "300.00",
+					remaining: "0.00",
+					state: "EXCEEDS",
+				},
+				{
+					month: "2027-07",
+					need: "500.00",
+					remaining: null,
+					state: "NOT_APPLICABLE",
+				},
+			],
+			reasons: [],
+		},
+	},
 	shortWindow: {
 		days: 14,
 		shortfallOn: "2027-06-18",
@@ -107,6 +137,23 @@ describe("cash flow card", () => {
 		expect(short).toHaveTextContent("₺2.500,00");
 		expect(short).toHaveTextContent("Ek destek: 01.07.2027");
 		expect(short).toHaveTextContent("işaretlenmemiş");
+	});
+
+	it("shows the support ceiling: what was used and what the coming days need", async () => {
+		vi.mocked(api.fetchCashFlow).mockResolvedValue(flow as never);
+		open();
+		fireEvent.click(screen.getByRole("button", { name: /Nakit akışı/ }));
+		const block = await screen.findByRole("region", {
+			name: "Aile desteği sınırı",
+		});
+		expect(block).toHaveTextContent("06.2027: ₺1.001,00 / ₺1.000,00 — aşıldı");
+		expect(block).toHaveTextContent(
+			"gereken ₺300,00, kalan ₺0,00 — sınır aşılır",
+		);
+		expect(block).toHaveTextContent(
+			"07.2027: gereken ₺500,00 — sınır girilmemiş",
+		);
+		expect(block).toHaveTextContent("Türü seçilmemiş aile desteği var");
 	});
 
 	it("says when the figures cannot be read", async () => {

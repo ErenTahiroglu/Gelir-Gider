@@ -42,6 +42,7 @@ import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { currentRevisions } from "../lib/current-revisions";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 import { alertSettingsOf } from "../notifications/settings";
+import { previousMonth, supportMonth, supportOutlook } from "./support-ceiling";
 
 export const CASH_FLOW_MODEL_VERSION = "cash-flow-1";
 const HORIZONS = [30, 90, 180] as const;
@@ -729,6 +730,40 @@ async function monthFigures(
 	};
 }
 
+/** The support ceiling: last month too on the first days of a month. */
+async function supportOf(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+) {
+	const current = today.slice(0, 7);
+	const shown =
+		Number(today.slice(8)) <= 3 ? [previousMonth(current), current] : [current];
+	const shownMoney = (value: bigint | null) =>
+		value === null ? null : formatSignedCentsToMoney(value);
+	const months = [];
+	for (const month of shown) {
+		const used = await supportMonth(tx, userId, month, today);
+		months.push({
+			...used,
+			used: formatSignedCentsToMoney(used.used),
+			ceiling: shownMoney(used.ceiling),
+		});
+	}
+	const outlook = await supportOutlook(tx, userId, today);
+	return {
+		months,
+		forward: {
+			...outlook,
+			months: outlook.months.map((m) => ({
+				...m,
+				need: formatSignedCentsToMoney(m.need),
+				remaining: shownMoney(m.remaining),
+			})),
+		},
+	};
+}
+
 async function shortWindowOf(
 	tx: DatabaseTransaction,
 	userId: string,
@@ -850,6 +885,7 @@ export async function getCashFlow(
 				}),
 				window: await monthFigures(tx, userId, month, payables),
 				shortWindow: await shortWindowOf(tx, userId, today),
+				support: await supportOf(tx, userId, today),
 			};
 		},
 		{ isolationLevel: "repeatable read" },

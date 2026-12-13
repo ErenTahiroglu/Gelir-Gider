@@ -1,3 +1,4 @@
+import { supportMonth, supportOutlook } from "../cash-flow/support-ceiling";
 import type { Database, DatabaseTransaction } from "../db/client";
 import type { NotificationType } from "../db/schema/notifications";
 import {
@@ -5,6 +6,8 @@ import {
 	hasProjectedShortage,
 	materializeIncomeEndingEventsInTransaction,
 	materializeProjectedDeficitEventsInTransaction,
+	materializeSupportRiskEventsInTransaction,
+	materializeSupportUsedEventsInTransaction,
 } from "./alerts";
 import {
 	runNotificationReadTransaction,
@@ -127,6 +130,14 @@ async function stillHolds(
 			);
 		case "PROJECTED_DEFICIT":
 			return hasProjectedShortage(tx, event.userId, day);
+		case "SUPPORT_CEILING_USED": {
+			const used = await supportMonth(tx, event.userId, data.month ?? "", day);
+			return used.state === data.level;
+		}
+		case "SUPPORT_CEILING_RISK":
+			return (await supportOutlook(tx, event.userId, day)).months.some(
+				(m) => m.month === data.month && m.state === "EXCEEDS",
+			);
 		default:
 			return true;
 	}
@@ -484,6 +495,12 @@ export async function runNotificationScheduler(
 	);
 	await create((tx) =>
 		materializeProjectedDeficitEventsInTransaction(tx, localDate),
+	);
+	await create((tx) =>
+		materializeSupportUsedEventsInTransaction(tx, localDate),
+	);
+	await create((tx) =>
+		materializeSupportRiskEventsInTransaction(tx, localDate),
 	);
 	if (localHour >= 22) {
 		await create((tx) =>

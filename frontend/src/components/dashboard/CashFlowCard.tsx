@@ -5,6 +5,7 @@ import {
 	type Figure,
 	fetchCashFlow,
 	type ShortWindow,
+	type SupportCeiling,
 } from "../../api/cash-flow-api";
 import { formatMoneyToTry } from "../../lib/money";
 
@@ -94,6 +95,62 @@ function ShortFigures({ short }: { short: ShortWindow }) {
 	);
 }
 
+const USED = {
+	NOT_APPLICABLE: "sınır girilmemiş",
+	BELOW: "sınırın altında",
+	REACHED: "sınıra ulaşıldı",
+	EXCEEDED: "aşıldı",
+};
+const NEED = {
+	NO_NEED: "destek gerekmiyor",
+	WITHIN: "sınır yeter",
+	EXCEEDS: "sınır aşılır",
+	NOT_APPLICABLE: "sınır girilmemiş",
+};
+const monthName = (month: string) => month.split("-").reverse().join(".");
+
+function SupportFigures({ support }: { support: SupportCeiling }) {
+	const reasons = new Set([
+		...support.months.flatMap((m) => m.reasons),
+		...support.forward.reasons,
+	]);
+	return (
+		<section aria-label="Aile desteği sınırı">
+			<h4>Aile desteği sınırı</h4>
+			<ul>
+				{support.months.map((m) => (
+					<li key={m.month}>
+						{monthName(m.month)}: {formatMoneyToTry(m.used)}
+						{m.ceiling !== null && ` / ${formatMoneyToTry(m.ceiling)}`} —{" "}
+						{USED[m.state]}
+					</li>
+				))}
+			</ul>
+			<p>Önümüzdeki {support.forward.days} gün, destek beklenmeden:</p>
+			<ul>
+				{support.forward.months.map((m) => (
+					<li key={m.month}>
+						{monthName(m.month)}: gereken {formatMoneyToTry(m.need)}
+						{m.remaining !== null && `, kalan ${formatMoneyToTry(m.remaining)}`}{" "}
+						— {NEED[m.state]}
+					</li>
+				))}
+				{support.forward.months.length === 0 && <li>veri yok</li>}
+			</ul>
+			<p>
+				<small>Kullanılmayan sınır para değildir ve hesaba katılmaz.</small>
+			</p>
+			<ul>
+				{[...reasons].map((reason) => (
+					<li key={reason}>
+						<small>{REASONS[reason] ?? reason}</small>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
 function Figures({ flow }: { flow: CashFlow }) {
 	const { window: month, horizons } = flow;
 	const reasons = new Set(
@@ -113,6 +170,7 @@ function Figures({ flow }: { flow: CashFlow }) {
 	return (
 		<>
 			{flow.shortWindow && <ShortFigures short={flow.shortWindow} />}
+			<SupportFigures support={flow.support} />
 			<table>
 				<thead>
 					<tr>

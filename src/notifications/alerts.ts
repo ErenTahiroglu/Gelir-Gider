@@ -5,6 +5,11 @@
  */
 import { sql } from "drizzle-orm";
 import { confirmedIncomeEnds, projectShortWindow } from "../cash-flow/service";
+import {
+	previousMonth,
+	supportMonth,
+	supportOutlook,
+} from "../cash-flow/support-ceiling";
 import type { DatabaseTransaction } from "../db/client";
 import { incomeSources, midasAccounts, notificationEvents } from "../db/schema";
 import type { NotificationType } from "../db/schema/notifications";
@@ -17,6 +22,7 @@ const ALERT_HOUR = 10;
  * Not the look-ahead window: a longer window must not mean fewer alerts.
  */
 const DEFICIT_QUIET_DAYS = 14;
+const SUPPORT_RISK_QUIET_DAYS = 30;
 
 export function addDays(day: string, count: number): string {
 	return new Date(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000)
@@ -204,6 +210,98 @@ export async function materializeProjectedDeficitEventsInTransaction(
 			localDate,
 			quietDays: DEFICIT_QUIET_DAYS,
 			payload: buildProjectedDeficitPayload(),
+		});
+	}
+	return { eventsCreated };
+}
+
+const LEVELS = ["REACHED", "EXCEEDED"] as const;
+
+export function buildSupportUsedPayload(month: string, level: string) {
+	return {
+		...DISCREET,
+		data: { type: "SUPPORT_CEILING_USED", month, level, deepLink: "/" },
+	};
+}
+
+export function buildSupportRiskPayload(month: string) {
+	return {
+		...DISCREET,
+		data: { type: "SUPPORT_CEILING_RISK", month, deepLink: "/" },
+	};
+}
+
+/**
+ * A month's ceiling reached, and then exceeded: each said once. The month that
+ * just ended is still looked at on the first days, for late records.
+ */
+export async function materializeSupportUsedEventsInTransaction(
+	tx: DatabaseTransaction,
+	localDate: string,
+): Promise<{ eventsCreated: number }> {
+	const users = await tx
+		.selectDistinct({ userId: midasAccounts.userId })
+		.from(midasAccounts);
+	const current = localDate.slice(0, 7);
+	const months =
+		Number(localDate.slice(8)) <= 3
+			? [previousMonth(current), current]
+			: [current];
+	let eventsCreated = 0;
+	for (const { userId } of users) {
+		for (const month of months) {
+			const { state } = await supportMonth(tx, userId, month, localDate);
+			for (const level of LEVELS) {
+				const base = `SUPPORT_USED:${month}:${level}`;
+				if (state === level) {
+					eventsCreated += await raiseAlertInTransaction(tx, {
+						userId,
+						type: "SUPPORT_CEILING_USED",
+						subjectId: userId,
+						base,
+						localDate,
+						payload: buildSupportUsedPayload(month, level),
+					});
+				} else if (!(level === "REACHED" && state === "EXCEEDED")) {
+					await noteConditionCleared(tx, userId, base, localDate);
+				}
+			}
+		}
+	}
+	return { eventsCreated };
+}
+
+export async function materializeSupportRiskEventsInTransaction(
+	tx: DatabaseTransaction,
+	localDate: string,
+): Promise<{ eventsCreated: number }> {
+	const users = await tx
+		.selectDistinct({ userId: midasAccounts.userId })
+		.from(midasAccounts);
+	let eventsCreated = 0;
+	for (const { userId } of users) {
+		const { months } = await supportOutlook(tx, userId, localDate);
+		const exceeding = months.filter((m) => m.state === "EXCEEDS");
+		for (const m of months) {
+			if (m.state !== "EXCEEDS") {
+				await noteConditionCleared(
+					tx,
+					userId,
+					`SUPPORT_RISK:${m.month}`,
+					localDate,
+				);
+			}
+		}
+		const first = exceeding[0];
+		if (!first) continue;
+		eventsCreated += await raiseAlertInTransaction(tx, {
+			userId,
+			type: "SUPPORT_CEILING_RISK",
+			subjectId: userId,
+			base: `SUPPORT_RISK:${first.month}`,
+			localDate,
+			quietDays: SUPPORT_RISK_QUIET_DAYS,
+			payload: buildSupportRiskPayload(first.month),
 		});
 	}
 	return { eventsCreated };
