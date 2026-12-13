@@ -22,6 +22,7 @@ const horizon = (days: number) => ({
 	spendable: known("-1620.00", "ONLY_MIDAS_COUNTED"),
 	forecastInflow: known("1000.00", "FORECAST"),
 	forecastOutflow: none("UNAVAILABLE", "NO_LIVING_TARGET"),
+	installmentsDue: known("75.00", "INSTALLMENTS_MISSING"),
 	incomeEnding: {
 		state: "EXACT",
 		confirmedShareBp: 5000,
@@ -74,6 +75,7 @@ describe("cash flow card", () => {
 		expect(row).toHaveTextContent("-₺1.620,00");
 		expect(row).toHaveTextContent("yaklaşık");
 		expect(row).toHaveTextContent("₺1.000,00");
+		expect(row).toHaveTextContent("₺75,00");
 		expect(within(row).getByText("veri yok")).toBeInTheDocument();
 		expect(screen.getByText(/Yalnız Midas hesabı sayılır/)).toBeInTheDocument();
 		expect(

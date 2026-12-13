@@ -18,6 +18,7 @@ export interface CashFlowHorizon {
 	spendable: Figure;
 	forecastInflow: Figure;
 	forecastOutflow: Figure;
+	installmentsDue: Figure;
 	incomeEnding: {
 		state: CashFlowState;
 		confirmedShareBp: number | null;

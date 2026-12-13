@@ -24,6 +24,9 @@ const REASONS: Record<string, string> = {
 	UNCLASSIFIED_SPENDING: "Sınıflandırılmamış harcama var.",
 	SPLIT_UNRESOLVED: "Bir ortak harcamanın payı okunamadı; tamamı sayıldı.",
 	SUPPORT_ROLE_MISSING: "Türü seçilmemiş aile desteği var.",
+	INSTALLMENTS_MISSING: "Taksit satırı eksik harcama var.",
+	OPENING_BALANCE_WITHOUT_ROWS:
+		"Açılış borcundaki taksitler satır olarak bilinmiyor.",
 };
 
 const day = (iso: string) => iso.split("-").reverse().join(".");
@@ -55,6 +58,7 @@ function Figures({ flow }: { flow: CashFlow }) {
 				h.spendable,
 				h.forecastInflow,
 				h.forecastOutflow,
+				h.installmentsDue,
 				h.incomeEnding,
 			]),
 			month.necessaryOutflow,
@@ -71,6 +75,7 @@ function Figures({ flow }: { flow: CashFlow }) {
 						<th scope="col">Borçlar sonrası nakit</th>
 						<th scope="col">Beklenen gelir (tahmin)</th>
 						<th scope="col">Temel yaşam (tahmin)</th>
+						<th scope="col">Ekstresiz taksit</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -85,6 +90,9 @@ function Figures({ flow }: { flow: CashFlow }) {
 							</td>
 							<td>
 								<Value figure={h.forecastOutflow} format={formatMoneyToTry} />
+							</td>
+							<td>
+								<Value figure={h.installmentsDue} format={formatMoneyToTry} />
 							</td>
 						</tr>
 					))}

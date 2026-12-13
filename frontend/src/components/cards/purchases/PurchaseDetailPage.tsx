@@ -24,6 +24,7 @@ import {
 import { formatMoneyToTry } from "../../../lib/money";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { AttachSplitModal } from "./AttachSplitModal";
+import { InstallmentPanel } from "./InstallmentPanel";
 
 export interface PurchaseDetailPageProps {
 	cardId: string;
@@ -428,6 +429,11 @@ export function PurchaseDetailPage({
 					</div>
 				)}
 			</div>
+
+			<InstallmentPanel
+				purchaseId={purchaseId}
+				installmentCount={purchase.installmentCount ?? null}
+			/>
 
 			{/* Attach Split Modal */}
 			{isAttachSplitOpen && (

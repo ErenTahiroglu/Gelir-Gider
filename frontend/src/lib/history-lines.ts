@@ -6,9 +6,10 @@ import type { HistoryRowInput } from "../api/history-api";
 import { normalizeTurkishMoneyInput } from "./money";
 
 // "1.234,56", "1234,56" or "1234.56": nothing that can be read two ways.
-const AMOUNT = /^(\d{1,3}(\.\d{3})*(,\d{1,2})?|\d+(,\d{1,2})?|\d+\.\d{1,2})$/;
+export const AMOUNT =
+	/^(\d{1,3}(\.\d{3})*(,\d{1,2})?|\d+(,\d{1,2})?|\d+\.\d{1,2})$/;
 
-function isoDate(text: string): string | null {
+export function isoDate(text: string): string | null {
 	const local = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(text);
 	const iso = local
 		? `${local[3]}-${local[2]?.padStart(2, "0")}-${local[1]?.padStart(2, "0")}`

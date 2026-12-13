@@ -2,6 +2,11 @@ import { registerDomainErrorMessages } from "./errors";
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	CASH_FLOW_INVALID_INPUT: "Nakit akışı isteği geçersiz.",
+	INSTALLMENT_INVALID_INPUT: "Taksit satırları geçersiz.",
+	INSTALLMENT_NOT_FOUND: "Kart harcaması bulunamadı.",
+	INSTALLMENT_PURCHASE_VOID: "Harcama iptal edilmiş.",
+	INSTALLMENT_REVISION_CONFLICT: "Taksit satırları başka yerden değişmiş.",
+	INSTALLMENT_IDEMPOTENCY_CONFLICT: "Bu istek başka bilgilerle gönderilmişti.",
 	HISTORY_INVALID_INPUT: "Liste bilgileri geçersiz.",
 	HISTORY_NOT_FOUND: "Liste bulunamadı.",
 	HISTORY_CUTOVER_REQUIRED: "Önce bu hesabın kesme tarihini kaydedin.",
