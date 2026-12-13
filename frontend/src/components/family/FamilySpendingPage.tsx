@@ -4,7 +4,7 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError } from "../../api/errors";
+import { ApiError, isNetworkUncertainError } from "../../api/errors";
 import {
 	createFamilySpending,
 	type FamilySpendingFields,
@@ -30,6 +30,7 @@ const emptyForm = () => ({
 /** The server may or may not have stored the write. */
 const outcomeUnknown = (error: unknown) =>
 	!(error instanceof ApiError) ||
+	isNetworkUncertainError(error) ||
 	error.status >= 500 ||
 	error.status === 408 ||
 	error.status === 429;
@@ -41,7 +42,7 @@ interface Write {
 }
 
 const messageOf = (error: unknown) =>
-	error instanceof ApiError
+	error instanceof ApiError && !outcomeUnknown(error)
 		? error.userMessage
 		: "Sonuç alınamadı. Aynı bilgilerle tekrar deneyin; kayıt iki kez oluşmaz.";
 
@@ -106,6 +107,18 @@ export function FamilySpendingPage() {
 			setBusy(false);
 		}
 		await refresh();
+	}
+
+	/** Gives up the unknown write, but only once the list can be seen. */
+	async function checkList() {
+		setBusy(true);
+		const read = await list.refetch();
+		setBusy(false);
+		if (read.isError) return;
+		setPending(null);
+		setError(null);
+		setCancelling(null);
+		reset();
 	}
 
 	function submit(event: React.FormEvent) {
@@ -299,11 +312,7 @@ export function FamilySpendingPage() {
 						type="button"
 						className="btn btn-secondary"
 						disabled={busy}
-						onClick={() => {
-							setPending(null);
-							setError(null);
-							void refresh();
-						}}
+						onClick={() => void checkList()}
 					>
 						Listeyi kontrol et
 					</button>

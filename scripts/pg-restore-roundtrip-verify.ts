@@ -154,6 +154,7 @@ const restore = () =>
 			exported.tables,
 			descriptors,
 			computeRestoreOrderFromSchema(),
+			1,
 		);
 	});
 let restored = false;

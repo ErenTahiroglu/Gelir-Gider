@@ -379,6 +379,57 @@ export async function fetchActualShapes(
 	}));
 }
 
+/** Rows that other rows of the same table refer to come before them. */
+function referencedFirst(
+	table: PgTable,
+	rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+	const config = getTableConfig(table);
+	const columnMap = getColumnMap(table);
+	const property = (name: string) =>
+		[...columnMap].find(([, column]) => column.name === name)?.[0] ?? name;
+	const selfRefs = config.foreignKeys
+		.map((key) => key.reference())
+		.filter((ref) => ref.foreignTable === table)
+		.map((ref) => ({
+			from: ref.columns.map((c) => property(c.name)),
+			to: ref.foreignColumns.map((c) => property(c.name)),
+		}));
+	if (selfRefs.length === 0) return rows;
+
+	const keyOf = (row: Record<string, unknown>, names: string[]) =>
+		JSON.stringify(names.map((name) => row[name] ?? null));
+	const indexes = selfRefs.map(
+		(ref) => new Map(rows.map((row) => [keyOf(row, ref.to), row])),
+	);
+	const done = new Set<Record<string, unknown>>();
+	const ordered: Record<string, unknown>[] = [];
+	// An explicit stack: a revision chain can be longer than the call stack.
+	for (const start of rows) {
+		const stack = [start];
+		const open = new Set<Record<string, unknown>>();
+		while (stack.length > 0) {
+			const row = stack.at(-1) as Record<string, unknown>;
+			if (done.has(row)) {
+				stack.pop();
+				continue;
+			}
+			open.add(row);
+			const parent = selfRefs
+				.map((ref, i) => indexes[i]?.get(keyOf(row, ref.from)))
+				.find((p) => p && !done.has(p) && !open.has(p));
+			if (parent) {
+				stack.push(parent);
+				continue;
+			}
+			done.add(row);
+			ordered.push(row);
+			stack.pop();
+		}
+	}
+	return ordered;
+}
+
 /**
  * Writes the snapshot into an empty, locked target inside `tx`.
  *
@@ -396,6 +447,7 @@ export async function insertSnapshotRows(
 		typeof import("../src/backups/registry").getBackupTableDescriptors
 	>,
 	restoreOrder: string[],
+	chunkSize = 1000,
 ): Promise<void> {
 	const tableByName = new Map(tables.map((t) => [t.tableName, t]));
 	const setTriggers = async (state: "DISABLE" | "ENABLE") => {
@@ -412,11 +464,17 @@ export async function insertSnapshotRows(
 		const descriptor = descriptors.find((d) => d.tableName === tableName);
 		if (!descriptor) continue;
 		const columnMap = getColumnMap(descriptor.table);
-		const rows = snapshot.rows.map((row) =>
-			denormalizeRowForInsert(row, columnMap),
+		const rows = referencedFirst(
+			descriptor.table,
+			snapshot.rows.map((row) => denormalizeRowForInsert(row, columnMap)),
 		);
-		// biome-ignore lint/suspicious/noExplicitAny: dynamically typed insert
-		await (tx as any).insert(descriptor.table).values(rows);
+		// One statement takes at most 65,535 parameters.
+		for (let i = 0; i < rows.length; i += chunkSize) {
+			// biome-ignore lint/suspicious/noExplicitAny: dynamically typed insert
+			await (tx as any)
+				.insert(descriptor.table)
+				.values(rows.slice(i, i + chunkSize));
+		}
 	}
 	// Run any deferred foreign-key checks before the tables are altered again.
 	await tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);

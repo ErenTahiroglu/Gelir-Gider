@@ -98,24 +98,32 @@ describe("family-paid spending page", () => {
 		expect(calls()).toHaveLength(0);
 	});
 
-	it("after an unknown outcome only the identical write can be sent", async () => {
-		vi.mocked(familyApi.createFamilySpending)
-			.mockRejectedValueOnce(new TypeError("network"))
-			.mockResolvedValueOnce({} as never);
-		open([record]);
-		await fill("10");
-		save();
-		const retry = await screen.findByRole("button", { name: "Tekrar dene" });
-		expect(screen.getByLabelText("Tutar (TL)")).toBeDisabled();
-		expect(screen.getByRole("button", { name: /Düzelt/ })).toBeDisabled();
-		expect(screen.getByRole("button", { name: /İptal et/ })).toBeDisabled();
-		fireEvent.click(retry);
-		await waitFor(() => expect(calls()).toHaveLength(2));
-		expect(calls()[1]).toEqual(calls()[0]);
-		await waitFor(() =>
-			expect(screen.getByLabelText("Tutar (TL)")).not.toBeDisabled(),
-		);
-	});
+	// The shapes apiFetch produces when the server may have stored the write.
+	it.each([
+		["a lost connection", 0, "NETWORK_ERROR"],
+		["an unreadable success", 201, "UNPARSEABLE_RESPONSE"],
+		["a server failure", 500, "INTERNAL_ERROR"],
+	])(
+		"after %s only the identical write can be sent",
+		async (_n, status, code) => {
+			vi.mocked(familyApi.createFamilySpending)
+				.mockRejectedValueOnce(new ApiError({ status, code, message: "x" }))
+				.mockResolvedValueOnce({} as never);
+			open([record]);
+			await fill("10");
+			save();
+			const retry = await screen.findByRole("button", { name: "Tekrar dene" });
+			expect(screen.getByLabelText("Tutar (TL)")).toBeDisabled();
+			expect(screen.getByRole("button", { name: /Düzelt/ })).toBeDisabled();
+			expect(screen.getByRole("button", { name: /İptal et/ })).toBeDisabled();
+			fireEvent.click(retry);
+			await waitFor(() => expect(calls()).toHaveLength(2));
+			expect(calls()[1]).toEqual(calls()[0]);
+			await waitFor(() =>
+				expect(screen.getByLabelText("Tutar (TL)")).not.toBeDisabled(),
+			);
+		},
+	);
 
 	it("a rejection leaves the form open and the next write is new", async () => {
 		vi.mocked(familyApi.createFamilySpending)
@@ -137,20 +145,30 @@ describe("family-paid spending page", () => {
 		expect(calls()[1]?.[1]).not.toBe(calls()[0]?.[1]);
 	});
 
-	it("an unknown outcome can be left after reading the list again", async () => {
+	it("an unknown outcome is left only after the list was read again", async () => {
 		vi.mocked(familyApi.createFamilySpending).mockRejectedValueOnce(
-			new TypeError("network"),
+			new ApiError({ status: 0, code: "NETWORK_ERROR", message: "x" }),
 		);
 		open();
 		await fill("10");
 		save();
-		fireEvent.click(
-			await screen.findByRole("button", { name: "Listeyi kontrol et" }),
+		const check = await screen.findByRole("button", {
+			name: "Listeyi kontrol et",
+		});
+		vi.mocked(familyApi.fetchFamilySpending).mockRejectedValueOnce(
+			new Error("offline"),
 		);
+		fireEvent.click(check);
+		await waitFor(() =>
+			expect(familyApi.fetchFamilySpending).toHaveBeenCalledTimes(2),
+		);
+		expect(screen.getByLabelText("Tutar (TL)")).toBeDisabled();
+		fireEvent.click(check);
 		await waitFor(() =>
 			expect(screen.getByLabelText("Tutar (TL)")).not.toBeDisabled(),
 		);
-		expect(familyApi.fetchFamilySpending).toHaveBeenCalledTimes(2);
+		// Emptied, so that the same purchase is not saved again by habit.
+		expect(screen.getByLabelText("Tutar (TL)")).toHaveValue("");
 	});
 
 	it("corrects a record with its revision number", async () => {
