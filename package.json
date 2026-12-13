@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:pg": "node --import tsx scripts/pg-runtime-verify.ts && node --import tsx scripts/pg-purchase-void-verify.ts && node --import tsx scripts/pg-setup-prerequisites-verify.ts && node --import tsx scripts/pg-statement-reconciliation-draft-verify.ts && node --import tsx scripts/pg-statement-reconciliation-allocation-verify.ts && node --import tsx scripts/pg-card-temporal-verify.ts && node --import tsx scripts/pg-family-consumption-verify.ts && node --import tsx scripts/pg-financial-context-verify.ts && node --import tsx scripts/pg-restore-roundtrip-verify.ts",
-    "test:pg:real": "node --import tsx scripts/pg-real-concurrency-verify.ts && node --import tsx scripts/restore-query-real-pg-verify.ts && node --import tsx scripts/setup-prerequisites-real-pg-verify.ts && node --import tsx scripts/reconciliation-allocation-real-pg-verify.ts",
+    "test:pg:real": "node --import tsx scripts/pg-real-concurrency-verify.ts && node --import tsx scripts/restore-query-real-pg-verify.ts && node --import tsx scripts/setup-prerequisites-real-pg-verify.ts && node --import tsx scripts/reconciliation-allocation-real-pg-verify.ts && node --import tsx scripts/financial-context-real-pg-verify.ts",
     "build": "vite build",
     "prebuild": "npm run check:push-config",
     "dev:ui": "vite",
