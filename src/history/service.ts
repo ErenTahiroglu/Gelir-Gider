@@ -60,11 +60,11 @@ const uuid = (value: unknown) => {
 	return value.toLowerCase();
 };
 const day = (value: unknown) => {
-	if (
-		typeof value !== "string" ||
-		!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-		new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value
-	) {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+		throw invalid();
+	}
+	const at = new Date(`${value}T00:00:00Z`);
+	if (Number.isNaN(at.getTime()) || !at.toISOString().startsWith(value)) {
 		throw invalid();
 	}
 	return value;
@@ -284,20 +284,29 @@ export async function addHistoryBatch(
 		if (!(await currentCutover(tx, userId, accountId))) {
 			throw conflict("HISTORY_CUTOVER_REQUIRED");
 		}
-		const [active] = await tx
-			.select({ id: batches.id })
+		// A retry replays. A list that a newer one has hidden is added again, so
+		// that it owns its days once more.
+		const active = await tx
+			.select({ batch: batches })
 			.from(batches)
 			.leftJoin(withdrawals, eq(withdrawals.batchId, batches.id))
 			.where(
 				and(
 					eq(batches.userId, userId),
-					eq(batches.identityHash, identityHash),
+					eq(batches.accountId, accountId),
 					sql`${withdrawals.batchId} is null`,
 				),
-			);
-		if (active) {
+			)
+			.orderBy(asc(batches.createdAt), asc(batches.id));
+		const newest = active
+			.map((r) => r.batch)
+			.filter(
+				(b) => b.coverageStart <= coverageEnd && coverageStart <= b.coverageEnd,
+			)
+			.at(-1);
+		if (newest?.identityHash === identityHash) {
 			return {
-				batchId: active.id,
+				batchId: newest.id,
 				rowCount: rows.length,
 				idempotentReplay: true,
 			};

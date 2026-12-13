@@ -346,6 +346,30 @@ eq(
 	"a withdrawn list can be added again",
 );
 
+eq(
+	await bad({ rows: [row("2027-13-01", "1.00", "x")] }),
+	"HISTORY_INVALID_INPUT",
+	"an impossible month is refused, not a fault",
+);
+
+console.log("-- pasting an older list again brings it back");
+const one = { ...batch, rows: [row("2027-01-05", "1.00", "one")] };
+const other = { ...batch, rows: [row("2027-01-05", "2.00", "two")] };
+await addHistoryBatch(db, USER, one);
+await addHistoryBatch(db, USER, other);
+eq(await month("2027-01"), ["COVERED", "2.00", "0.00"], "the newer one");
+eq(
+	(await addHistoryBatch(db, USER, one)).idempotentReplay,
+	false,
+	"a hidden list is added again",
+);
+eq(await month("2027-01"), ["COVERED", "1.00", "0.00"], "and owns the days");
+eq(
+	(await addHistoryBatch(db, USER, one)).idempotentReplay,
+	true,
+	"the retry of the newest list adds nothing",
+);
+
 console.log("-- it never posts");
 eq(
 	await codeOf(() =>

@@ -66,6 +66,7 @@ export function HistoryPanel() {
 	const [text, setText] = useState("");
 	const [rows, setRows] = useState<HistoryRowInput[] | null>(null);
 	const [period, setPeriod] = useState({ start: "", end: "" });
+	const [replaces, setReplaces] = useState(false);
 	const [open, setOpen] = useState<string | null>(null);
 	const [withdrawing, setWithdrawing] = useState<string | null>(null);
 
@@ -93,6 +94,15 @@ export function HistoryPanel() {
 			.sort()
 			.at(-1) ?? "";
 
+	// The newest list owns the days it covers, so an older one loses them.
+	const hidden = (batches.data?.batches ?? []).filter(
+		(b) =>
+			!b.withdrawn &&
+			b.accountId === accountId &&
+			b.coverageStart <= period.end &&
+			period.start <= b.coverageEnd,
+	);
+
 	function preview(event: React.FormEvent) {
 		event.preventDefault();
 		setRows(null);
@@ -104,6 +114,7 @@ export function HistoryPanel() {
 		setError(null);
 		const days = read.rows.map((r) => r.date).sort();
 		setRows(read.rows);
+		setReplaces(false);
 		setPeriod({ start: days[0] ?? "", end: days.at(-1) ?? "" });
 	}
 
@@ -279,7 +290,10 @@ export function HistoryPanel() {
 							type="date"
 							value={period.start}
 							disabled={locked}
-							onChange={(e) => setPeriod({ ...period, start: e.target.value })}
+							onChange={(e) => {
+								setPeriod({ ...period, start: e.target.value });
+								setReplaces(false);
+							}}
 						/>
 					</label>
 					<label>
@@ -288,7 +302,10 @@ export function HistoryPanel() {
 							type="date"
 							value={period.end}
 							disabled={locked}
-							onChange={(e) => setPeriod({ ...period, end: e.target.value })}
+							onChange={(e) => {
+								setPeriod({ ...period, end: e.target.value });
+								setReplaces(false);
+							}}
 						/>
 					</label>
 					{(period.start < first || period.end > last) && (
@@ -297,10 +314,35 @@ export function HistoryPanel() {
 							bildirmiş olursunuz.
 						</p>
 					)}
+					{hidden.length > 0 && (
+						<div role="note">
+							<p>
+								Bu liste, dönemindeki günlerde aşağıdaki listelerin yerini alır.
+								O günlerde yalnız bu satırlar sayılır. Eksik satır eklemek için
+								o günlerin bütün satırlarını yapıştırın.
+							</p>
+							<ul>
+								{hidden.map((b) => (
+									<li key={b.batchId}>
+										{b.coverageStart} – {b.coverageEnd} · {b.rowCount} satır
+									</li>
+								))}
+							</ul>
+							<label>
+								<input
+									type="checkbox"
+									checked={replaces}
+									disabled={locked}
+									onChange={(e) => setReplaces(e.target.checked)}
+								/>
+								Bu günlerde eski satırlar sayılmasın
+							</label>
+						</div>
+					)}
 					<button
 						type="button"
 						className="btn btn-primary"
-						disabled={locked}
+						disabled={locked || (hidden.length > 0 && !replaces)}
 						onClick={approve}
 					>
 						Onayla ve kaydet

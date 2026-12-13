@@ -93,6 +93,41 @@ describe("history panel", () => {
 		).toBeNull();
 	});
 
+	it("does not replace older days without a confirmation", async () => {
+		vi.mocked(api.addHistoryBatch).mockResolvedValue({} as never);
+		open({
+			batches: [
+				{
+					batchId: "b-1",
+					accountId: "a-1",
+					fileName: null,
+					coverageStart: "2026-01-01",
+					coverageEnd: "2026-01-05",
+					rowCount: 9,
+					withdrawn: false,
+				},
+			],
+		});
+		await screen.findByRole("button", { name: "Satırlar" });
+		await paste("05.01.2026;-10,00;Unutulan");
+		expect(screen.getByRole("note")).toHaveTextContent(
+			"2026-01-01 – 2026-01-05",
+		);
+		const approve = screen.getByRole("button", { name: "Onayla ve kaydet" });
+		expect(approve).toBeDisabled();
+		fireEvent.click(
+			screen.getByLabelText("Bu günlerde eski satırlar sayılmasın"),
+		);
+		fireEvent.click(approve);
+		await waitFor(() => expect(sent()).toHaveLength(1));
+	});
+
+	it("refuses an amount whose separators are not clear", async () => {
+		open();
+		await paste("05.01.2026;-1.234.56;Market");
+		expect(screen.getByRole("alert")).toHaveTextContent("1. satır");
+	});
+
 	it("warns when the stated period is wider than the lines", async () => {
 		open();
 		await paste("05.01.2026;-10,00;Market");

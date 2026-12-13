@@ -5,6 +5,9 @@
 import type { HistoryRowInput } from "../api/history-api";
 import { normalizeTurkishMoneyInput } from "./money";
 
+// "1.234,56", "1234,56" or "1234.56": nothing that can be read two ways.
+const AMOUNT = /^(\d{1,3}(\.\d{3})*(,\d{1,2})?|\d+(,\d{1,2})?|\d+\.\d{1,2})$/;
+
 function isoDate(text: string): string | null {
 	const local = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(text);
 	const iso = local
@@ -29,8 +32,14 @@ export function parseHistoryLines(
 		const day = isoDate(date.trim());
 		const signed = amount.trim();
 		const out = signed.startsWith("-");
-		const money = normalizeTurkishMoneyInput(signed.replace(/^[+-]/, ""));
-		if (!day || !money.canonical || Number(money.canonical) === 0) {
+		const digits = signed.replace(/^[+-]/, "").trim();
+		const money = normalizeTurkishMoneyInput(digits);
+		if (
+			!day ||
+			!AMOUNT.test(digits) ||
+			!money.canonical ||
+			Number(money.canonical) === 0
+		) {
 			return {
 				error: `${index + 1}. satır okunamadı. Biçim: tarih;tutar;açıklama`,
 			};
