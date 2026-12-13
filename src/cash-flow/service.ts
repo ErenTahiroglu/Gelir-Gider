@@ -33,6 +33,7 @@ import { listIncomeReceipts } from "../income/receipts";
 import { getMonthlyReferenceIncome } from "../income/reference";
 import {
 	formatCentsToMoney,
+	formatSignedCentsToMoney,
 	parseSignedAggregateMoneyString,
 } from "../ledger/money";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
@@ -261,18 +262,18 @@ async function spendableNow(
 			.map((b) => cents(b.balance)),
 	);
 	const liquidity = cents(state.physicalBalance);
+	// All card debt counts in each horizon, so billing it cannot free cash. A
+	// reserve covers its statement; it is not a second claim.
+	const statements =
+		orphanReserves +
+		sum(
+			open.map((s) =>
+				max(cents(s.amount), bucketBalance.get(s.bucketId) ?? 0n),
+			),
+		);
 
 	return (days: number) => {
 		const end = addDays(today, days);
-		// A reserve covers its statement; it is not a second claim.
-		const statements =
-			orphanReserves +
-			sum(
-				open.map((s) => {
-					const reserved = bucketBalance.get(s.bucketId) ?? 0n;
-					return s.dueDate <= end ? max(cents(s.amount), reserved) : reserved;
-				}),
-			);
 		const due = payables.filter((p) => !p.dueDate || p.dueDate <= end);
 		const owed = sum(due.map((p) => p.remaining));
 		const why = new Set(reasons);
@@ -281,7 +282,7 @@ async function spendableNow(
 		}
 		return {
 			spendable: figure(
-				money(
+				formatSignedCentsToMoney(
 					liquidity - emergency - otherEarmarks - statements - unbilled - owed,
 				),
 				why,
@@ -325,13 +326,13 @@ async function incomeEnds(
 		(row) => row.contextId,
 	).filter((f) => f.state !== "UNCERTAIN");
 	const endOf = (sourceId: string, certainty: string) => {
+		const stated = facts.find(
+			(f) => f.incomeSourceId === sourceId && f.certainty === certainty,
+		)?.effectiveDate;
+		if (certainty !== "CONFIRMED") return stated;
+		// The rule of income-end.ts: the confirmed fact replaces the source date.
 		const column = sources.find((s) => s.id === sourceId)?.activeUntil;
-		const stated = facts
-			.filter((f) => f.incomeSourceId === sourceId && f.certainty === certainty)
-			.map((f) => f.effectiveDate);
-		return [...stated, ...(certainty === "CONFIRMED" && column ? [column] : [])]
-			.sort()
-			.at(0);
+		return stated ?? column ?? undefined;
 	};
 	const recurring = reference.sources
 		.filter((s) => s.nature === "REGULAR")
@@ -482,12 +483,13 @@ async function monthFigures(
 	);
 	outflow += sum(family.map((f) => cents(f.amount)));
 
+	const debts = payables.filter((p) => inMonth(p.occurredAt));
+	if (debts.some((p) => p.budgetCategory === "UNCLASSIFIED")) {
+		reasons.add("UNCLASSIFIED_SPENDING");
+	}
 	outflow += sum(
-		payables
-			.filter(
-				(p) =>
-					inMonth(p.occurredAt) && p.budgetCategory === "MANDATORY_EXPENSE",
-			)
+		debts
+			.filter((p) => p.budgetCategory === "MANDATORY_EXPENSE")
 			.map((p) => cents(p.principal)),
 	);
 

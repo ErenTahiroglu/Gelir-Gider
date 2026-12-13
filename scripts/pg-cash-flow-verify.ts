@@ -484,5 +484,98 @@ eq(
 	"an unreadable split counts in full and is named",
 );
 
+console.log("-- what the implementation review found");
+const horizon30 = async () => (await getCashFlow(db, USER, {})).horizons[0];
+// A confirmed fact replaces the end date of the source, also a later one.
+const extended = await createIncomeSource({
+	db,
+	userId: USER,
+	code: "EXTENDED",
+	name: "EXTENDED",
+	nature: "REGULAR",
+	referenceMethod: "FIXED_MONTHLY",
+	expectedMonthlyAmount: "100.00",
+	incomeLedgerAccountId: incomeAccount.id,
+	activeFrom: "2027-01-01",
+	activeUntil: "2027-06-30",
+});
+await createContextFact(db, USER, {
+	dimension: "INCOME_END",
+	incomeSourceId: extended.id,
+	state: "PLANNED",
+	certainty: "CONFIRMED",
+	effectiveDate: "2028-06-30",
+	idempotencyKey: key(),
+});
+eq(
+	(await horizon30())?.incomeEnding.sources.map((s) => s.name),
+	["TUTOR"],
+	"an extended income does not end",
+);
+
+// A statement that is due after the horizon is still card debt.
+const other = await createCreditCard({
+	db,
+	userId: USER,
+	code: "OTHER",
+	displayName: "Other",
+	issuer: "Bank",
+	statementDay: 10,
+	dueDay: 5,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+await recordCreditCardPurchase({
+	db,
+	userId: USER,
+	cardId: other.cardId,
+	amount: "60.00",
+	purchaseCategory: "DISCRETIONARY_SPEND",
+	occurredAt: at("2027-06-09"),
+	idempotencyKey: key(),
+});
+await createCreditCardStatement({
+	db,
+	userId: USER,
+	midasAccountId: midas.id,
+	cardId: other.cardId,
+	cycleMonth: "2027-06",
+	statementAmount: "60.00",
+	reservePlacement: "OUTSIDE_MIDAS",
+	occurredAt: at("2027-06-11"),
+	idempotencyKey: key(),
+});
+clock("2027-05-01T09:00:00Z");
+eq(
+	(await horizon30())?.parts?.statements,
+	"550.00",
+	"billing debt for a later date does not free cash",
+);
+clock("2027-06-15T09:00:00Z");
+
+await owe("5000.00", "2027-06-20");
+eq(
+	(await horizon30())?.spendable.value?.startsWith("-"),
+	true,
+	"a shortfall is a negative figure",
+);
+await recordPersonPayableExpense({
+	db,
+	userId: USER,
+	personId: friend.personId,
+	amount: "1.00",
+	budgetCategory: "UNCLASSIFIED",
+	occurredAt: at("2027-05-16"),
+	idempotencyKey: key(),
+});
+eq(
+	(await getCashFlow(db, USER, {})).window.necessaryOutflow.reasons.includes(
+		"UNCLASSIFIED_SPENDING",
+	),
+	true,
+	"an unclassified debt is named",
+);
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

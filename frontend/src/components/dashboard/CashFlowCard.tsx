@@ -98,14 +98,18 @@ function Figures({ flow }: { flow: CashFlow }) {
 						{h.incomeEnding.confirmedShareBp === null
 							? "veri yok"
 							: `kesin ${percent(h.incomeEnding.confirmedShareBp)}, tahmini ${percent(h.incomeEnding.forecastShareBp ?? 0)}`}
+						{h.incomeEnding.state === "QUALIFIED" && <small> (yaklaşık)</small>}
 					</li>
 				))}
 				{horizons.at(-1)?.incomeEnding.sources.map((s) => (
 					<li key={s.name}>
 						{s.name}:{" "}
-						{s.confirmedEnd
-							? `${day(s.confirmedEnd)} (kesin)`
-							: s.forecastEnd && `${day(s.forecastEnd)} (tahmin)`}
+						{[
+							s.confirmedEnd && `${day(s.confirmedEnd)} (kesin)`,
+							s.forecastEnd && `${day(s.forecastEnd)} (tahmin)`,
+						]
+							.filter(Boolean)
+							.join(", ")}
 					</li>
 				))}
 			</ul>
