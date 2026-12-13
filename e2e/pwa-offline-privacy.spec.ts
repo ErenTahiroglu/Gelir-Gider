@@ -281,7 +281,10 @@ test.describe("PWA, Offline Resiliency & Cache Privacy (F10)", () => {
 
 		// API-only addresses are not replaced by the cached shell.
 		for (const address of ["/health?probe=1", "/ledger?from=1"]) {
-			await expect(page.goto(address)).rejects.toThrow(/ERR_/);
+			// a fresh page: a failed load must not interrupt the next one
+			const blank = await context.newPage();
+			await expect(blank.goto(address)).rejects.toThrow(/ERR_/);
+			await blank.close();
 		}
 
 		const cached = await page.context().newPage();

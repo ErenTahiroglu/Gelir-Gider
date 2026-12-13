@@ -10,7 +10,12 @@ import path from "node:path";
 import zlib from "node:zlib";
 
 const sw = fs.readFileSync("dist/sw.js", "utf8");
-const urls = [...sw.matchAll(/\{url:"([^"]+)",revision:/g)].map((m) => m[1]);
+// The plugin lists the manifest and its icons twice; the worker fetches once.
+const urls = [
+	...new Set(
+		[...sw.matchAll(/\{url:"([^"]+)",revision:/g)].map((m) => m[1]),
+	),
+];
 if (urls.length === 0) throw new Error("no precache entries found in sw.js");
 
 const groups = new Map();

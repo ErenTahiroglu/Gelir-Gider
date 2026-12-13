@@ -48,10 +48,13 @@ export const API_PREFIXES: readonly string[] = [
 	...API_MOUNT_PREFIXES,
 ];
 
-/** A listed path or anything below it; `$`, `/` or `?` ends the segment. */
-export const API_PATH_PATTERN = new RegExp(
-	`^(?:${API_PREFIXES.join("|")})(?:$|[/?])`,
-);
+/**
+ * A single endpoint itself, or a mount and anything below it. `?` ends the
+ * path because the navigation list and the dev proxy see the query string.
+ */
+const API_ALTERNATIVES = `(?:(?:${EXACT_API_PATHS.join("|")})(?:$|\\?)|(?:${API_MOUNT_PREFIXES.join("|")})(?:$|[/?]))`;
+
+export const API_PATH_PATTERN = new RegExp(`^${API_ALTERNATIVES}`);
 
 export const isApiPathname = (pathname: string): boolean =>
 	API_PATH_PATTERN.test(pathname);
@@ -71,5 +74,5 @@ const PAGE_SOURCES = [
  * shell for a page navigation under a shared name such as `/people`.
  */
 export const API_NAVIGATION_DENYLIST = new RegExp(
-	`^(?!(?:${PAGE_SOURCES.join("|")})\\/?(?:\\?|$))(?:${API_PREFIXES.join("|")})(?:$|[/?])`,
+	`^(?!(?:${PAGE_SOURCES.join("|")})\\/?(?:\\?|$))${API_ALTERNATIVES}`,
 );

@@ -108,7 +108,10 @@ function handledBy(target: string, mode: "cors" | "navigate") {
 describe("generated service worker: API requests", () => {
 	it("sends every listed API fetch through NetworkOnly", () => {
 		for (const prefix of API_PREFIXES) {
-			for (const target of [prefix, `${prefix}/x/y`, `${prefix}?cursor=1`]) {
+			const below = API_MOUNT_PREFIXES.includes(prefix)
+				? [`${prefix}/x/y`]
+				: [];
+			for (const target of [prefix, ...below, `${prefix}?cursor=1`]) {
 				expect([target, handledBy(target, "cors")]).toEqual([
 					target,
 					"network-only",
@@ -121,6 +124,9 @@ describe("generated service worker: API requests", () => {
 		for (const target of [
 			"/peoplex",
 			"/healthcheck",
+			// single endpoints: the Worker does not run first below them
+			"/health/x",
+			"/ready/x",
 			"/cards",
 			"/assets/index.js",
 			"/x/ledger",
@@ -205,6 +211,13 @@ describe("other route lists", () => {
 		}
 		expect(proxied("/peoplex")).toBe(false);
 		expect(proxied("/healthcheck")).toBe(false);
+	});
+
+	it("keeps page patterns in the form the service worker can reuse", () => {
+		// whole path, literal segments or one `[^/]+` parameter each
+		for (const pattern of DYNAMIC_SPA_ROUTE_PATTERNS) {
+			expect(pattern.source).toMatch(/^\^(\\\/([a-z-]+|\[\^\\?\/\]\+))+\$$/);
+		}
 	});
 
 	it("the Worker's page list matches the routes App.tsx declares", () => {
