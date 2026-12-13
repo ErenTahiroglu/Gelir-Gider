@@ -164,6 +164,8 @@ function fill(
 		reason = `Bu pay için kalan tutar yok${p.usedInStatements.length ? "; başka ekstrelerde kullanılmış" : ""}.`;
 	} else if (cents === 0n) {
 		reason = "Bu harcamanın kalan tutarı diğer satırlara yazılmış.";
+	} else if (cents < owner) {
+		reason = `Bu harcamada kalan tutar: ${formatCentsToTry(cents)}.`;
 	} else if (owner < parseMoneyToCents(field.full)) {
 		reason = `Bu pay için kalan: ${formatCentsToTry(owner)}.`;
 	}

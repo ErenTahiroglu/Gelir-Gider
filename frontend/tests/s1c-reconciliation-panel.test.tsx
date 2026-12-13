@@ -675,6 +675,27 @@ describe("ReconciliationPanel concurrent changes", () => {
 		expect(value(/kendi payım/i)).toBe("150,00");
 	});
 
+	it("says so when the purchase remainder limits a line", async () => {
+		const [mine, theirs] = await openShort(SHORT);
+		fireEvent.click(mine);
+		expect(theirs).toHaveAccessibleDescription(
+			/Bu harcamada kalan tutar: .*50,00/,
+		);
+	});
+
+	it("never writes a negative amount when another line is too large", async () => {
+		const [, theirs] = await openShort(SHORT);
+		type(/kendi payım/i, "400,00");
+		expect(theirs.disabled).toBe(true);
+		fireEvent.click(theirs);
+		expect(value(/Test Person/i)).toBe("");
+		// an unreadable amount counts as nothing here and blocks saving anyway
+		type(/kendi payım/i, "abc");
+		fireEvent.click(theirs);
+		expect(value(/Test Person/i)).toBe("100,00");
+		expect(saveButton().disabled).toBe(true);
+	});
+
 	it("turns a fill button off when the other lines hold the whole remainder", async () => {
 		const [, theirs] = await openShort({ ...SHORT, remainingAmount: "200.00" });
 		type(/kendi payım/i, "200,00");
