@@ -600,6 +600,126 @@ describe("ReconciliationPanel concurrent changes", () => {
 		expect(error.textContent).toMatch(/Plain Shop \(2026-09-02\): 2026-08/);
 	});
 
+	it("says why a fill button is off and what a partial share has left", async () => {
+		vi.mocked(api.fetchReconciliationDraft).mockResolvedValue(
+			draft({
+				purchases: [
+					{
+						...SHARED,
+						usedInStatements: ["2026-08"],
+						split: {
+							...(SHARED.split as NonNullable<api.DraftPurchase["split"]>),
+							userRemainingAmount: "150.00",
+							participants: [
+								{
+									personId: "p1",
+									displayName: "Test Person",
+									shareAmount: "100.00",
+									remainingAmount: "0.00",
+								},
+							],
+						},
+					},
+				],
+			}),
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Shared Shop/ });
+		pick("Shared Shop");
+		const [mine, theirs] = screen.getAllByRole("button", {
+			name: /tamamını yaz/i,
+		}) as [HTMLButtonElement, HTMLButtonElement];
+		expect(theirs.disabled).toBe(true);
+		expect(theirs).toHaveAccessibleDescription(
+			"Bu pay için kalan tutar yok; başka ekstrelerde kullanılmış.",
+		);
+		expect(mine).toHaveAccessibleDescription(/Bu pay için kalan: .*150,00/);
+	});
+
+	const SHORT: api.DraftPurchase = {
+		...SHARED,
+		remainingAmount: "250.00",
+		usedInStatements: ["2026-08"],
+	};
+	const value = (label: RegExp) =>
+		(screen.getByLabelText(label) as HTMLInputElement).value;
+	const openShort = async (purchase: api.DraftPurchase) => {
+		vi.mocked(api.fetchReconciliationDraft).mockResolvedValue(
+			draft({ purchases: [purchase] }),
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Shared Shop/ });
+		pick("Shared Shop");
+		return screen.getAllByRole("button", { name: /tamamını yaz/i }) as [
+			HTMLButtonElement,
+			HTMLButtonElement,
+		];
+	};
+
+	it("fills a second owner only with what the first one left of the purchase", async () => {
+		const [mine, theirs] = await openShort(SHORT);
+		fireEvent.click(mine);
+		fireEvent.click(theirs);
+		expect(value(/kendi payım/i)).toBe("200,00");
+		expect(value(/Test Person/i)).toBe("50,00");
+		// filling a line again does not count its own amount against it
+		fireEvent.click(theirs);
+		expect(value(/Test Person/i)).toBe("50,00");
+	});
+
+	it("gives the purchase remainder to whichever line is filled first", async () => {
+		const [mine, theirs] = await openShort(SHORT);
+		fireEvent.click(theirs);
+		fireEvent.click(mine);
+		expect(value(/Test Person/i)).toBe("100,00");
+		expect(value(/kendi payım/i)).toBe("150,00");
+	});
+
+	it("turns a fill button off when the other lines hold the whole remainder", async () => {
+		const [, theirs] = await openShort({ ...SHORT, remainingAmount: "200.00" });
+		type(/kendi payım/i, "200,00");
+		expect(theirs.disabled).toBe(true);
+		expect(theirs).toHaveAccessibleDescription(
+			"Bu harcamanın kalan tutarı diğer satırlara yazılmış.",
+		);
+		type(/kendi payım/i, "120,00");
+		fireEvent.click(theirs);
+		expect(value(/Test Person/i)).toBe("80,00");
+	});
+
+	it("names a statement that took the purchase after the list was loaded", async () => {
+		const stale = draft({ statementAmount: "1000.00", purchases: [PLAIN] });
+		vi.mocked(api.fetchReconciliationDraft)
+			.mockResolvedValueOnce(stale)
+			.mockResolvedValue(
+				draft({
+					statementAmount: "1000.00",
+					purchases: [
+						{
+							...PLAIN,
+							remainingAmount: "0.00",
+							usedInStatements: ["2026-08"],
+						},
+					],
+				}),
+			);
+		vi.mocked(api.saveReconciliation).mockRejectedValueOnce(
+			new ApiError({
+				status: 409,
+				code: "CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED",
+				message: "Statement lines exceed the purchase amount",
+			}),
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Plain Shop/ });
+		pick("Plain Shop");
+		type(/Plain Shop.*kendi payım/i, "1.000,00");
+		click(/mutabakatı kaydet/i);
+		expect(
+			(await screen.findByTestId("reconciliation-error")).textContent,
+		).toMatch(/Plain Shop \(2026-09-02\): 2026-08/);
+	});
+
 	it("explains an over-allocation in Turkish", async () => {
 		vi.mocked(api.saveReconciliation).mockRejectedValueOnce(
 			new ApiError({

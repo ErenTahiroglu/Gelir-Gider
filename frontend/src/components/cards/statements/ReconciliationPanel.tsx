@@ -26,6 +26,7 @@ import {
 	saveReconciliation,
 } from "../../../api/reconciliation-api";
 import {
+	formatCentsToCanonical,
 	formatCentsToTry,
 	formatMoneyToTry,
 	normalizeTurkishMoneyInput,
@@ -134,6 +135,39 @@ function purchaseFields(p: DraftPurchase) {
 			},
 		})),
 	];
+}
+
+type PurchaseField = ReturnType<typeof purchaseFields>[number];
+
+/**
+ * What "Tamamını yaz" can put on one line: the owner's remainder, less what the
+ * other lines of the same purchase already hold here. Server values only; the
+ * write check still decides.
+ */
+function fill(
+	p: DraftPurchase,
+	field: PurchaseField,
+	amounts: Record<string, string>,
+): { cents: bigint; reason: string | null } {
+	let room = parseMoneyToCents(p.remainingAmount);
+	for (const other of purchaseFields(p)) {
+		if (other.id === field.id) continue;
+		const typed = normalizeTurkishMoneyInput(amounts[other.id] ?? "");
+		if (typed.valid && typed.canonical) {
+			room -= parseMoneyToCents(typed.canonical);
+		}
+	}
+	const owner = parseMoneyToCents(field.free);
+	const cents = owner < room ? owner : room > 0n ? room : 0n;
+	let reason: string | null = null;
+	if (owner === 0n) {
+		reason = `Bu pay için kalan tutar yok${p.usedInStatements.length ? "; başka ekstrelerde kullanılmış" : ""}.`;
+	} else if (cents === 0n) {
+		reason = "Bu harcamanın kalan tutarı diğer satırlara yazılmış.";
+	} else if (owner < parseMoneyToCents(field.full)) {
+		reason = `Bu pay için kalan: ${formatCentsToTry(owner)}.`;
+	}
+	return { cents, reason };
 }
 
 const purchaseName = (p: DraftPurchase) =>
@@ -403,45 +437,57 @@ function ReconciliationForm({
 								</p>
 							) : null}
 							{open
-								? purchaseFields(p).map((field) => (
-										<div
-											key={field.id}
-											className="flex flex-wrap items-end gap-2"
-										>
-											<div className="form-group">
-												<label htmlFor={`recon-${field.id}`}>
-													{purchaseName(p)} – {field.label} (
-													{formatMoneyToTry(field.full)})
-												</label>
-												<input
-													id={`recon-${field.id}`}
-													type="text"
-													inputMode="decimal"
-													className="form-control"
-													value={amounts[field.id] ?? ""}
-													onChange={(e) =>
+								? purchaseFields(p).map((field) => {
+										const free = fill(p, field, amounts);
+										const reasonId = `recon-reason-${field.id}`;
+										return (
+											<div
+												key={field.id}
+												className="flex flex-wrap items-end gap-2"
+											>
+												<div className="form-group">
+													<label htmlFor={`recon-${field.id}`}>
+														{purchaseName(p)} – {field.label} (
+														{formatMoneyToTry(field.full)})
+													</label>
+													<input
+														id={`recon-${field.id}`}
+														type="text"
+														inputMode="decimal"
+														className="form-control"
+														value={amounts[field.id] ?? ""}
+														onChange={(e) =>
+															setAmounts((m) => ({
+																...m,
+																[field.id]: e.target.value,
+															}))
+														}
+													/>
+												</div>
+												<button
+													type="button"
+													className="btn btn-sm btn-secondary"
+													disabled={free.cents === 0n}
+													aria-describedby={free.reason ? reasonId : undefined}
+													onClick={() =>
 														setAmounts((m) => ({
 															...m,
-															[field.id]: e.target.value,
+															[field.id]: formatCentsToCanonical(
+																free.cents,
+															).replace(".", ","),
 														}))
 													}
-												/>
+												>
+													Tamamını yaz
+												</button>
+												{free.reason ? (
+													<p id={reasonId} className="text-sm text-secondary">
+														{free.reason}
+													</p>
+												) : null}
 											</div>
-											<button
-												type="button"
-												className="btn btn-sm btn-secondary"
-												disabled={parseMoneyToCents(field.free) === 0n}
-												onClick={() =>
-													setAmounts((m) => ({
-														...m,
-														[field.id]: field.free.replace(".", ","),
-													}))
-												}
-											>
-												Tamamını yaz
-											</button>
-										</div>
-									))
+										);
+									})
 								: null}
 						</div>
 					);

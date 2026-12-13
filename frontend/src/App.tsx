@@ -41,17 +41,20 @@ export function RouteLoadingFallback() {
 // Phase F10: Lazy-loaded Domain Boundaries with Shared Domain Error Registry
 // ============================================================================
 
+/** A page opens even when its error texts cannot load. */
+export async function loadRoute<M>(importer: () => Promise<M>): Promise<M> {
+	const [module] = await Promise.all([
+		importer(),
+		ensureDomainErrorsLoaded().catch(() => {}),
+	]);
+	return module;
+}
+
 // biome-ignore lint/suspicious/noExplicitAny: component generic
 function lazyDomainRoute<T extends React.ComponentType<any>>(
 	importer: () => Promise<{ default: T }>,
 ): React.LazyExoticComponent<T> {
-	return React.lazy(async () => {
-		const [module] = await Promise.all([
-			importer(),
-			ensureDomainErrorsLoaded(),
-		]);
-		return module;
-	});
+	return React.lazy(() => loadRoute(importer));
 }
 
 // Dashboard

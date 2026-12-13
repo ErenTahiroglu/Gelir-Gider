@@ -73,7 +73,14 @@ let domainErrorsPromise: Promise<void> | null = null;
 
 export function ensureDomainErrorsLoaded(): Promise<void> {
 	if (!domainErrorsPromise) {
-		domainErrorsPromise = import("./domain-errors").then(() => undefined);
+		domainErrorsPromise = import("./domain-errors").then(
+			() => undefined,
+			(err) => {
+				// Ask again next time instead of keeping the failure.
+				domainErrorsPromise = null;
+				throw err;
+			},
+		);
 	}
 	return domainErrorsPromise;
 }

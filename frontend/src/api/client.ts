@@ -84,10 +84,11 @@ export async function apiFetch<T>(
 		: null;
 
 	if (!response.ok) {
+		let haveTexts = true;
 		try {
 			await ensureDomainErrorsLoaded();
 		} catch {
-			// gracefully fallback if dynamic chunk cannot load
+			haveTexts = false;
 		}
 
 		let errorCode = "INTERNAL_ERROR";
@@ -112,7 +113,8 @@ export async function apiFetch<T>(
 		throw new ApiError({
 			status: response.status,
 			code: errorCode,
-			message: errorMessage,
+			// Without the Turkish texts, never show the server's own wording.
+			message: haveTexts ? errorMessage : "",
 			requestId,
 			retryAfter: Number.isNaN(retryAfter) ? null : retryAfter,
 		});

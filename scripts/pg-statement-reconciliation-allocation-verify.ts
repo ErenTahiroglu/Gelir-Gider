@@ -13,7 +13,10 @@ import {
 	createCreditCardStatement,
 	voidCreditCardStatement,
 } from "../src/credit-cards/service.ts";
-import { createCreditCardPurchaseSplit } from "../src/credit-cards/splits.ts";
+import {
+	createCreditCardPurchaseSplit,
+	updateCreditCardPurchaseSplit,
+} from "../src/credit-cards/splits.ts";
 import {
 	getStatementReconciliation,
 	getStatementReconciliationAsOf,
@@ -600,6 +603,23 @@ eq(
 	await free(h2, share.purchase.eventId),
 	["170.00", "150.00", "20.00"],
 	"each owner's remainder is that owner's share less what is used",
+);
+
+// A revised split: lines on the old revision use the purchase, not a new share.
+await updateCreditCardPurchaseSplit({
+	db,
+	userId: USER,
+	splitId: share.split.splitId,
+	expectedRevisionNo: 1,
+	method: "MANUAL",
+	participants: [{ personId, shareAmount: "120.00" }],
+	occurredAt: at("2028-01-02T09:00:00Z"),
+	idempotencyKey: "share-rest-revise",
+});
+eq(
+	await free(h2, share.purchase.eventId),
+	["170.00", "170.00", "120.00"],
+	"lines of an older split revision count against the purchase only",
 );
 
 const cut = await purchase("100.00", "cut");
