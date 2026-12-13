@@ -272,6 +272,13 @@ const MonthCloseDetailPage = lazyDomainRoute(() =>
 	})),
 );
 
+// Family-paid spending
+const FamilySpendingPage = lazyDomainRoute(() =>
+	import("./components/family/FamilySpendingPage").then((m) => ({
+		default: m.FamilySpendingPage,
+	})),
+);
+
 // Imports
 const ImportsPage = lazyDomainRoute(() =>
 	import("./components/imports/ImportsPage").then((m) => ({
@@ -578,6 +585,12 @@ const monthCloseDetailRoute = createRoute({
 	component: MonthCloseDetailPage,
 });
 
+const familySpendingRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/family-spending",
+	component: FamilySpendingPage,
+});
+
 const importsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/imports",
@@ -652,6 +665,7 @@ const routeTree = rootRoute.addChildren([
 	monthCloseWizardRoute,
 	monthCloseDetailRoute,
 	// F9: Imports & Notifications routes
+	familySpendingRoute,
 	importsRoute,
 	importBatchRoute,
 	importReviewRoute,

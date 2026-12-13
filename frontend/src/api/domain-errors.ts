@@ -1,6 +1,16 @@
 import { registerDomainErrorMessages } from "./errors";
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
+	FAMILY_CONSUMPTION_INVALID_INPUT: "Harcama bilgileri geçersiz.",
+	FAMILY_CONSUMPTION_NOT_FOUND: "Kayıt bulunamadı.",
+	FAMILY_CONSUMPTION_FUTURE_DATE: "Harcama tarihi gelecekte olamaz.",
+	FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED:
+		"Başkası adına yapılan harcama henüz kaydedilemiyor.",
+	FAMILY_CONSUMPTION_ALREADY_VOID: "Bu kayıt zaten iptal edilmiş.",
+	FAMILY_CONSUMPTION_REVISION_CONFLICT:
+		"Kayıt başka bir yerde değişmiş. Listeyi yenileyip tekrar deneyin.",
+	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:
+		"Bu istek farklı bilgilerle daha önce gönderildi. Sayfayı yenileyin.",
 	// Enrolment and device codes. Only the server sends them, so they need not
 	// be in the startup bundle: apiFetch loads this module before any ApiError.
 	BOOTSTRAP_ALREADY_COMPLETED: "İlk kurulum zaten daha önce tamamlanmış.",

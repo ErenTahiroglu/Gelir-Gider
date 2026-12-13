@@ -5,6 +5,7 @@ import {
 	Calendar,
 	Download,
 	FileSpreadsheet,
+	HandHeart,
 	PieChart,
 	Sliders,
 	Smartphone,
@@ -34,6 +35,7 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 	const isIncomeActive = currentPath.startsWith("/income");
 	const isMonthCloseActive = currentPath.startsWith("/month-close");
 	const isImportsActive = currentPath.startsWith("/imports");
+	const isFamilyActive = currentPath.startsWith("/family-spending");
 	const isNotificationsActive = currentPath.startsWith("/notifications");
 	const isDevicesActive = currentPath.startsWith("/settings/devices");
 
@@ -49,6 +51,26 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 				<div className="more-hub-section">
 					<h3 className="more-hub-section-title">Hizmetler & Yönetim</h3>
 					<ul className="more-hub-list">
+						<li className="more-hub-item">
+							<Link
+								to="/family-spending"
+								className={`more-hub-link ${isFamilyActive ? "active" : ""}`}
+								onClick={onClose}
+								aria-current={isFamilyActive ? "page" : undefined}
+								data-testid="more-hub-link-family-spending"
+							>
+								<div className="more-hub-icon-wrapper">
+									<HandHeart size={20} aria-hidden="true" />
+								</div>
+								<div className="more-hub-item-info">
+									<span className="more-hub-item-name">Aile Ödemeleri</span>
+									<span className="more-hub-item-desc">
+										Ailenin doğrudan ödediği harcamalar
+									</span>
+								</div>
+							</Link>
+						</li>
+
 						{/* Active item: Ekstre İçe Aktar (F9) */}
 						<li className="more-hub-item">
 							<Link

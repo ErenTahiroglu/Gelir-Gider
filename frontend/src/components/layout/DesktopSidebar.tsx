@@ -6,6 +6,7 @@ import {
 	ChevronRight,
 	CreditCard,
 	FileSpreadsheet,
+	HandHeart,
 	Home,
 	PieChart,
 	Repeat,
@@ -41,6 +42,7 @@ export function DesktopSidebar({
 	const isLongTermActive = currentPath.startsWith("/long-term");
 	const isMonthCloseActive = currentPath.startsWith("/month-close");
 	const isImportsActive = currentPath.startsWith("/imports");
+	const isFamilyActive = currentPath.startsWith("/family-spending");
 	const isNotificationsActive = currentPath.startsWith("/notifications");
 	const isDevicesActive = currentPath.startsWith("/settings/devices");
 	// Keyboard shortcut: Cmd/Ctrl + B to toggle sidebar
@@ -213,6 +215,19 @@ export function DesktopSidebar({
 						>
 							<CalendarCheck size={20} aria-hidden="true" />
 							{!collapsed && <span className="nav-label">Ayı Tamamla</span>}
+						</Link>
+					</li>
+
+					<li className="nav-item">
+						<Link
+							to="/family-spending"
+							className={`nav-link ${isFamilyActive ? "active" : ""}`}
+							aria-current={isFamilyActive ? "page" : undefined}
+							title={collapsed ? "Aile Ödemeleri" : undefined}
+							data-testid="nav-link-family-spending"
+						>
+							<HandHeart size={20} aria-hidden="true" />
+							{!collapsed && <span className="nav-label">Aile Ödemeleri</span>}
 						</Link>
 					</li>
 
