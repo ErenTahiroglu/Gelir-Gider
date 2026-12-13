@@ -1,6 +1,13 @@
 import { registerDomainErrorMessages } from "./errors";
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
+	HISTORY_INVALID_INPUT: "Liste bilgileri geçersiz.",
+	HISTORY_NOT_FOUND: "Liste bulunamadı.",
+	HISTORY_CUTOVER_REQUIRED: "Önce bu hesabın kesme tarihini kaydedin.",
+	HISTORY_REVISION_CONFLICT:
+		"Kayıt başka yerde değişti. Sayfayı yenileyip tekrar deneyin.",
+	HISTORY_IDEMPOTENCY_CONFLICT: "Aynı istek farklı bilgilerle gönderildi.",
+	HISTORY_ALREADY_WITHDRAWN: "Bu liste zaten geri çekilmiş.",
 	CONTEXT_INVALID_INPUT: "Kayıt bilgileri geçersiz.",
 	CONTEXT_NOT_FOUND: "Kayıt bulunamadı.",
 	CONTEXT_ALREADY_EXISTS:
