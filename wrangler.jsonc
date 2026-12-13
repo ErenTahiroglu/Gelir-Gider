@@ -24,6 +24,8 @@
 			"/family-consumption/*",
 			"/financial-context",
 			"/financial-context/*",
+			"/history",
+			"/history/*",
 			"/quick-entry",
 			"/quick-entry/*",
 			"/spending",

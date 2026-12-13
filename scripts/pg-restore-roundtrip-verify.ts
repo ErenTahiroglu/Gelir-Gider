@@ -29,6 +29,14 @@ import {
 	updateContextFact,
 } from "../src/financial-context/service.ts";
 import {
+	addHistoryBatch,
+	reviseHistoryRow,
+	listHistoryRows,
+	setHistoryCutover,
+	withdrawHistoryBatch,
+} from "../src/history/service.ts";
+import { createLedgerAccount } from "../src/ledger/accounts.ts";
+import {
 	computeRestoreOrderFromSchema,
 	insertSnapshotRows,
 } from "./restore-backup.ts";
@@ -120,6 +128,49 @@ await updateContextFact(source.db, USER, context.contextId, {
 	note: "A",
 	expectedRevisionNo: 1,
 	idempotencyKey: "r-c2",
+});
+
+// Two lists, a corrected row and a withdrawal that names its replacement.
+const bank = await createLedgerAccount({
+	db: source.db,
+	userId: USER,
+	code: "BANK_R",
+	name: "Bank",
+	accountType: "ASSET",
+});
+await setHistoryCutover(source.db, USER, {
+	accountId: bank.id,
+	cutoverDate: "2026-07-01",
+	expectedRevisionNo: 0,
+	idempotencyKey: "r-cut",
+});
+const list = (fileName: string, amount: string) =>
+	addHistoryBatch(source.db, USER, {
+		accountId: bank.id,
+		coverageStart: "2026-05-01",
+		coverageEnd: "2026-05-31",
+		parserType: "GENERIC_CSV",
+		parserVersion: "1",
+		currency: "TRY",
+		fileName,
+		rows: [
+			{ date: "2026-05-02", direction: "OUTFLOW", amount, description: "x" },
+		],
+	});
+const older = await list("old.csv", "10.00");
+const newer = await list("new.csv", "11.00");
+const [listRow] = await listHistoryRows(source.db, USER, older.batchId);
+await reviseHistoryRow(source.db, USER, listRow?.rowId as string, {
+	date: "2026-05-02",
+	direction: "OUTFLOW",
+	amount: "12.00",
+	description: "x",
+	excluded: false,
+	expectedRevisionNo: 1,
+	idempotencyKey: "r-h1",
+});
+await withdrawHistoryBatch(source.db, USER, older.batchId, {
+	replacedByBatchId: newer.batchId,
 });
 
 const card = await createCreditCard({

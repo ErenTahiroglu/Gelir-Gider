@@ -15,6 +15,7 @@ export * from "./credit-card-statement-reconciliation";
 export * from "./credit-cards";
 export * from "./family-consumption";
 export * from "./financial-context";
+export * from "./history";
 export * from "./imports";
 export * from "./income";
 export * from "./income-entitlements";

@@ -215,6 +215,13 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_REVISION_CONFLICT: "Family purchase revision is stale",
 	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:
 		"Idempotency-Key was already used with a different request",
+	HISTORY_INVALID_INPUT: "Invalid history request",
+	HISTORY_NOT_FOUND: "History record not found",
+	HISTORY_CUTOVER_REQUIRED: "Set the cut-over date of this account first",
+	HISTORY_REVISION_CONFLICT: "History record revision is stale",
+	HISTORY_IDEMPOTENCY_CONFLICT:
+		"Idempotency key was used for a different request",
+	HISTORY_ALREADY_WITHDRAWN: "This list is already withdrawn",
 	CONTEXT_INVALID_INPUT: "Invalid financial context request",
 	CONTEXT_NOT_FOUND: "Financial context record not found",
 	CONTEXT_ALREADY_EXISTS: "This income already has an end date record",
