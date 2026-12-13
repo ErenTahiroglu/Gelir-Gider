@@ -568,6 +568,13 @@
       "when": 1791044400000,
       "tag": "0080_allow_cross_day_purchase_void_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797186771463,
+      "tag": "0081_family_funded_consumption",
+      "breakpoints": true
     }
   ]
 }

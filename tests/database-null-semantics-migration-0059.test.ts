@@ -70,7 +70,9 @@ describe("Database Null-Semantics & Migration 0059 Effective Function Audit", ()
 		// one BEFORE INSERT subject/period/chain guard).
 		// +4 in migration 0071 (recommendation feedback lifecycle: one immutability
 		// guard + one insert guard each for instances and feedback revisions).
-		expect(effectiveFunctions.size).toBe(174);
+		// +2 in migration 0081 (family-paid consumption: one append-only guard +
+		// one BEFORE INSERT chain guard).
+		expect(effectiveFunctions.size).toBe(176);
 	});
 
 	it("migration 0071 contributes exactly four recommendation feedback guard functions", () => {

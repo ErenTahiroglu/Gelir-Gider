@@ -206,6 +206,15 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 		"Income settlement already exists for receipt",
 	INCOME_SETTLEMENT_REVISION_CONFLICT: "Income settlement revision is stale",
 	INCOME_SETTLEMENT_CONFLICT: "Income settlement allocation conflict",
+	FAMILY_CONSUMPTION_INVALID_INPUT: "Invalid family purchase request",
+	FAMILY_CONSUMPTION_NOT_FOUND: "Family purchase not found",
+	FAMILY_CONSUMPTION_FUTURE_DATE: "The purchase date is in the future",
+	FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED:
+		"A purchase for another person cannot be recorded yet",
+	FAMILY_CONSUMPTION_ALREADY_VOID: "Family purchase is already cancelled",
+	FAMILY_CONSUMPTION_REVISION_CONFLICT: "Family purchase revision is stale",
+	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:
+		"Idempotency-Key was already used with a different request",
 	CREDIT_CARD_INVALID_INPUT: "Invalid credit card request",
 	CREDIT_CARD_NOT_FOUND: "Credit card not found",
 	CREDIT_CARD_NOT_ACTIVE: "Credit card is not active",

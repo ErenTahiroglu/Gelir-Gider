@@ -20,6 +20,8 @@
 			"/transactions/*",
 			"/manual-expenses",
 			"/manual-expenses/*",
+			"/family-consumption",
+			"/family-consumption/*",
 			"/quick-entry",
 			"/quick-entry/*",
 			"/spending",

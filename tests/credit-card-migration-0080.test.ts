@@ -86,13 +86,14 @@ describe("Migration 0080: cross-day purchase VOID revision", () => {
 		);
 	});
 
-	it("is registered last in the migration journal", async () => {
+	it("is registered in the migration journal at index 80", async () => {
 		const journal = (await import("../migrations/meta/_journal.json"))
 			.default as {
 			entries: { idx: number; tag: string }[];
 		};
-		const last = journal.entries[journal.entries.length - 1];
-		expect(last?.tag).toBe("0080_allow_cross_day_purchase_void_revision");
-		expect(last?.idx).toBe(80);
+		expect(journal.entries[80]?.tag).toBe(
+			"0080_allow_cross_day_purchase_void_revision",
+		);
+		expect(journal.entries[80]?.idx).toBe(80);
 	});
 });
