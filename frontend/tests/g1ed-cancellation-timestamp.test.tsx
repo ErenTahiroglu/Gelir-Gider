@@ -200,13 +200,16 @@ describe.each(FIXED_INSTANTS)(
 				expect(screen.getByTestId("void-split-btn")).toBeInTheDocument(),
 			);
 			fireEvent.click(screen.getByTestId("void-split-btn"));
-			const reason = await screen.findByTestId("void-split-reason-input");
-			const form = reason.closest("form");
+			const confirm = await screen.findByTestId("confirm-void-split-btn");
+			// DEC-I1: a split-only cancel stores no reason, so none is asked for.
+			expect(screen.queryByRole("textbox")).toBeNull();
+			const form = confirm.closest("form");
 			if (!form) throw new Error("void split form not found");
 			fireEvent.submit(form);
 			await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
 			const body = post.mock.calls[0]?.[1] as Record<string, unknown>;
 			expect("occurredAt" in body).toBe(false);
+			expect("reasonNote" in body).toBe(false);
 		});
 	},
 );

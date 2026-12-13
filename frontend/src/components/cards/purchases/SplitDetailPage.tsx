@@ -34,7 +34,6 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 
 	const [isReviseOpen, setIsReviseOpen] = useState<boolean>(false);
 	const [isVoidOpen, setIsVoidOpen] = useState<boolean>(false);
-	const [voidReason, setVoidReason] = useState<string>("");
 	const [isSubmittingVoid, setIsSubmittingVoid] = useState<boolean>(false);
 	const [voidError, setVoidError] = useState<string | null>(null);
 
@@ -112,7 +111,6 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 				`/credit-cards/${encodeURIComponent(cardId)}/purchases/${encodeURIComponent(purchaseId)}/split/void`,
 				{
 					expectedRevisionNo: split.revisionNo,
-					reasonNote: voidReason.trim() || undefined,
 				},
 				{
 					headers: {
@@ -434,22 +432,6 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 								{voidError}
 							</div>
 						)}
-
-						<div className="form-group">
-							<label htmlFor="void-split-reason" className="form-label">
-								İptal Gerekçesi (Opsiyonel)
-							</label>
-							<input
-								id="void-split-reason"
-								type="text"
-								className="form-input"
-								value={voidReason}
-								onChange={(e) => setVoidReason(e.target.value)}
-								placeholder="Paylaşım iptali vb."
-								maxLength={500}
-								data-testid="void-split-reason-input"
-							/>
-						</div>
 
 						<div
 							className="modal-actions"
