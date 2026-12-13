@@ -12,7 +12,10 @@ import { ensureDomainErrorsLoaded } from "./api/errors";
 import { AuthProvider, useAuth } from "./auth/auth-context";
 import { AuthGate } from "./components/auth/AuthGate";
 import { UnlockScreen } from "./components/auth/UnlockScreen";
-import { AppShell } from "./components/layout/AppShell";
+import {
+	LazyAppShell,
+	preloadAppShell,
+} from "./components/layout/LazyAppShell";
 import { usePwa } from "./lib/pwa/usePwa";
 import { QuerySecurityBoundary } from "./query/QuerySecurityBoundary";
 import { queryClient } from "./query/query-client";
@@ -318,14 +321,16 @@ function UnlockRouteComponent() {
 // TanStack Router Configuration with Lazy Routes & Layout Shell
 // ============================================================================
 
+preloadAppShell();
+
 const rootRoute = createRootRoute({
 	component: () => (
 		<AuthGate>
-			<AppShell>
+			<LazyAppShell>
 				<Suspense fallback={<RouteLoadingFallback />}>
 					<Outlet />
 				</Suspense>
-			</AppShell>
+			</LazyAppShell>
 		</AuthGate>
 	),
 });

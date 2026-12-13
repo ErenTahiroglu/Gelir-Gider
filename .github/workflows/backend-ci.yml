@@ -106,6 +106,9 @@ jobs:
       - name: Initial bundle budget
         run: npm run check:bundle
 
+      - name: Precache inventory (report only)
+        run: node scripts/report-precache-size.mjs
+
       - name: Ensure Clean Working Tree
         run: git status --porcelain && test -z "$(git status --porcelain)"
 

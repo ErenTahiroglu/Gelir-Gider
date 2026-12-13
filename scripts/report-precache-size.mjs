@@ -1,0 +1,38 @@
+/**
+ * Report only: what the service worker downloads at installation. Sizes are
+ * the files in dist/; the gzip column compresses each file on its own, so it is
+ * an estimate of transfer, not a network measurement. It gates nothing.
+ * The provisional target (S14b, not yet decided) is 460,800 bytes gzip.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+
+const sw = fs.readFileSync("dist/sw.js", "utf8");
+const urls = [...sw.matchAll(/\{url:"([^"]+)",revision:/g)].map((m) => m[1]);
+if (urls.length === 0) throw new Error("no precache entries found in sw.js");
+
+const groups = new Map();
+for (const url of urls) {
+	const data = fs.readFileSync(path.join("dist", url));
+	const type = path.extname(url).slice(1);
+	const sum = groups.get(type) ?? { files: 0, raw: 0, gzip: 0 };
+	groups.set(type, {
+		files: sum.files + 1,
+		raw: sum.raw + data.length,
+		gzip: sum.gzip + zlib.gzipSync(data).length,
+	});
+}
+
+const total = { files: 0, raw: 0, gzip: 0 };
+for (const [type, sum] of [...groups].sort((a, b) => b[1].gzip - a[1].gzip)) {
+	console.log(
+		`${type}: ${sum.files} files, ${sum.raw} bytes raw, ${sum.gzip} bytes gzip (estimate)`,
+	);
+	total.files += sum.files;
+	total.raw += sum.raw;
+	total.gzip += sum.gzip;
+}
+console.log(
+	`precache total: ${total.files} files, ${total.raw} bytes raw, ${total.gzip} bytes gzip (estimate)`,
+);
