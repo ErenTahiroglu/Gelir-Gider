@@ -67,6 +67,23 @@ interface ErrBody {
 	error: { code: string; message: string };
 }
 
+// The confirmed end of an income is applied to every source that is answered.
+const confirmedEnd = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock("../src/financial-context/income-end", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("../src/financial-context/income-end")
+	>()),
+	withConfirmedIncomeEnds: async (
+		_db: unknown,
+		_userId: string,
+		sources: { activeUntil: string | null }[],
+	) =>
+		sources.map((source) => ({
+			...source,
+			activeUntil: confirmedEnd.value ?? source.activeUntil,
+		})),
+}));
+
 describe("Income Product HTTP Surface (Checkpoint 7B.2)", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
@@ -250,6 +267,7 @@ describe("Income Product HTTP Surface (Checkpoint 7B.2)", () => {
 				archivedAt: null,
 			});
 
+			confirmedEnd.value = "2026-06-30";
 			const res = await app.request(
 				`/income/sources/${SOURCE_ID}`,
 				{
@@ -272,10 +290,11 @@ describe("Income Product HTTP Surface (Checkpoint 7B.2)", () => {
 				rollingMedianMonths: null,
 				incomeLedgerAccountId: ACC_ID1,
 				activeFrom: "2026-01-01",
-				activeUntil: null,
+				activeUntil: "2026-06-30",
 				createdAt: OCCURRED_AT,
 				archivedAt: null,
 			});
+			confirmedEnd.value = null;
 			expect(body).not.toHaveProperty("userId");
 		});
 
@@ -420,6 +439,7 @@ describe("Income Product HTTP Surface (Checkpoint 7B.2)", () => {
 				archivedAt: new Date(OCCURRED_AT),
 			});
 
+			confirmedEnd.value = "2026-06-30";
 			const res = await app.request(
 				`/income/sources/${SOURCE_ID}/archive`,
 				{
@@ -445,10 +465,11 @@ describe("Income Product HTTP Surface (Checkpoint 7B.2)", () => {
 				rollingMedianMonths: null,
 				incomeLedgerAccountId: ACC_ID1,
 				activeFrom: "2026-01-01",
-				activeUntil: null,
+				activeUntil: "2026-06-30",
 				createdAt: OCCURRED_AT,
 				archivedAt: OCCURRED_AT,
 			});
+			confirmedEnd.value = null;
 		});
 	});
 

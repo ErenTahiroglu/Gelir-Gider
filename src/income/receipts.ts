@@ -234,19 +234,6 @@ export async function createIncomeReceiptInTransaction(
 			);
 		}
 
-		// Check active window in Europe/Istanbul
-		const receivedDay = getIstanbulCalendarDate(receivedAt);
-		const activeUntil = await lockedIncomeEnd(tx, userId, source);
-		if (
-			receivedDay < source.activeFrom ||
-			(activeUntil !== null && receivedDay > activeUntil)
-		) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
-			);
-		}
-
 		// 3. Fetch and validate destination ledger account (immutable attributes)
 		const [destAccount] = await tx
 			.select()
@@ -414,6 +401,19 @@ export async function createIncomeReceiptInTransaction(
 			throw new IncomeError(
 				"INCOME_SOURCE_ARCHIVED",
 				`Cannot create income receipt on archived source "${source.code}"`,
+			);
+		}
+
+		// Check active window in Europe/Istanbul
+		const receivedDay = getIstanbulCalendarDate(receivedAt);
+		const activeUntil = await lockedIncomeEnd(tx, userId, source);
+		if (
+			receivedDay < source.activeFrom ||
+			(activeUntil !== null && receivedDay > activeUntil)
+		) {
+			throw new IncomeError(
+				"INCOME_INVALID_INPUT",
+				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
 			);
 		}
 
@@ -617,19 +617,6 @@ export async function reviseIncomeReceipt(
 			);
 		}
 
-		// Check active window in Europe/Istanbul
-		const receivedDay = getIstanbulCalendarDate(receivedAt);
-		const activeUntil = await lockedIncomeEnd(tx, userId, source);
-		if (
-			receivedDay < source.activeFrom ||
-			(activeUntil !== null && receivedDay > activeUntil)
-		) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
-			);
-		}
-
 		// 4. Fetch destination account (immutable attributes)
 		const [destAccount] = await tx
 			.select()
@@ -811,6 +798,19 @@ export async function reviseIncomeReceipt(
 				},
 				idempotentReplay: true,
 			};
+		}
+
+		// Check active window in Europe/Istanbul
+		const receivedDay = getIstanbulCalendarDate(receivedAt);
+		const activeUntil = await lockedIncomeEnd(tx, userId, source);
+		if (
+			receivedDay < source.activeFrom ||
+			(activeUntil !== null && receivedDay > activeUntil)
+		) {
+			throw new IncomeError(
+				"INCOME_INVALID_INPUT",
+				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
+			);
 		}
 
 		// Insert domain projection revision

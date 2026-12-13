@@ -234,15 +234,6 @@ export async function createIncomeEntitlement(
 			);
 		}
 
-		// Check active window overlap
-		const activeUntil = await lockedIncomeEnd(tx, userId, source);
-		if (!doesMonthOverlapWindow(validPeriod, source.activeFrom, activeUntil)) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				`Period month ${validPeriod} does not overlap income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
-			);
-		}
-
 		// 3. Check existing entitlement by source & period
 		const [existingEntitlement] = await tx
 			.select()
@@ -369,6 +360,15 @@ export async function createIncomeEntitlement(
 					canonicalRevisionId: latestRev.canonicalRevisionId,
 				},
 			};
+		}
+
+		// Check active window overlap
+		const activeUntil = await lockedIncomeEnd(tx, userId, source);
+		if (!doesMonthOverlapWindow(validPeriod, source.activeFrom, activeUntil)) {
+			throw new IncomeError(
+				"INCOME_INVALID_INPUT",
+				`Period month ${validPeriod} does not overlap income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
+			);
 		}
 
 		// Fresh creation: if source is already archived, reject

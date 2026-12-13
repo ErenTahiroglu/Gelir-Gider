@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, getDatabaseUrl } from "../config/env";
 import { createDatabase } from "../db/client";
+import { withConfirmedIncomeEnds } from "../financial-context/income-end";
 import {
 	getIstanbulCalendarDate,
 	validateIsoCalendarDate,
@@ -200,11 +201,16 @@ incomeRouter.get("/sources/:sourceId", async (c) => {
 		const db = createDatabase(getDatabaseUrl(c.env));
 		const userId = c.get("auth").userId;
 
-		const source = await getIncomeSource({
+		const stored = await getIncomeSource({
 			db,
 			userId,
 			sourceId,
 		});
+
+		// The end date answered is the one that applies.
+		const [source] = (await withConfirmedIncomeEnds(db, userId, [stored])) as [
+			typeof stored,
+		];
 
 		return c.json(
 			{
@@ -426,11 +432,16 @@ incomeRouter.post("/sources/:sourceId/archive", async (c) => {
 		const db = createDatabase(getDatabaseUrl(c.env));
 		const userId = c.get("auth").userId;
 
-		const source = await archiveIncomeSource({
+		const stored = await archiveIncomeSource({
 			db,
 			userId,
 			sourceId,
 		});
+
+		// The end date answered is the one that applies.
+		const [source] = (await withConfirmedIncomeEnds(db, userId, [stored])) as [
+			typeof stored,
+		];
 
 		return c.json(
 			{

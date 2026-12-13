@@ -21,7 +21,10 @@ import {
 	voidContextFact,
 } from "../src/financial-context/service.ts";
 import { createIncomeEntitlement } from "../src/income/entitlements.ts";
-import { createIncomeReceipt } from "../src/income/receipts.ts";
+import {
+	createIncomeReceipt,
+	voidIncomeReceipt,
+} from "../src/income/receipts.ts";
 import { getMonthlyReferenceIncome } from "../src/income/reference.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
@@ -261,6 +264,89 @@ eq(
 	"a renewal with money in it cannot be withdrawn",
 );
 
+console.log("-- a forecast beside the confirmed end");
+const maybe = await createContextFact(db, USER, {
+	...end,
+	effectiveDate: "2027-12-31",
+	idempotencyKey: "end-maybe",
+});
+eq(
+	await referenceAt("2027-10-10"),
+	"0.00",
+	"a forecast leaves the confirmed end in force",
+);
+eq(
+	await codeOf(() =>
+		updateContextFact(db, USER, maybe.contextId, {
+			...confirmed,
+			expectedRevisionNo: 1,
+			idempotencyKey: "end-two-confirmed",
+		}),
+	),
+	"CONTEXT_ALREADY_EXISTS",
+	"an income has one confirmed end",
+);
+await voidContextFact(db, USER, maybe.contextId, {
+	expectedRevisionNo: 1,
+	idempotencyKey: "end-maybe-void",
+});
+
+console.log("-- an old request after the end moved");
+const other = await createIncomeSource({
+	db,
+	userId: USER,
+	code: "TUTOR",
+	name: "Tutoring",
+	nature: "REGULAR",
+	referenceMethod: "FIXED_MONTHLY",
+	expectedMonthlyAmount: "10.00",
+	incomeLedgerAccountId: incomeAccount.id,
+	activeFrom: "2027-01-01",
+});
+const july = {
+	db,
+	userId: USER,
+	sourceId: other.id,
+	idempotencyKey: "rcpt-july",
+	receivedAt: new Date("2027-03-12T09:00:00Z"),
+	amount: "10.00",
+	destinationAccountId: cash.id,
+	provenance: { type: "VERIFY" as const, ref: "rcpt-july" },
+};
+const sent = await createIncomeReceipt(july);
+await voidIncomeReceipt({
+	db,
+	userId: USER,
+	incomeReceiptId: sent.incomeReceipt.incomeReceiptId,
+	expectedRevisionNo: 1,
+	idempotencyKey: "rcpt-july-void",
+	reasonCode: "VERIFY",
+	provenance: { type: "VERIFY", ref: "rcpt-july-void" },
+});
+await createContextFact(db, USER, {
+	...end,
+	incomeSourceId: other.id,
+	certainty: "CONFIRMED",
+	effectiveDate: "2027-02-28",
+	idempotencyKey: "end-tutor",
+});
+eq(
+	await codeOf(() => createIncomeReceipt(july)),
+	"OK",
+	"the retry of an earlier receipt still replays",
+);
+eq(
+	await codeOf(() =>
+		createIncomeReceipt({
+			...july,
+			idempotencyKey: "rcpt-new",
+			provenance: { type: "VERIFY", ref: "rcpt-new" },
+		}),
+	),
+	"INCOME_INVALID_INPUT",
+	"a new receipt after the end is still refused",
+);
+
 console.log("-- support ceiling");
 const money = await journalCount();
 const ceiling = {
@@ -335,7 +421,7 @@ await createContextFact(db, USER, {
 const facts = (await listContextFacts(db, USER)).facts;
 eq(
 	facts.map((f) => f.dimension).sort(),
-	["INCOME_END", "SUPPORT_CEILING", "TRANSITION"],
+	["INCOME_END", "INCOME_END", "SUPPORT_CEILING", "TRANSITION"],
 	"the list holds the current facts only",
 );
 eq((await listContextFacts(db, OTHER_USER)).facts, [], "facts are per user");

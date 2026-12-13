@@ -202,10 +202,12 @@ async function replayOf(
  */
 async function assertIncomeEnd(
 	tx: DatabaseTransaction,
-	userId: string,
-	incomeSourceId: string,
+	next: ContextRow,
+	requested: string | null,
 	confirmedEnd: string | null,
 ) {
+	const { userId } = next;
+	const incomeSourceId = next.incomeSourceId as string;
 	const [source] = await tx
 		.select()
 		.from(incomeSources)
@@ -217,9 +219,10 @@ async function assertIncomeEnd(
 		)
 		.for("update");
 	if (!source) throw new FinancialContextError("CONTEXT_NOT_FOUND", 404);
+	// A forecast may not come before the start either.
+	if (requested && requested < source.activeFrom) throw invalid();
 	const end = confirmedEnd ?? source.activeUntil;
 	if (!end) return;
-	if (end < source.activeFrom) throw invalid();
 
 	const receipts = await tx
 		.select({ revision: incomeReceiptRevisions })
@@ -262,17 +265,44 @@ async function assertIncomeEnd(
 	}
 }
 
+/**
+ * The confirmed end that applies once `next` is written. An income has one
+ * confirmed end and one forecast, so the date that applies is never a choice
+ * between two, and a forecast does not displace it.
+ */
+async function confirmedEndAfter(tx: DatabaseTransaction, next: ContextRow) {
+	const rows = await tx
+		.select()
+		.from(revisions)
+		.where(
+			and(
+				eq(revisions.userId, next.userId),
+				eq(revisions.incomeSourceId, next.incomeSourceId as string),
+			),
+		);
+	const others = currentFacts(rows).filter(
+		(row) => row.contextId !== next.contextId,
+	);
+	const withdrawn = next.operation === "VOID";
+	if (!withdrawn && others.some((row) => row.certainty === next.certainty)) {
+		throw conflict("CONTEXT_ALREADY_EXISTS");
+	}
+	const facts = withdrawn ? others : [...others, next];
+	return facts.find(applies)?.effectiveDate ?? null;
+}
+
 async function write(
 	tx: DatabaseTransaction,
 	values: typeof revisions.$inferInsert,
 ) {
 	if (values.incomeSourceId) {
-		const row = { ...values, createdAt: new Date() } as ContextRow;
+		const next = { ...values, createdAt: new Date() } as ContextRow;
+		const requested = next.operation === "VOID" ? null : next.effectiveDate;
 		await assertIncomeEnd(
 			tx,
-			values.userId,
-			values.incomeSourceId,
-			values.operation !== "VOID" && applies(row) ? row.effectiveDate : null,
+			next,
+			requested,
+			await confirmedEndAfter(tx, next),
 		);
 	}
 	const [row] = await tx.insert(revisions).values(values).returning();
@@ -300,20 +330,6 @@ export async function createContextFact(
 			revisionFingerprint,
 		);
 		if (replay) return replay;
-		if (fields.incomeSourceId) {
-			const rows = await tx
-				.select()
-				.from(revisions)
-				.where(
-					and(
-						eq(revisions.userId, userId),
-						eq(revisions.incomeSourceId, fields.incomeSourceId),
-					),
-				);
-			if (currentFacts(rows).length > 0) {
-				throw conflict("CONTEXT_ALREADY_EXISTS");
-			}
-		}
 		return write(tx, {
 			...fields,
 			contextId: crypto.randomUUID(),
