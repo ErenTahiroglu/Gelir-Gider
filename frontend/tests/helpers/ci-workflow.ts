@@ -32,10 +32,22 @@ const COMMANDS: Record<string, string[]> = {
 /** A step may carry only these conditions and still count. */
 const HARMLESS_IF = new Set([undefined, "success() || failure()"]);
 const DEPLOYS =
-	/wrangler\s+deploy(?!\s+--dry-run)|npm run deploy|db:migrate|drizzle-kit\s+(migrate|push)/;
+	/wrangler\s+(deploy(?!\s+--dry-run)|versions\s+(upload|deploy)|pages\s+deploy|d1\s+migrations\s+apply|rollback)|wrangler-action|npm run deploy|db:migrate|drizzle-kit\s+(migrate|push)/;
+/** Parts of `npm run check` that must stay. */
+const CHECK_PARTS = [
+	"npm run cf-typegen",
+	"npm run typecheck",
+	"npm run lint",
+	"npm run format:check",
+	"npm test",
+];
+// biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub expression
+const ALWAYS = new Set(["always()", "${{ always() }}"]);
 
 interface Step {
 	run?: string;
+	uses?: string;
+	env?: Record<string, string>;
 	if?: string;
 	"continue-on-error"?: unknown;
 }
@@ -49,13 +61,19 @@ interface Job {
 const lines = (step: Step) =>
 	String(step.run ?? "")
 		.split("\n")
-		.map((line) => line.trim());
+		.map((line) => line.trim())
+		.filter(Boolean);
 
 export function inspectWorkflow(
 	workflow: string,
 	packageJson: string,
+	verifyScripts: readonly string[] = [],
 ): string[] {
-	const jobs = (parse(workflow) as { jobs: Record<string, Job> }).jobs;
+	const doc = parse(workflow) as {
+		on: unknown;
+		jobs: Record<string, Job>;
+	};
+	const jobs = doc.jobs;
 	const found: string[] = [];
 	const known = new Set([...REQUIRED_JOBS, ...OPTIONAL_JOBS, GATE]);
 
@@ -69,7 +87,11 @@ export function inspectWorkflow(
 		) {
 			found.push(`job "${name}" uses continue-on-error`);
 		}
-		if (job.steps.some((step) => DEPLOYS.test(step.run ?? ""))) {
+		if (
+			job.steps.some((step) =>
+				DEPLOYS.test(`${step.run ?? ""} ${step.uses ?? ""}`),
+			)
+		) {
 			found.push(`job "${name}" deploys or migrates`);
 		}
 	}
@@ -85,12 +107,31 @@ export function inspectWorkflow(
 	if ([...needs].sort().join() !== [...REQUIRED_JOBS].sort().join()) {
 		found.push("gate does not need exactly the required jobs");
 	}
-	if (!String(gate?.if ?? "").includes("always()")) {
+	if (!ALWAYS.has(String(gate?.if))) {
 		found.push("gate must run with always()");
 	}
 	const count = `length == ${REQUIRED_JOBS.length} `;
-	if (!gate?.steps.some((step) => step.run?.includes(count))) {
+	const check = gate?.steps.find((step) => step.run?.includes(count));
+	if (!check) {
 		found.push(`gate script does not check ${REQUIRED_JOBS.length} results`);
+	} else {
+		if (check.if !== undefined) {
+			found.push("gate script must run unconditionally");
+		}
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub expression
+		if (check.env?.NEEDS !== "${{ toJSON(needs) }}") {
+			found.push("gate must read the needs context");
+		}
+	}
+	const triggers = JSON.stringify(doc.on);
+	if (
+		triggers !==
+		JSON.stringify({
+			push: { branches: ["main", "development"] },
+			pull_request: { branches: ["main"] },
+		})
+	) {
+		found.push("triggers changed: push main+development, pull_request main");
 	}
 
 	/** Position of the step that runs the command unconditionally. */
@@ -105,12 +146,28 @@ export function inspectWorkflow(
 		for (const command of commands) demand(name, command);
 	}
 
-	// CI lists the parts of check:ui separately; none may be lost.
 	const scripts = (
 		JSON.parse(packageJson) as { scripts: Record<string, string> }
 	).scripts;
-	for (const command of (scripts["check:ui"] ?? "").split("&&")) {
-		const wanted = command.trim();
+	const parts = (name: string) =>
+		(scripts[name] ?? "")
+			.split("&&")
+			.map((part) => part.trim())
+			.filter(Boolean);
+	for (const part of CHECK_PARTS) {
+		if (!parts("check").includes(part)) {
+			found.push(`check no longer runs "${part}"`);
+		}
+	}
+	const pg = `${scripts["test:pg"]} ${scripts["test:pg:real"]}`;
+	for (const file of verifyScripts) {
+		if (!pg.includes(`scripts/${file}`)) {
+			found.push(`${file} runs in neither test:pg nor test:pg:real`);
+		}
+	}
+	// CI lists the parts of check:ui separately; none may be lost.
+	if (parts("check:ui").length === 0) found.push("check:ui lists nothing");
+	for (const wanted of parts("check:ui")) {
 		if (at("frontend", wanted) < 0 && at("bundle", wanted) < 0) {
 			found.push(`CI does not run "${wanted}" from check:ui`);
 		}

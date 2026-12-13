@@ -1,7 +1,8 @@
 /**
  * Report only: what the service worker downloads at installation. Sizes are
  * the files in dist/; the gzip column compresses each file on its own, so it is
- * an estimate of transfer, not a network measurement. It gates nothing.
+ * an estimate of transfer, not a network measurement. No size limit is
+ * applied; it fails only if it cannot read the precache list.
  * The provisional target (S14b, not yet decided) is 460,800 bytes gzip.
  */
 import fs from "node:fs";

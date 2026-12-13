@@ -15,20 +15,25 @@ const ROOT = path.resolve(__dirname, "../..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const workflow = read(".github/workflows/backend-ci.yml");
 const packageJson = read("package.json");
+const verifyScripts = fs
+	.readdirSync(path.join(ROOT, "scripts"))
+	.filter((file) => file.endsWith("-verify.ts"));
 
 // biome-ignore lint/suspicious/noExplicitAny: free-form workflow document
 type Doc = any;
 const violations = (change: (doc: Doc) => void, pkg = packageJson) => {
 	const doc = parse(workflow);
 	change(doc);
-	return inspectWorkflow(stringify(doc, { lineWidth: 0 }), pkg).join("\n");
+	const text = stringify(doc, { lineWidth: 0 });
+	return inspectWorkflow(text, pkg, verifyScripts).join("\n");
 };
 const stepWith = (doc: Doc, job: string, text: string) =>
 	doc.jobs[job].steps.find((s: Doc) => String(s.run ?? "").includes(text));
 
 describe("CI workflow drift guard", () => {
 	it("finds nothing wrong with the committed workflow", () => {
-		expect(inspectWorkflow(workflow, packageJson)).toEqual([]);
+		expect(verifyScripts.length).toBeGreaterThan(5);
+		expect(inspectWorkflow(workflow, packageJson, verifyScripts)).toEqual([]);
 	});
 
 	it.each<[string, (doc: Doc) => void, RegExp]>([
@@ -116,8 +121,70 @@ describe("CI workflow drift guard", () => {
 			},
 			/deploys or migrates/,
 		],
+		[
+			"a gate step that can be skipped",
+			(d) => {
+				d.jobs.gate.steps[0].if = "false";
+			},
+			/gate script must run unconditionally/,
+		],
+		[
+			"a gate condition with an extra clause",
+			(d) => {
+				d.jobs.gate.if = "always() && github.event_name == 'push'";
+			},
+			/gate must run with always\(\)/,
+		],
+		[
+			"a gate fed with something else than the job results",
+			(d) => {
+				d.jobs.gate.steps[0].env.NEEDS = "{}";
+			},
+			/gate must read the needs context/,
+		],
+		[
+			"a lost pull-request trigger",
+			(d) => {
+				delete d.on.pull_request;
+			},
+			/triggers changed/,
+		],
+		[
+			"a path filter on pushes",
+			(d) => {
+				d.on.push.paths = ["src/**"];
+			},
+			/triggers changed/,
+		],
+		[
+			"a deployment action",
+			(d) => {
+				d.jobs.worker.steps.push({ uses: "cloudflare/wrangler-action@v3" });
+			},
+			/deploys or migrates/,
+		],
 	])("reports %s", (_name, change, expected) => {
 		expect(violations(change)).toMatch(expected);
+	});
+
+	it.each<[string, string, (command: string) => string, RegExp]>([
+		["a removed check:ui", "check:ui", () => "", /check:ui lists nothing/],
+		[
+			"tests dropped from check",
+			"check",
+			(c) => c.replace(" && npm test", ""),
+			/check no longer runs "npm test"/,
+		],
+		[
+			"a verify script dropped from test:pg",
+			"test:pg",
+			(c) => c.split(" && ").slice(1).join(" && "),
+			/pg-runtime-verify\.ts runs in neither/,
+		],
+	])("reports %s", (_name, script, change, expected) => {
+		const pkg = JSON.parse(packageJson);
+		pkg.scripts[script] = change(pkg.scripts[script]);
+		expect(violations(() => {}, JSON.stringify(pkg))).toMatch(expected);
 	});
 
 	it("reports a check:ui command that CI does not run", () => {
