@@ -42,6 +42,7 @@ vi.mock("../src/http/auth-middleware", async (importOriginal) => {
 });
 
 const { app } = await import("../src/index");
+const { encodePurchaseCursor } = await import("../src/credit-cards/pagination");
 
 const OCCURRED_AT = "2026-09-10T12:34:56.789Z";
 const COOKIE = "__Host-gg_session=valid-token";
@@ -838,9 +839,9 @@ describe("Credit Cards Product HTTP Surface (Checkpoint 7B.3)", () => {
 			expect(body.readiness.statementAmount).toBe("1250.00");
 		});
 
-		const getDraft = () =>
+		const getDraft = (query = "") =>
 			app.request(
-				`/credit-cards/${CARD_ID}/statements/${STMT_ID}/reconciliation/draft`,
+				`/credit-cards/${CARD_ID}/statements/${STMT_ID}/reconciliation/draft${query}`,
 				{ headers: { Cookie: COOKIE } },
 				mockEnv,
 			);
@@ -850,7 +851,7 @@ describe("Credit Cards Product HTTP Surface (Checkpoint 7B.3)", () => {
 				statementRevisionId: STMT_ID,
 				statementAmount: "1250.00",
 				purchases: [],
-				purchasesTruncated: false,
+				nextCursor: null,
 			};
 			const spy = vi
 				.spyOn(reconModule, "getStatementReconciliationDraft")
@@ -863,6 +864,40 @@ describe("Credit Cards Product HTTP Surface (Checkpoint 7B.3)", () => {
 				cardId: CARD_ID,
 				statementId: STMT_ID,
 			});
+		});
+
+		it("GET .../reconciliation/draft pages with an opaque cursor bound to user and card", async () => {
+			const position = {
+				purchaseDate: "2026-09-02",
+				occurredAt: "2026-09-02T09:00:00.000Z",
+				eventId: STMT_ID,
+			};
+			const spy = vi
+				.spyOn(reconModule, "getStatementReconciliationDraft")
+				.mockResolvedValue({
+					statementRevisionId: STMT_ID,
+					statementAmount: "1250.00",
+					purchases: [],
+					nextCursor: position,
+				});
+			const first = (await (await getDraft()).json()) as {
+				draft: { nextCursor: string };
+			};
+			expect(typeof first.draft.nextCursor).toBe("string");
+			expect((await getDraft(`?after=${first.draft.nextCursor}`)).status).toBe(
+				200,
+			);
+			expect(spy.mock.calls.at(-1)?.[0]).toMatchObject({ after: position });
+
+			spy.mockClear();
+			const foreign = [
+				{ userId: U1, cardId: EVENT_ID },
+				{ userId: EVENT_ID, cardId: CARD_ID },
+			].map((scope) => `?after=${encodePurchaseCursor(position, scope)}`);
+			for (const bad of ["?after=not-a-cursor", "?limit=1000", ...foreign]) {
+				expect((await getDraft(bad)).status).toBe(400);
+			}
+			expect(spy).not.toHaveBeenCalled();
 		});
 
 		it("GET .../reconciliation/draft maps a missing statement to 404 without internal text", async () => {

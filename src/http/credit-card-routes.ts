@@ -1304,6 +1304,19 @@ creditCardRouter.get(
 		if (!isUuid(cardId) || !isUuid(statementId)) {
 			return fail(c, "CREDIT_CARD_INVALID_INPUT", 400);
 		}
+		if (!validateStrictQueryParams(c, ["after"])) {
+			return fail(c, "CREDIT_CARD_INVALID_INPUT", 400);
+		}
+		const scope = { userId: auth.userId, cardId };
+		const afterQuery = c.req.query("after");
+		let after: PurchaseCursor | undefined;
+		if (afterQuery !== undefined) {
+			try {
+				after = decodePurchaseCursor(afterQuery, scope);
+			} catch (err) {
+				return mapCreditCardDomainError(c, err);
+			}
+		}
 
 		const db = createDatabase(getDatabaseUrl(c.env));
 		try {
@@ -1312,8 +1325,15 @@ creditCardRouter.get(
 				userId: auth.userId,
 				cardId,
 				statementId,
+				after,
 			});
-			return c.json({ draft });
+			return c.json({
+				draft: {
+					...draft,
+					nextCursor:
+						draft.nextCursor && encodePurchaseCursor(draft.nextCursor, scope),
+				},
+			});
 		} catch (err) {
 			return mapCreditCardDomainError(c, err);
 		}

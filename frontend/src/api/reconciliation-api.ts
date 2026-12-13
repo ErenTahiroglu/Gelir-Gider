@@ -61,7 +61,8 @@ export interface ReconciliationDraft {
 	statementRevisionId: string;
 	statementAmount: string;
 	purchases: DraftPurchase[];
-	purchasesTruncated: boolean;
+	/** Pass back to read older purchases; null when there are none. */
+	nextCursor: string | null;
 }
 
 export interface SaveReconciliationBody {
@@ -87,9 +88,11 @@ export async function fetchReconciliation(
 export async function fetchReconciliationDraft(
 	cardId: string,
 	statementId: string,
+	after: string | null,
 ): Promise<ReconciliationDraft> {
+	const query = after ? `?after=${encodeURIComponent(after)}` : "";
 	const res = await apiGet<{ draft: ReconciliationDraft }>(
-		`${base(cardId, statementId)}/reconciliation/draft`,
+		`${base(cardId, statementId)}/reconciliation/draft${query}`,
 	);
 	return res.draft;
 }

@@ -31,6 +31,7 @@ import {
 } from "../ledger/money";
 import { validateCcCanonicalUuid } from "./calendar";
 import { CreditCardError } from "./errors";
+import type { PurchaseCursor } from "./pagination";
 import { resolveAuthoritativePurchaseSplitAsOf } from "./purchase-split-read";
 import { listCreditCardPurchases } from "./purchases";
 import {
@@ -1749,7 +1750,8 @@ export interface StatementReconciliationDraft {
 	statementAmount: string;
 	/** Newest posted purchases of the card. No assignment to a statement is implied. */
 	purchases: ReconciliationDraftPurchase[];
-	purchasesTruncated: boolean;
+	/** Position after the last listed purchase; null when none is older. */
+	nextCursor: PurchaseCursor | null;
 }
 
 /**
@@ -1855,6 +1857,7 @@ export async function getStatementReconciliationDraft(params: {
 	userId: string;
 	cardId: string;
 	statementId: string;
+	after?: PurchaseCursor | undefined;
 }): Promise<StatementReconciliationDraft> {
 	const { db } = params;
 	const userId = validateCcCanonicalUuid(params.userId, "userId");
@@ -1890,9 +1893,11 @@ export async function getStatementReconciliationDraft(params: {
 		eventType: "PURCHASE",
 		status: "POSTED",
 		limit: DRAFT_PURCHASE_LIMIT + 1,
+		afterCursor: params.after,
 	});
 	const listed = rows.slice(0, DRAFT_PURCHASE_LIMIT);
 
+	const last = listed.at(-1);
 	const eventIds = listed.map((p) => p.eventId);
 	const splits = await draftSplitsFor(db, eventIds);
 	const usedIn = new Map<string, string[]>();
@@ -1920,6 +1925,13 @@ export async function getStatementReconciliationDraft(params: {
 		statementRevisionId: stmtRev.id,
 		statementAmount: stmtRev.statementAmount,
 		purchases,
-		purchasesTruncated: rows.length > DRAFT_PURCHASE_LIMIT,
+		nextCursor:
+			rows.length > DRAFT_PURCHASE_LIMIT && last?.purchaseDate
+				? {
+						purchaseDate: last.purchaseDate,
+						occurredAt: last.occurredAt.toISOString(),
+						eventId: last.eventId,
+					}
+				: null,
 	};
 }

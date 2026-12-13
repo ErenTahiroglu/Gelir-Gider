@@ -266,7 +266,7 @@ eq(
 	[{ personId, displayName: "Test Person", shareAmount: "100.00" }],
 	"draft: participants",
 );
-eq(draft.purchasesTruncated, false, "draft: list is complete");
+eq(draft.nextCursor, null, "draft: one page holds the whole list");
 eq(
 	await rejects(() =>
 		getStatementReconciliationDraft({
@@ -523,6 +523,50 @@ eq(
 	requestsBefore,
 	"pay: no trigger card, so no checkpoint request row",
 );
+
+// More purchases than one page: every one is reachable exactly once.
+const manyCard = await card("CARDC");
+for (let i = 0; i < 203; i++) {
+	await recordCreditCardPurchase({
+		db,
+		userId: USER,
+		cardId: manyCard,
+		amount: "1.00",
+		purchaseCategory: "DISCRETIONARY_SPEND",
+		merchant: `bulk-${i}`,
+		// Several share a date and a time, so the cursor must break ties.
+		occurredAt: at(`2026-09-0${1 + (i % 3)}T09:00:00Z`),
+		idempotencyKey: `bulk-${i}`,
+	});
+}
+const many = await createCreditCardStatement({
+	db,
+	userId: USER,
+	midasAccountId: midas.id,
+	cardId: manyCard,
+	cycleMonth: "2026-09",
+	statementAmount: "1.00",
+	reservePlacement: "OUTSIDE_MIDAS",
+	occurredAt: at("2026-09-25T09:00:00Z"),
+	idempotencyKey: "stmt-many",
+});
+const sizes: number[] = [];
+const seen = new Set<string>();
+let after: Parameters<typeof getStatementReconciliationDraft>[0]["after"];
+do {
+	const page = await getStatementReconciliationDraft({
+		db,
+		userId: USER,
+		cardId: manyCard,
+		statementId: many.statementId,
+		after,
+	});
+	sizes.push(page.purchases.length);
+	for (const p of page.purchases) seen.add(p.eventId);
+	after = page.nextCursor ?? undefined;
+} while (after && sizes.length < 10);
+eq(sizes, [100, 100, 3], "draft: pages are bounded");
+eq(seen.size, 203, "draft: no purchase is skipped or repeated across pages");
 
 await pg.close();
 console.log(`\n${pass} passed, ${fail} failed`);

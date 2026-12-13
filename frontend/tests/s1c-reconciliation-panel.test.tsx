@@ -67,7 +67,7 @@ const draft = (
 	statementRevisionId: "stmt-rev-1",
 	statementAmount: "1325.00",
 	purchases: [PLAIN, SHARED],
-	purchasesTruncated: false,
+	nextCursor: null,
 	...over,
 });
 
@@ -434,6 +434,95 @@ describe("ReconciliationPanel concurrent changes", () => {
 		click(/mutabakatı kaydet/i);
 		const error = await screen.findByTestId("reconciliation-error");
 		expect(error.textContent).not.toContain("Internal state detail");
+	});
+
+	it("loads older purchases and keeps what was already entered", async () => {
+		const OLD = { ...PLAIN, eventId: "old", merchant: "Old Shop" };
+		vi.mocked(api.fetchReconciliationDraft).mockImplementation(
+			async (_c, _s, after) =>
+				after === "page-2"
+					? draft({ statementAmount: "1500.00", purchases: [OLD] })
+					: draft({ statementAmount: "1500.00", nextCursor: "page-2" }),
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Plain Shop/ });
+		expect(screen.queryByRole("checkbox", { name: /Old Shop/ })).toBeNull();
+		pick("Plain Shop");
+		type(/Plain Shop.*kendi payım/i, "500");
+		click(/daha eski harcamaları göster/i);
+		await screen.findByRole("checkbox", { name: /Old Shop/ });
+		pick("Old Shop");
+		type(/Old Shop.*kendi payım/i, "1.000,00");
+		expect(
+			screen.queryByRole("button", { name: /daha eski harcamaları/i }),
+		).toBeNull();
+		click(/mutabakatı kaydet/i);
+		await waitFor(() => expect(saves()).toHaveLength(1));
+		expect(
+			saves()[0]?.[2].components.map((c) => [c.purchaseEventId, c.amount]),
+		).toEqual([
+			["plain", "500.00"],
+			["old", "1000.00"],
+		]);
+	});
+
+	it("reloads the page that holds a selection pushed down by newer purchases", async () => {
+		const OLD = { ...PLAIN, eventId: "old", merchant: "Old Shop" };
+		let newer = false;
+		vi.mocked(api.fetchReconciliationDraft).mockImplementation(
+			async (_c, _s, after) => {
+				if (after) return draft({ purchases: [OLD] });
+				return draft({ nextCursor: "page-2", purchases: newer ? [] : [OLD] });
+			},
+		);
+		vi.mocked(api.saveReconciliation).mockRejectedValueOnce(conflict());
+		panel();
+		await screen.findByRole("checkbox", { name: /Old Shop/ });
+		pick("Old Shop");
+		type(/Old Shop.*kendi payım/i, "1.000,00");
+		click(/ücret veya düzeltme ekle/i);
+		type(/düzeltme 1 tutarı/i, "325,00");
+		type(/düzeltme 1 türü/i, "FEE");
+		newer = true;
+		click(/mutabakatı kaydet/i);
+		await waitFor(() =>
+			expect(
+				vi.mocked(api.fetchReconciliationDraft).mock.calls.at(-1)?.[2],
+			).toBe("page-2"),
+		);
+		await screen.findByRole("checkbox", { name: /Old Shop/ });
+		expect(screen.queryByTestId("reconciliation-drift")).toBeNull();
+		expect(saveButton().disabled).toBe(false);
+	});
+
+	it("keeps entered lines and offers a retry when older purchases fail to load", async () => {
+		const OLD = { ...PLAIN, eventId: "old", merchant: "Old Shop" };
+		let fail = true;
+		vi.mocked(api.fetchReconciliationDraft).mockImplementation(
+			async (_c, _s, after) => {
+				if (!after) return draft({ nextCursor: "page-2" });
+				if (fail)
+					throw new ApiError({
+						status: 0,
+						code: "NETWORK_ERROR",
+						message: "x",
+					});
+				return draft({ purchases: [OLD] });
+			},
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Plain Shop/ });
+		pick("Plain Shop");
+		type(/Plain Shop.*kendi payım/i, "500");
+		click(/daha eski harcamaları göster/i);
+		await screen.findByRole("button", { name: /yeniden dene/i });
+		expect(
+			(screen.getByLabelText(/Plain Shop.*kendi payım/i) as HTMLInputElement)
+				.value,
+		).toBe("500");
+		fail = false;
+		click(/yeniden dene/i);
+		await screen.findByRole("checkbox", { name: /Old Shop/ });
 	});
 
 	it("explains an over-allocation in Turkish", async () => {

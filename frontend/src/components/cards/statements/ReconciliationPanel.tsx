@@ -4,8 +4,13 @@
  * the difference. It never fills an amount the user did not ask for.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import { ApiError, isNetworkUncertainError } from "../../../api/errors";
 import { fetchAllActivePeople } from "../../../api/people-api";
@@ -172,9 +177,12 @@ function ReconciliationForm({
 }) {
 	const queryClient = useQueryClient();
 	const draftKey = ["reconciliation-draft", cardId, statementId];
-	const draft = useQuery({
+	const draft = useInfiniteQuery({
 		queryKey: draftKey,
-		queryFn: () => fetchReconciliationDraft(cardId, statementId),
+		queryFn: ({ pageParam }) =>
+			fetchReconciliationDraft(cardId, statementId, pageParam),
+		initialPageParam: null as string | null,
+		getNextPageParam: (page) => page.nextCursor,
 		retry: false,
 		refetchOnMount: "always",
 	});
@@ -215,7 +223,38 @@ function ReconciliationForm({
 		},
 	});
 
-	if (draft.isError) {
+	// Newer purchases can push a selected one onto a page not loaded yet.
+	const purchases = [
+		...new Map(
+			(draft.data?.pages ?? [])
+				.flatMap((page) => page.purchases)
+				.map((p) => [p.eventId, p]),
+		).values(),
+	];
+	const selectionMissing = Object.keys(selected).some(
+		(eventId) => !purchases.some((p) => p.eventId === eventId),
+	);
+	const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
+		draft;
+	useEffect(() => {
+		if (
+			selectionMissing &&
+			hasNextPage &&
+			!isFetching &&
+			!isFetchNextPageError
+		) {
+			void fetchNextPage();
+		}
+	}, [
+		selectionMissing,
+		hasNextPage,
+		isFetching,
+		isFetchNextPageError,
+		fetchNextPage,
+	]);
+
+	const head = draft.data?.pages[0];
+	if (draft.isError && !head) {
 		return (
 			<div className="error-alert" role="alert">
 				<span>{READ_ERROR}</span>
@@ -229,9 +268,9 @@ function ReconciliationForm({
 			</div>
 		);
 	}
-	if (!draft.data) return <p className="text-muted text-sm">Yükleniyor...</p>;
+	if (!head) return <p className="text-muted text-sm">Yükleniyor...</p>;
 
-	const { purchases, statementAmount, statementRevisionId } = draft.data;
+	const { statementAmount, statementRevisionId } = head;
 	const components: ReconciliationComponent[] = [];
 	let total = 0n;
 	let invalid = false;
@@ -286,10 +325,15 @@ function ReconciliationForm({
 		`${p.amount}|${p.split?.splitRevisionId ?? ""}`;
 	const drifted = Object.entries(selected).some(([eventId, seen]) => {
 		const now = purchases.find((p) => p.eventId === eventId);
-		return !now || seenAs(now) !== seen;
+		return now ? seenAs(now) !== seen : !hasNextPage;
 	});
 	const ready =
-		!invalid && !missing && !changed && !drifted && components.length > 0;
+		!invalid &&
+		!missing &&
+		!changed &&
+		!drifted &&
+		!selectionMissing &&
+		components.length > 0;
 	const patch = (id: number, change: Partial<Adjustment>) =>
 		setAdjustments((list) =>
 			list.map((a) => (a.id === id ? { ...a, ...change } : a)),
@@ -320,17 +364,12 @@ function ReconciliationForm({
 				style={{ ...column, border: "none", padding: 0, margin: 0 }}
 			>
 				<legend className="font-semibold">
-					Kartın son harcamaları (bu ekstreye ait olanları seçin)
+					Kartın harcamaları, yeniden eskiye (bu ekstreye ait olanları seçin)
 				</legend>
 				{purchases.length === 0 ? (
 					<p className="text-muted text-sm">
 						Bu kartta seçilebilecek harcama yok. Ücret veya düzeltme satırı
 						ekleyebilirsiniz.
-					</p>
-				) : null}
-				{draft.data.purchasesTruncated ? (
-					<p className="text-muted text-sm">
-						Yalnızca en yeni {purchases.length} harcama listeleniyor.
 					</p>
 				) : null}
 				{purchases.map((p) => {
@@ -403,6 +442,31 @@ function ReconciliationForm({
 						</div>
 					);
 				})}
+
+				{draft.isError ? (
+					<div className="error-alert" role="alert">
+						<span>{READ_ERROR}</span>
+						<button
+							type="button"
+							className="btn btn-sm btn-secondary"
+							onClick={() =>
+								void (isFetchNextPageError ? fetchNextPage() : draft.refetch())
+							}
+						>
+							Yeniden Dene
+						</button>
+					</div>
+				) : null}
+				{hasNextPage ? (
+					<button
+						type="button"
+						className="btn btn-sm btn-secondary"
+						disabled={isFetching}
+						onClick={() => void fetchNextPage()}
+					>
+						Daha eski harcamaları göster
+					</button>
+				) : null}
 
 				{adjustments.map((a, i) => (
 					<div key={a.id} className="flex flex-wrap items-end gap-2">
