@@ -2,6 +2,21 @@ import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import {
+	API_NAVIGATION_DENYLIST,
+	API_PATH_PATTERN,
+} from "./src/http/api-prefixes";
+
+/**
+ * workbox-build copies this function's SOURCE into sw.js, where no import
+ * exists, so the pattern is written into the body as a literal. A regular
+ * expression here would be tested against the full URL and never match.
+ * Navigations are left to the navigation route and the browser.
+ */
+const isApiFetch = new Function(
+	"options",
+	`return options.sameOrigin && options.request.mode !== "navigate" && ${API_PATH_PATTERN}.test(options.url.pathname);`,
+) as (options: { url: URL; request: Request; sameOrigin: boolean }) => boolean;
 
 export default defineConfig({
 	root: "frontend",
@@ -55,17 +70,13 @@ export default defineConfig({
 				globIgnores: ["**/push-sw.js"],
 				navigateFallback: "/index.html",
 				navigateFallbackDenylist: [
-					/^\/(health|ready|auth|budget-v2|credit-cards|transactions|manual-expenses|quick-entry|spending|people|short-term-goals|midas|long-term|income|month-close|imports|notifications|rewards|campaigns|ledger)($|\/)/,
-					/^\/push-sw\.js$/,
+					API_NAVIGATION_DENYLIST,
+					/^\/push-sw\.js($|\?)/,
 					/^\/push\//,
 				],
-				runtimeCaching: [
-					{
-						urlPattern:
-							/^\/(health|ready|auth|budget-v2|credit-cards|transactions|manual-expenses|quick-entry|spending|people|short-term-goals|midas|long-term|income|month-close|imports|notifications|rewards|campaigns|ledger)($|\/)/,
-						handler: "NetworkOnly",
-					},
-				],
+				// Workbox registers this for GET only; other methods always go
+				// to the network untouched.
+				runtimeCaching: [{ urlPattern: isApiFetch, handler: "NetworkOnly" }],
 			},
 		}),
 	],
@@ -84,11 +95,10 @@ export default defineConfig({
 		port: 5173,
 		strictPort: true,
 		proxy: {
-			"^/(health|ready|auth|budget-v2|credit-cards|transactions|manual-expenses|quick-entry|spending|people|short-term-goals|midas|long-term|income|month-close|imports|notifications|rewards|campaigns|ledger)":
-				{
-					target: "http://localhost:8787",
-					changeOrigin: false,
-				},
+			[API_PATH_PATTERN.source]: {
+				target: "http://localhost:8787",
+				changeOrigin: false,
+			},
 		},
 	},
 });

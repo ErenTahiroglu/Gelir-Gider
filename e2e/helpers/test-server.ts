@@ -8,6 +8,7 @@ import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import type { AppEnv } from "../../src/config/env";
 import { setDatabaseFactoryOverrideForTest } from "../../src/db/client";
+import { isApiPathname } from "../../src/http/api-prefixes";
 import worker, { app } from "../../src/index";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,29 +38,6 @@ const MIME_TYPES: Record<string, string> = {
 	".ico": "image/x-icon",
 	".woff2": "font/woff2",
 };
-
-const RUN_WORKER_FIRST_PREFIXES = [
-	"/health",
-	"/ready",
-	"/auth",
-	"/budget-v2",
-	"/credit-cards",
-	"/transactions",
-	"/manual-expenses",
-	"/quick-entry",
-	"/spending",
-	"/people",
-	"/short-term-goals",
-	"/midas",
-	"/long-term",
-	"/income",
-	"/month-close",
-	"/imports",
-	"/notifications",
-	"/rewards",
-	"/campaigns",
-	"/ledger",
-];
 
 export interface ServerInstance {
 	server: http.Server;
@@ -257,10 +235,8 @@ export async function startTestServer(): Promise<ServerInstance> {
 				return;
 			}
 
-			// 1. Check if path starts with any run_worker_first prefix
-			const isApiRequest = RUN_WORKER_FIRST_PREFIXES.some(
-				(p) => pathname === p || pathname.startsWith(`${p}/`),
-			);
+			// 1. The Worker runs first for the API paths (wrangler.jsonc)
+			const isApiRequest = isApiPathname(pathname);
 
 			if (isApiRequest) {
 				// Dispatch to Hono Worker app

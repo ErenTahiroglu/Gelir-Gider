@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { API_PREFIXES } from "../src/http/api-prefixes";
 import { authenticateOrUnlock } from "./helpers/auth";
 import { TEST_BOOTSTRAP_TOKEN } from "./helpers/test-server";
 import { attachVirtualAuthenticator } from "./helpers/virtual-webauthn";
@@ -215,40 +216,17 @@ test.describe("PWA, Offline Resiliency & Cache Privacy (F10)", () => {
 		await page.waitForLoadState("networkidle");
 
 		// Inspect all CacheStorage keys
-		const cachedApiUrls = await page.evaluate(async () => {
+		const cachedApiUrls = await page.evaluate(async (forbidden) => {
 			if (!("caches" in window)) return [];
 			const cacheNames = await caches.keys();
 			const violations: string[] = [];
-
-			const FORBIDDEN_PREFIXES = [
-				"/health",
-				"/ready",
-				"/auth",
-				"/budget-v2",
-				"/credit-cards",
-				"/transactions",
-				"/manual-expenses",
-				"/quick-entry",
-				"/spending",
-				"/people",
-				"/short-term-goals",
-				"/midas",
-				"/long-term",
-				"/income",
-				"/month-close",
-				"/imports",
-				"/notifications",
-				"/rewards",
-				"/campaigns",
-				"/ledger",
-			];
 
 			for (const name of cacheNames) {
 				const cache = await caches.open(name);
 				const requests = await cache.keys();
 				for (const req of requests) {
 					const url = new URL(req.url);
-					for (const prefix of FORBIDDEN_PREFIXES) {
+					for (const prefix of forbidden) {
 						if (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`)) {
 							violations.push(`${name} -> ${url.pathname}`);
 						}
@@ -257,10 +235,73 @@ test.describe("PWA, Offline Resiliency & Cache Privacy (F10)", () => {
 			}
 
 			return violations;
-		});
+		}, API_PREFIXES);
 
 		// CacheStorage must contain ZERO financial / API URLs
 		expect(cachedApiUrls).toEqual([]);
+	});
+
+	test("offline: API calls fail, pages get the shell, API addresses get nothing", async ({
+		page,
+		context,
+	}) => {
+		await attachVirtualAuthenticator(page);
+		await authenticateOrUnlock(page);
+		await page.waitForFunction(
+			() => navigator.serviceWorker.controller !== null,
+		);
+
+		const probe = () =>
+			page.evaluate(async () => {
+				try {
+					const res = await fetch("/people", {
+						headers: { Accept: "application/json" },
+					});
+					return `${res.status} ${res.headers.get("content-type")}`;
+				} catch {
+					return "failed";
+				}
+			});
+
+		// Online: the call goes through the service worker and returns JSON.
+		expect(await probe()).toMatch(/^200 application\/json/);
+
+		await context.setOffline(true);
+		// The same call now fails: no cached body and no cached HTML. This also
+		// shows that offline mode reaches the service worker's own fetches.
+		expect(await probe()).toBe("failed");
+
+		// Page addresses open from the static shell, including a name that the
+		// API shares; the app then says that it cannot reach the server.
+		for (const route of ["/cards", "/people", "/transactions?month=2026-12"]) {
+			const res = await page.goto(route);
+			expect([route, res?.status()]).toEqual([route, 200]);
+			await expect(page.getByTestId("fatal-auth-screen")).toBeVisible();
+		}
+
+		// API-only addresses are not replaced by the cached shell.
+		for (const address of ["/health?probe=1", "/ledger?from=1"]) {
+			await expect(page.goto(address)).rejects.toThrow(/ERR_/);
+		}
+
+		const cached = await page.context().newPage();
+		await context.setOffline(false);
+		await cached.goto("/people");
+		const cachedTypes = await cached.evaluate(async () => {
+			const found: string[] = [];
+			for (const name of await caches.keys()) {
+				const cache = await caches.open(name);
+				for (const request of await cache.keys()) {
+					const response = await cache.match(request);
+					const type = response?.headers.get("content-type") ?? "";
+					if (type.includes("application/json")) {
+						found.push(new URL(request.url).pathname);
+					}
+				}
+			}
+			return found;
+		});
+		expect(cachedTypes).toEqual([]);
 	});
 
 	test("verifies Privacy Shield visually obscures sensitive financial balances on blur/hidden/pagehide and enforces reauth after >=120s", async ({
