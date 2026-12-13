@@ -35,6 +35,7 @@ import {
 	setHistoryCutover,
 	withdrawHistoryBatch,
 } from "../src/history/service.ts";
+import { saveInstallmentSchedule } from "../src/installments/service.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import {
 	computeRestoreOrderFromSchema,
@@ -204,6 +205,12 @@ await updateCreditCardPurchase({
 	purchaseCategory: "MANDATORY_EXPENSE",
 	occurredAt: new Date("2026-06-02T09:00:00Z"),
 	idempotencyKey: "r-p2",
+});
+await saveInstallmentSchedule(source.db, USER, {
+	purchaseEventId: bought.eventId,
+	rows: [{ dueDate: "2026-07-20", amount: "260.00" }],
+	expectedRevisionNo: 0,
+	idempotencyKey: "r-inst",
 });
 await voidCreditCardPurchase({
 	db: source.db,

@@ -26,6 +26,7 @@ import { financialContextRouter } from "./http/financial-context-routes";
 import { historyRouter } from "./http/history-routes";
 import { importsRouter } from "./http/imports-routes";
 import { incomeRouter } from "./http/income-routes";
+import { installmentRouter } from "./http/installment-routes";
 import { ledgerRouter } from "./http/ledger-routes";
 import { longTermRouter } from "./http/long-term-routes";
 import { manualExpenseRouter } from "./http/manual-expense-routes";
@@ -134,6 +135,7 @@ app.route("/family-consumption", familyConsumptionRouter);
 app.route("/financial-context", financialContextRouter);
 app.route("/history", historyRouter);
 app.route("/cash-flow", cashFlowRouter);
+app.route("/installments", installmentRouter);
 
 app.notFound((c) => {
 	return c.json(

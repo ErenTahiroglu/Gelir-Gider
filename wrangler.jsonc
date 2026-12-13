@@ -28,6 +28,8 @@
 			"/history/*",
 			"/cash-flow",
 			"/cash-flow/*",
+			"/installments",
+			"/installments/*",
 			"/quick-entry",
 			"/quick-entry/*",
 			"/spending",

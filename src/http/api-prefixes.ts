@@ -27,6 +27,7 @@ export const FINANCIAL_API_PREFIXES = [
 	"/financial-context",
 	"/history",
 	"/cash-flow",
+	"/installments",
 	"/quick-entry",
 	"/spending",
 	"/people",

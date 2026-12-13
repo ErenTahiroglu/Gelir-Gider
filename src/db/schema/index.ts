@@ -19,6 +19,7 @@ export * from "./history";
 export * from "./imports";
 export * from "./income";
 export * from "./income-entitlements";
+export * from "./installments";
 export * from "./ledger";
 export * from "./long-term";
 export * from "./midas";

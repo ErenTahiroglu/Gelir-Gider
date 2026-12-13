@@ -216,6 +216,12 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:
 		"Idempotency-Key was already used with a different request",
 	CASH_FLOW_INVALID_INPUT: "Invalid cash flow request",
+	INSTALLMENT_INVALID_INPUT: "Invalid installment rows",
+	INSTALLMENT_NOT_FOUND: "Card purchase not found",
+	INSTALLMENT_PURCHASE_VOID: "The card purchase is cancelled",
+	INSTALLMENT_REVISION_CONFLICT: "Installment rows revision is stale",
+	INSTALLMENT_IDEMPOTENCY_CONFLICT:
+		"Idempotency-Key was already used with a different request",
 	HISTORY_INVALID_INPUT: "Invalid history request",
 	HISTORY_NOT_FOUND: "History record not found",
 	HISTORY_CUTOVER_REQUIRED: "Set the cut-over date of this account first",

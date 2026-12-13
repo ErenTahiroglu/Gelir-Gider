@@ -1,0 +1,311 @@
+/**
+ * Verified installment rows of a card purchase (S6). The full purchase is
+ * already card debt; the rows only say when the bank bills it. No money moves.
+ */
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { Database, DatabaseTransaction } from "../db/client";
+import {
+	creditCardStatementRevisions,
+	creditCardStatements,
+	creditCardLiabilityEventRevisions as purchaseRevisions,
+	creditCardLiabilityEvents as purchases,
+	creditCardInstallmentRevisions as schedules,
+} from "../db/schema";
+import { parseMoneyString } from "../ledger/money";
+import { currentRevisions } from "../lib/current-revisions";
+
+export const MAX_INSTALLMENT_ROWS = 60;
+
+export class InstallmentError extends Error {
+	constructor(
+		readonly code:
+			| "INSTALLMENT_INVALID_INPUT"
+			| "INSTALLMENT_NOT_FOUND"
+			| "INSTALLMENT_PURCHASE_VOID"
+			| "INSTALLMENT_REVISION_CONFLICT"
+			| "INSTALLMENT_IDEMPOTENCY_CONFLICT",
+		readonly status: 400 | 404 | 409,
+	) {
+		super(code);
+		this.name = "InstallmentError";
+	}
+}
+
+export interface InstallmentRow {
+	dueDate: string;
+	amount: string;
+}
+export type InstallmentState = "NONE" | "PARTIAL" | "COMPLETE" | "STALE";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const invalid = () => new InstallmentError("INSTALLMENT_INVALID_INPUT", 400);
+const uuid = (value: unknown) => {
+	if (typeof value !== "string" || !UUID.test(value)) throw invalid();
+	return value.toLowerCase();
+};
+const cents = (value: string) => parseMoneyString(value).cents;
+
+/** Rows in date order, one per day, each with a real day and money above zero. */
+function checkedRows(value: unknown): InstallmentRow[] {
+	if (!Array.isArray(value) || value.length > MAX_INSTALLMENT_ROWS) {
+		throw invalid();
+	}
+	const rows = value.map((row: unknown) => {
+		const { dueDate, amount } = (row ?? {}) as Record<string, unknown>;
+		if (
+			typeof dueDate !== "string" ||
+			!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) ||
+			Number.isNaN(Date.parse(`${dueDate}T00:00:00Z`)) ||
+			new Date(`${dueDate}T00:00:00Z`).toISOString().slice(0, 10) !== dueDate ||
+			typeof amount !== "string"
+		) {
+			throw invalid();
+		}
+		let parsed: ReturnType<typeof parseMoneyString>;
+		try {
+			parsed = parseMoneyString(amount);
+		} catch {
+			throw invalid();
+		}
+		if (parsed.cents <= 0n) throw invalid();
+		return { dueDate, amount: parsed.normalized };
+	});
+	if (new Set(rows.map((r) => r.dueDate)).size !== rows.length) throw invalid();
+	return rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+interface Purchase {
+	id: string;
+	operation: string;
+	amount: string;
+	purchaseDate: string;
+}
+type Schedule = typeof schedules.$inferSelect;
+
+const stateOf = (
+	schedule: Schedule | undefined,
+	purchase: Purchase,
+): InstallmentState => {
+	const first = schedule?.rows[0];
+	if (!schedule || !first) return "NONE";
+	if (
+		purchase.operation === "VOID" ||
+		cents(purchase.amount) !== cents(schedule.purchaseAmount) ||
+		purchase.purchaseDate > first.dueDate
+	) {
+		return "STALE";
+	}
+	const total = schedule.rows.reduce((sum, r) => sum + cents(r.amount), 0n);
+	return total === cents(purchase.amount) ? "COMPLETE" : "PARTIAL";
+};
+
+async function ownedPurchase(
+	tx: DatabaseTransaction,
+	userId: string,
+	eventId: string,
+) {
+	const [purchase] = await tx
+		.select({
+			id: purchaseRevisions.id,
+			operation: purchaseRevisions.operation,
+			amount: purchaseRevisions.amount,
+			purchaseDate: purchaseRevisions.purchaseDate,
+		})
+		.from(purchaseRevisions)
+		.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
+		.where(
+			and(
+				eq(purchases.id, eventId),
+				eq(purchases.userId, userId),
+				eq(purchases.eventType, "PURCHASE"),
+			),
+		)
+		.orderBy(desc(purchaseRevisions.revisionNo))
+		.limit(1);
+	if (!purchase) throw new InstallmentError("INSTALLMENT_NOT_FOUND", 404);
+	return purchase as Purchase;
+}
+
+const latestSchedule = async (tx: DatabaseTransaction, eventId: string) =>
+	(
+		await tx
+			.select()
+			.from(schedules)
+			.where(eq(schedules.purchaseEventId, eventId))
+			.orderBy(desc(schedules.revisionNo))
+			.limit(1)
+	)[0];
+
+export async function getInstallmentSchedule(
+	db: Database,
+	userId: string,
+	purchaseEventId: string,
+) {
+	const eventId = uuid(purchaseEventId);
+	return db.transaction(async (tx) => {
+		const purchase = await ownedPurchase(tx, userId, eventId);
+		const schedule = await latestSchedule(tx, eventId);
+		return {
+			revisionNo: schedule?.revisionNo ?? 0,
+			rows: schedule?.rows ?? [],
+			state: stateOf(schedule, purchase),
+			purchaseAmount: purchase.amount,
+		};
+	});
+}
+
+export async function saveInstallmentSchedule(
+	db: Database,
+	userId: string,
+	input: {
+		purchaseEventId: unknown;
+		rows: unknown;
+		expectedRevisionNo: unknown;
+		idempotencyKey: string;
+	},
+) {
+	const eventId = uuid(input.purchaseEventId);
+	const rows = checkedRows(input.rows);
+	const expected = input.expectedRevisionNo;
+	if (!Number.isSafeInteger(expected)) throw invalid();
+	const key = input.idempotencyKey?.trim();
+	if (!key || key.length > 128) throw invalid();
+
+	return db.transaction(async (tx) => {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtextextended(${`installments:${userId}`}, 0))`,
+		);
+		const [replay] = await tx
+			.select()
+			.from(schedules)
+			.where(
+				and(eq(schedules.userId, userId), eq(schedules.idempotencyKey, key)),
+			);
+		if (replay) {
+			if (
+				replay.purchaseEventId !== eventId ||
+				replay.revisionNo !== (expected as number) + 1 ||
+				JSON.stringify(replay.rows.map((r) => [r.dueDate, r.amount])) !==
+					JSON.stringify(rows.map((r) => [r.dueDate, r.amount]))
+			) {
+				throw new InstallmentError("INSTALLMENT_IDEMPOTENCY_CONFLICT", 409);
+			}
+			return { revisionNo: replay.revisionNo, idempotentReplay: true };
+		}
+		const purchase = await ownedPurchase(tx, userId, eventId);
+		if (purchase.operation === "VOID") {
+			throw new InstallmentError("INSTALLMENT_PURCHASE_VOID", 409);
+		}
+		const revisionNo = (await latestSchedule(tx, eventId))?.revisionNo ?? 0;
+		if (revisionNo !== expected) {
+			throw new InstallmentError("INSTALLMENT_REVISION_CONFLICT", 409);
+		}
+		const total = rows.reduce((sum, r) => sum + cents(r.amount), 0n);
+		if (
+			total > cents(purchase.amount) ||
+			rows.some((r) => r.dueDate < purchase.purchaseDate)
+		) {
+			throw invalid();
+		}
+		await tx.insert(schedules).values({
+			userId,
+			purchaseEventId: eventId,
+			revisionNo: revisionNo + 1,
+			purchaseRevisionId: purchase.id,
+			purchaseAmount: purchase.amount,
+			purchaseDate: purchase.purchaseDate,
+			rows,
+			idempotencyKey: key,
+		});
+		return { revisionNo: revisionNo + 1, idempotentReplay: false };
+	});
+}
+
+/**
+ * What the known rows say falls due, not yet on a statement. A breakdown of
+ * card debt: it must never be added to or subtracted from that debt again.
+ */
+export async function upcomingInstallments(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+) {
+	const events = currentRevisions(
+		await tx
+			.select({
+				eventId: purchases.id,
+				cardId: purchases.creditCardId,
+				type: purchases.eventType,
+				revisionNo: purchaseRevisions.revisionNo,
+				id: purchaseRevisions.id,
+				operation: purchaseRevisions.operation,
+				amount: purchaseRevisions.amount,
+				purchaseDate: purchaseRevisions.purchaseDate,
+				installmentCount: purchaseRevisions.installmentCount,
+			})
+			.from(purchaseRevisions)
+			.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
+			.where(eq(purchases.userId, userId)),
+		(row) => row.eventId,
+	);
+	const latest = new Map<string, Schedule>();
+	for (const row of await tx
+		.select()
+		.from(schedules)
+		.where(eq(schedules.userId, userId))
+		.orderBy(schedules.revisionNo)) {
+		latest.set(row.purchaseEventId, row);
+	}
+	// A statement that is not void has billed the rows of its due month.
+	const billed = new Set(
+		currentRevisions(
+			await tx
+				.select({
+					id: creditCardStatementRevisions.statementId,
+					cardId: creditCardStatements.creditCardId,
+					revisionNo: creditCardStatementRevisions.revisionNo,
+					operation: creditCardStatementRevisions.operation,
+					status: creditCardStatementRevisions.status,
+					dueDate: creditCardStatementRevisions.dueDate,
+				})
+				.from(creditCardStatementRevisions)
+				.innerJoin(
+					creditCardStatements,
+					eq(creditCardStatements.id, creditCardStatementRevisions.statementId),
+				)
+				.where(eq(creditCardStatements.userId, userId)),
+			(row) => row.id,
+		)
+			.filter((s) => s.status !== "VOID")
+			.map((s) => `${s.cardId}:${s.dueDate.slice(0, 7)}`),
+	);
+
+	const reasons = new Set<string>();
+	const rows: InstallmentRow[] = [];
+	for (const event of events) {
+		if (event.type === "OPENING_BALANCE") {
+			reasons.add("OPENING_BALANCE_WITHOUT_ROWS");
+			continue;
+		}
+		const schedule = latest.get(event.eventId);
+		const state = stateOf(schedule, event as Purchase);
+		if ((event.installmentCount ?? 1) > 1 && state !== "COMPLETE") {
+			reasons.add("INSTALLMENTS_MISSING");
+		}
+		if (!schedule || state === "STALE") continue;
+		rows.push(
+			...schedule.rows.filter(
+				(r) =>
+					r.dueDate >= today &&
+					!billed.has(`${event.cardId}:${r.dueDate.slice(0, 7)}`),
+			),
+		);
+	}
+
+	return (end: string) => ({
+		cents: rows
+			.filter((r) => r.dueDate <= end)
+			.reduce((sum, r) => sum + cents(r.amount), 0n),
+		reasons,
+	});
+}

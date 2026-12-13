@@ -31,11 +31,13 @@ import {
 import { listIncomeEntitlements } from "../income/entitlements";
 import { listIncomeReceipts } from "../income/receipts";
 import { getMonthlyReferenceIncome } from "../income/reference";
+import { upcomingInstallments } from "../installments/service";
 import {
 	formatCentsToMoney,
 	formatSignedCentsToMoney,
 	parseSignedAggregateMoneyString,
 } from "../ledger/money";
+import { currentRevisions } from "../lib/current-revisions";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 
 export const CASH_FLOW_MODEL_VERSION = "cash-flow-1";
@@ -86,19 +88,6 @@ const addDays = (day: string, days: number) =>
 		.toISOString()
 		.slice(0, 10);
 
-/** The current revision of each chain; a voided chain has none. */
-const current = <R extends { revisionNo: number; operation: string }>(
-	rows: R[],
-	chain: (row: R) => string,
-): R[] => {
-	const latest = new Map<string, R>();
-	for (const row of rows) {
-		const seen = latest.get(chain(row));
-		if (!seen || row.revisionNo > seen.revisionNo) latest.set(chain(row), row);
-	}
-	return [...latest.values()].filter((row) => row.operation !== "VOID");
-};
-
 async function accountBalance(tx: DatabaseTransaction, accountId: string) {
 	const [row] = await tx
 		.select({
@@ -120,7 +109,7 @@ async function accountBalance(tx: DatabaseTransaction, accountId: string) {
 
 /** Money the owner owes people: what is still open, and what was recorded. */
 async function payablesOf(tx: DatabaseTransaction, userId: string) {
-	const obligations = current(
+	const obligations = currentRevisions(
 		await tx
 			.select({
 				id: personObligationRevisions.obligationId,
@@ -144,7 +133,7 @@ async function payablesOf(tx: DatabaseTransaction, userId: string) {
 			),
 		(row) => row.id,
 	);
-	const settled = current(
+	const settled = currentRevisions(
 		await tx
 			.select({
 				id: personSettlementRevisions.settlementId,
@@ -194,7 +183,7 @@ async function spendableNow(
 	});
 
 	const reasons = new Set(["ONLY_MIDAS_COUNTED"]);
-	const open = current(
+	const open = currentRevisions(
 		await tx
 			.select({
 				id: creditCardStatementRevisions.statementId,
@@ -313,7 +302,7 @@ async function incomeEnds(
 		.select()
 		.from(incomeSources)
 		.where(eq(incomeSources.userId, userId));
-	const facts = current(
+	const facts = currentRevisions(
 		await tx
 			.select()
 			.from(financialContextRevisions)
@@ -397,7 +386,7 @@ async function monthFigures(
 	const reasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
 	let outflow = 0n;
 
-	const purchases = current(
+	const purchases = currentRevisions(
 		await tx
 			.select({
 				id: creditCardLiabilityEventRevisions.eventId,
@@ -440,7 +429,7 @@ async function monthFigures(
 		outflow += split.kind === "ACTIVE" ? split.userShareCents : gross;
 	}
 
-	const manual = current(
+	const manual = currentRevisions(
 		await tx
 			.select({
 				id: transactionRevisions.transactionId,
@@ -469,7 +458,7 @@ async function monthFigures(
 		}
 	}
 
-	const family = current(
+	const family = currentRevisions(
 		await tx
 			.select()
 			.from(familyFundedConsumptionRevisions)
@@ -569,6 +558,8 @@ export async function getCashFlow(
 				await listIncomeEntitlements({ db: snapshot, userId })
 			).filter((e) => e.status === "ACTIVE" && cents(e.outstandingAmount) > 0n);
 
+			const installments = await upcomingInstallments(tx, userId, today);
+
 			return {
 				modelVersion: CASH_FLOW_MODEL_VERSION,
 				asOf: now.toISOString(),
@@ -604,6 +595,10 @@ export async function getCashFlow(
 								)
 							: unavailable<string>("NO_LIVING_TARGET"),
 						incomeEnding: ends(days),
+						installmentsDue: figure(
+							money(installments(end).cents),
+							installments(end).reasons,
+						),
 					};
 				}),
 				window: await monthFigures(tx, userId, month, payables),
