@@ -139,6 +139,9 @@ test.describe("Statement reconciliation (S1c)", () => {
 		await expect(
 			page.getByRole("button", { name: "Tamamını yaz" }),
 		).toBeDisabled();
+		await expect(
+			page.getByRole("button", { name: "Tamamını yaz" }),
+		).toHaveAccessibleDescription(/kalan tutar yok; başka ekstrelerde/);
 		await page.getByLabel(/Kırtasiye.*kendi payım/).fill("120,50");
 		await save.click();
 		const refusal = page.getByTestId("reconciliation-error");
