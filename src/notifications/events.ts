@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, gte, lte, sql } from "drizzle-orm";
 import { resolveBudgetV2LiveSnapshot } from "../budget/live-resolver-v2";
 import { validateBudgetPeriodMonth } from "../budget/utils";
+import { CreditCardError } from "../credit-cards/errors";
 import type { Database, DatabaseTransaction } from "../db/client";
 import {
 	monthlyBudgetV2PlanRevisions,
@@ -633,6 +634,7 @@ export async function materializeAllNoSpendCheckEventsInTransaction(
 
 	let eventsCreated = 0;
 	for (const u of usersWithSubscriptions) {
+		let hasSpending: boolean;
 		try {
 			const spend = await calculatePersonalSpendInTransaction({
 				db: tx,
@@ -640,17 +642,19 @@ export async function materializeAllNoSpendCheckEventsInTransaction(
 				start,
 				end,
 			});
-
-			const res = await materializeNoSpendCheckEventInTransaction(tx, {
-				userId: u.userId,
-				localDate,
-				hasSpending: spend.hasSpending,
-			});
-			eventsCreated += res.eventsCreated;
-		} catch {
-			// Fail-closed: if personal spend cannot be proven (UNRESOLVED split / exception),
-			// do NOT emit NO_SPEND_CHECK (never convert uncertainty into hasSpending=false).
+			hasSpending = spend.hasSpending;
+		} catch (error) {
+			// Fail-closed: if personal spend cannot be proven (an unresolved
+			// split), do NOT emit NO_SPEND_CHECK. A database error is not that.
+			if (error instanceof CreditCardError) continue;
+			throw error;
 		}
+		const res = await materializeNoSpendCheckEventInTransaction(tx, {
+			userId: u.userId,
+			localDate,
+			hasSpending,
+		});
+		eventsCreated += res.eventsCreated;
 	}
 
 	return { eventsCreated };

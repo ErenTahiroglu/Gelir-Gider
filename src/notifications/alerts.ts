@@ -57,7 +57,9 @@ export async function raiseAlertInTransaction(
 			OR EXISTS (
 				SELECT 1 FROM notification_deliveries d
 				JOIN notification_delivery_attempts a ON a.delivery_id = d.id
-				WHERE d.notification_event_id = e.id AND a.status = 'SUCCESS'
+				WHERE d.notification_event_id = e.id
+				  -- An unknown outcome may have reached the phone: not sent twice.
+				  AND (a.status = 'SUCCESS' OR a.error_code = 'DISPATCH_OUTCOME_UNKNOWN')
 			)
 			OR NOT EXISTS (
 				SELECT 1 FROM (

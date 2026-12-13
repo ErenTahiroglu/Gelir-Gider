@@ -1,15 +1,18 @@
 /**
- * Critical alerts (S12) on a disposable in-memory PGlite, through the real
- * scheduler with a recording push transport.
+ * Critical alerts (S12) through the real scheduler with a recording push
+ * transport, on a disposable in-memory PGlite, or with --real on a local
+ * PostgreSQL (its own database, two schedulers at once).
  *
  * NON-PRODUCTION. Never reads Neon / private creds. Sends nothing.
- * Run:  node --import tsx scripts/pg-alerts-verify.ts
+ * Run:  node --import tsx scripts/pg-alerts-verify.ts [--real]
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
+import { drizzle as drizzleNode } from "drizzle-orm/node-postgres";
+import { drizzle as drizzleLite } from "drizzle-orm/pglite";
+import pgDriver from "pg";
 import { createBasicLivingTarget } from "../src/budget/basic-living-config-v2.ts";
 import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
@@ -29,6 +32,7 @@ import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import { createMidasAccount } from "../src/midas/service.ts";
 import { runNotificationScheduler } from "../src/notifications/scheduler.ts";
 import { registerPushSubscription } from "../src/notifications/subscriptions.ts";
+import type { PushTransport } from "../src/notifications/web-push.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migDir = path.join(root, "migrations");
@@ -56,16 +60,70 @@ const codeOf = async (work: () => Promise<unknown>) => {
 const journal = JSON.parse(
 	readFileSync(path.join(migDir, "meta/_journal.json"), "utf8"),
 ) as { entries: { tag: string }[] };
-const pg = new PGlite();
+const REAL = process.argv.includes("--real");
+
+/** One connection for raw SQL and the database the services use. */
+async function open() {
+	if (!REAL) {
+		const lite = new PGlite();
+		return {
+			raw: {
+				query: <T>(sql: string, params?: unknown[]) =>
+					lite.query<T>(sql, params),
+				exec: (sql: string) => lite.exec(sql),
+			},
+			// biome-ignore lint/suspicious/noExplicitAny: cross-driver drizzle client
+			db: drizzleLite(lite as any) as any,
+		};
+	}
+	const url = new URL(
+		process.env.DATABASE_URL ||
+			"postgresql://test:test@127.0.0.1:5432/gelirgider_test",
+	);
+	if (!["127.0.0.1", "localhost"].includes(url.hostname)) {
+		console.error("Refusing to run: DATABASE_URL must point to localhost.");
+		process.exit(1);
+	}
+	const admin = new pgDriver.Client({
+		connectionString: url.href,
+		connectionTimeoutMillis: 2000,
+	});
+	try {
+		await admin.connect();
+	} catch {
+		if (process.env.CI) {
+			console.error("Fatal: PostgreSQL service is not reachable in CI");
+			process.exit(1);
+		}
+		console.log("[INFO] Real PostgreSQL not reachable. Skipping locally.");
+		process.exit(0);
+	}
+	const name = `alerts_verify_${process.pid}`;
+	await admin.query(`drop database if exists ${name}`);
+	await admin.query(`create database ${name}`);
+	await admin.end();
+	url.pathname = `/${name}`;
+	const client = new pgDriver.Client({ connectionString: url.href });
+	await client.connect();
+	const pool = new pgDriver.Pool({ connectionString: url.href });
+	return {
+		raw: {
+			query: <T>(sql: string, params?: unknown[]) =>
+				client.query(sql, params) as unknown as Promise<{ rows: T[] }>,
+			exec: (sql: string) => client.query(sql),
+		},
+		// biome-ignore lint/suspicious/noExplicitAny: cross-driver drizzle client
+		db: drizzleNode(pool) as any,
+	};
+}
+const { raw: pg, db } = await open();
 await pg.query("SET timezone='UTC'");
 for (const entry of journal.entries) {
-	const raw = readFileSync(path.join(migDir, `${entry.tag}.sql`), "utf8");
-	for (const chunk of raw.split(/-->\s*statement-breakpoint/)) {
+	const sqlText = readFileSync(path.join(migDir, `${entry.tag}.sql`), "utf8");
+	for (const chunk of sqlText.split(/-->\s*statement-breakpoint/)) {
 		if (chunk.trim()) await pg.exec(chunk.trim());
 	}
 }
-// biome-ignore lint/suspicious/noExplicitAny: cross-driver drizzle client
-const db = drizzle(pg as any) as any;
 setDatabaseFactoryOverrideForTest(() => db);
 setServerClockForTest(() => now);
 
@@ -97,6 +155,15 @@ await registerPushSubscription({
 const sent: { title: string; body: string; data: { type: string } }[] = [];
 /** One hourly run at an Istanbul wall-clock time; returns what was pushed. */
 let failPush = false;
+const transport: PushTransport = {
+	send: async (_subscription, payload) => {
+		if (failPush) {
+			return { outcome: "RETRYABLE_FAILURE", httpStatus: 503 };
+		}
+		sent.push(payload as (typeof sent)[number]);
+		return { outcome: "SUCCESS", httpStatus: 201 };
+	},
+};
 const run = async (local: string) => {
 	now = new Date(`${local}:00+03:00`);
 	sent.length = 0;
@@ -104,15 +171,7 @@ const run = async (local: string) => {
 		await runNotificationScheduler({
 			db,
 			scheduledAt: now,
-			transport: {
-				send: async (_subscription, payload) => {
-					if (failPush) {
-						return { outcome: "RETRYABLE_FAILURE", httpStatus: 503 };
-					}
-					sent.push(payload as (typeof sent)[number]);
-					return { outcome: "SUCCESS", httpStatus: 201 };
-				},
-			},
+			transport,
 		});
 	} catch (err) {
 		return [`ERROR ${(err as Error).message}`];
@@ -358,6 +417,65 @@ eq(
 	await run("2027-12-18T22:00"),
 	["INCOME_ENDING", "NO_SPEND_CHECK"],
 	"the evening question and the delayed alert are sent",
+);
+
+console.log("-- a push whose result was lost is not sent twice");
+await statement("FIFTH", "2028-02");
+await pg.exec(`
+	create function zz_lost() returns trigger language plpgsql as $$
+	begin
+		if new.status = 'SUCCESS' then raise exception 'lost for the test'; end if;
+		return new;
+	end $$;
+	create trigger zz_lost before insert on notification_delivery_attempts
+	for each row execute function zz_lost();
+`);
+eq(
+	(await run("2028-02-17T11:00")).map((m) => m.slice(0, 5)),
+	["ERROR"],
+	"the result could not be stored",
+);
+await pg.exec("drop trigger zz_lost on notification_delivery_attempts");
+eq(await run("2028-02-17T11:30"), [], "a second run in that hour does nothing");
+eq(await run("2028-02-17T12:00"), [], "the next hour records it as unknown");
+eq(await run("2028-02-18T11:00"), [], "and it is not pushed again");
+
+console.log("-- a refused evening question is a failed run");
+await pg.exec(`
+	create function zz_evening() returns trigger language plpgsql as $$
+	begin
+		if new.notification_type = 'NO_SPEND_CHECK' then
+			raise exception 'refused for the test'; end if;
+		return new;
+	end $$;
+	create trigger zz_evening before insert on notification_events
+	for each row execute function zz_evening();
+`);
+eq(
+	(await run("2028-02-19T22:00")).map((m) => m.slice(0, 5)),
+	["ERROR"],
+	"the database refusal is not swallowed",
+);
+await pg.exec("drop trigger zz_evening on notification_events");
+
+console.log("-- two schedulers at once");
+await statement("SIXTH", "2028-03");
+now = new Date("2028-03-17T11:00:00+03:00");
+sent.length = 0;
+const both = await Promise.allSettled(
+	[0, 1].map(() =>
+		runNotificationScheduler({ db, scheduledAt: now, transport }),
+	),
+);
+eq(
+	both.map((r) => r.status),
+	["fulfilled", "fulfilled"],
+	"neither run fails",
+);
+eq(
+	sent.map((m) => m.data.type),
+	["CREDIT_CARD_DUE_SOON"],
+	"and the reminder is pushed once",
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

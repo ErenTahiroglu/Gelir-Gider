@@ -64,8 +64,7 @@ export interface NotificationSchedulerSummary {
  * creates one `{ prepared: boolean }` object per invocation and threads it
  * through every `processEventSubscription` call, so `transport.prepare()` is
  * invoked at most once per run -- lazily, only once there is at least one
- * (event, active subscription) pair to process -- never on an empty run or
- * the pre-12:00 early return.
+ * (event, active subscription) pair to process -- never on an empty run.
  */
 export async function ensurePushTransportPrepared(
 	transport: PushTransport,
@@ -169,6 +168,10 @@ async function reserveInTransaction(
 			history,
 			resolvedAt: scheduledAt,
 		});
+
+		// Another run of this hour holds the slot; the database would refuse a
+		// second open reservation.
+		if (history.unresolvedDispatches.length > 0) return { kind: "NONE" };
 
 		// "VOID" here means: what the alert says is no longer true.
 		const currentStatementStatus = (await stillHolds(tx, event))
@@ -435,10 +438,9 @@ async function processEventSubscription(
 
 /**
  * The hourly cron entrypoint's core algorithm (Section 25). Never returns
- * PII -- counts only. Phase 15-R1 Section 19: before 12:00 Europe/Istanbul
- * local time, this returns a fully-zero summary IMMEDIATELY -- no
- * materialization, no event listing, no delivery/retry work of any kind,
- * even for an event that already exists from an earlier run today.
+ * PII -- counts only. Events are created from the first run of the day; a
+ * push waits for the event's scheduled time (10:00, or 22:00 for the evening
+ * question).
  */
 export async function runNotificationScheduler(
 	params: RunNotificationSchedulerParams,
