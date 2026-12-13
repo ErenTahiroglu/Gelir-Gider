@@ -34,6 +34,27 @@ function sanitizeDeepLink(raw) {
 	}
 }
 
+const UUID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Turns a payload into an SPA screen. The stored links name API paths (the
+ * database enforces the card-due one), so they are resolved here.
+ */
+function appPath(data) {
+	if (
+		data?.type === "CREDIT_CARD_DUE" ||
+		data?.type === "CREDIT_CARD_DUE_SOON"
+	) {
+		return UUID.test(data.creditCardId) && UUID.test(data.statementId)
+			? `/cards/${data.creditCardId}/statements/${data.statementId}`
+			: "/cards";
+	}
+	// The budget is shown on the dashboard.
+	if (data?.type === "BUDGET_THRESHOLD") return "/";
+	return sanitizeDeepLink(data?.deepLink);
+}
+
 self.addEventListener("push", (event) => {
 	let payload = {};
 	if (event.data) {
@@ -58,8 +79,8 @@ self.addEventListener("push", (event) => {
 			? payload.body.trim()
 			: "Yeni bir bildiriminiz var.";
 
-	// DeepLink is extracted safely — only relative same-origin paths allowed
-	const deepLink = sanitizeDeepLink(payload.data?.deepLink);
+	// Only relative same-origin paths are ever stored on the notification
+	const deepLink = appPath(payload.data);
 
 	const notificationOptions = {
 		body,
@@ -83,19 +104,12 @@ self.addEventListener("notificationclick", (event) => {
 		self.clients
 			.matchAll({ type: "window", includeUncontrolled: true })
 			.then((clientList) => {
-				// If a window is already open on same origin, navigate and focus it
-				for (const client of clientList) {
-					if ("focus" in client) {
-						if ("navigate" in client) {
-							void client.navigate(deepLink);
-						}
-						return client.focus();
-					}
-				}
-				// Otherwise open a new window
-				if (self.clients.openWindow) {
-					return self.clients.openWindow(deepLink);
-				}
+				const open = () => self.clients.openWindow?.(deepLink);
+				const client = clientList.find((c) => "focus" in c);
+				if (!client?.navigate) return open();
+				// This worker's scope is /push/, so it usually controls no app
+				// window and navigate() rejects: open a window instead.
+				return client.navigate(deepLink).then(() => client.focus(), open);
 			}),
 	);
 });
