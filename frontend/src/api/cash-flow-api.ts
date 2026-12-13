@@ -38,7 +38,6 @@ export interface ShortWindow {
 	minimum: string;
 	end: string;
 	minimumWithoutExpected: string;
-	incomeEndsSoon: Array<{ name: string; date: string }>;
 	reasons: string[];
 }
 
@@ -66,6 +65,10 @@ export interface SupportCeiling {
 export interface CashFlow {
 	today: string;
 	support: SupportCeiling;
+	incomeEndsSoon: {
+		days: number;
+		items: Array<{ name: string; date: string }>;
+	};
 	shortWindow: ShortWindow | null;
 	horizons: CashFlowHorizon[];
 	window: {

@@ -136,7 +136,7 @@ async function stillHolds(
 		}
 		case "SUPPORT_CEILING_RISK":
 			return (await supportOutlook(tx, event.userId, day)).months.some(
-				(m) => m.month === data.month && m.state === "EXCEEDS",
+				(m) => m.state === "EXCEEDS",
 			);
 		default:
 			return true;

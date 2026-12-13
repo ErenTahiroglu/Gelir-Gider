@@ -320,5 +320,39 @@ eq(await due("2027-06-10T11:00"), ["CREDIT_CARD_DUE_SOON"], "ten days before");
 eq(await due("2027-06-11T11:00"), [], "once");
 eq(await due("2027-06-17T11:00"), ["CREDIT_CARD_DUE_SOON"], "and three before");
 
+console.log("-- card debt that is on no statement still falls due");
+now = at("2027-06-28");
+const before = (await short())?.end;
+const second = await createCreditCard({
+	db,
+	userId: USER,
+	code: "SECOND",
+	displayName: "Second",
+	issuer: "Bank",
+	statementDay: 1,
+	dueDay: 10,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+await recordCreditCardPurchase({
+	db,
+	userId: USER,
+	cardId: second.cardId,
+	amount: "5000.00",
+	purchaseCategory: "DISCRETIONARY_SPEND",
+	occurredAt: at("2027-06-25"),
+	idempotencyKey: key(),
+});
+const after = await short();
+eq(
+	[
+		Number(before) - Number(after?.end),
+		after?.reasons.includes("CARD_DEBT_DATE_ESTIMATED"),
+	],
+	[5000, true],
+	"on the estimated due date, and said to be an estimate",
+);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

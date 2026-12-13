@@ -32,7 +32,10 @@ import {
 import { listIncomeEntitlements } from "../income/entitlements";
 import { listIncomeReceipts } from "../income/receipts";
 import { getMonthlyReferenceIncome } from "../income/reference";
-import { upcomingInstallments } from "../installments/service";
+import {
+	nextUnbilledDueDates,
+	upcomingInstallments,
+} from "../installments/service";
 import {
 	formatCentsToMoney,
 	formatSignedCentsToMoney,
@@ -332,6 +335,18 @@ export async function projectShortWindow(
 	const perMonth = living ? cents(living.monthlyTargetAmount) : 0n;
 	const { byCard } = await unbilledByCardOf(tx, userId, open);
 	const installments = await upcomingInstallments(tx, userId, today, byCard);
+	// Card debt that is on no statement and in no row: due on the card's next
+	// due date. Without this a single payment would never appear.
+	const inRows = installments("9999-12-31").byCard;
+	const nextDue = await nextUnbilledDueDates(tx, userId, today);
+	const estimated: Array<{ day: string; amount: bigint }> = [];
+	for (const [cardId, debt] of byCard) {
+		const amount = debt - (inRows.get(cardId) ?? 0n);
+		const day = nextDue.get(cardId);
+		if (amount <= 0n || !day || day > end) continue;
+		estimated.push({ day, amount });
+		reasons.add("CARD_DEBT_DATE_ESTIMATED");
+	}
 
 	let balance = start;
 	let withoutIncome = start;
@@ -356,6 +371,7 @@ export async function projectShortWindow(
 					),
 			) +
 			sum(debts.filter((p) => onDay(p.dueDate)).map((p) => p.remaining)) +
+			sum(estimated.filter((e) => onDay(e.day)).map((e) => e.amount)) +
 			(installmentsTo.cents - billedBefore) +
 			(perMonth * BigInt(i)) / 30n -
 			(i === 0 ? 0n : (perMonth * BigInt(i - 1)) / 30n);
@@ -769,14 +785,29 @@ async function shortWindowOf(
 	userId: string,
 	today: string,
 ) {
-	const settings = await alertSettingsOf(tx, userId);
-	const short = await projectShortWindow(
-		tx,
-		userId,
-		today,
-		settings.deficitDays,
-	);
-	const last = addDays(today, settings.incomeEndingDays);
+	const { deficitDays } = await alertSettingsOf(tx, userId);
+	const short = await projectShortWindow(tx, userId, today, deficitDays);
+	if (!short) return null;
+	return {
+		days: deficitDays,
+		shortfallOn: short.shortfallOn,
+		minimum: formatSignedCentsToMoney(short.minimum),
+		end: formatSignedCentsToMoney(short.end),
+		minimumWithoutExpected: formatSignedCentsToMoney(
+			short.minimumWithoutIncome,
+		),
+		reasons: short.reasons,
+	};
+}
+
+/** Confirmed ends inside the alert window, regular and support sources. */
+async function incomeEndsSoonOf(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+) {
+	const { incomeEndingDays: days } = await alertSettingsOf(tx, userId);
+	const last = addDays(today, days);
 	const names = new Map(
 		(
 			await tx
@@ -785,21 +816,10 @@ async function shortWindowOf(
 				.where(eq(incomeSources.userId, userId))
 		).map((s) => [s.id, s.name]),
 	);
-	const incomeEndsSoon = (await confirmedIncomeEnds(tx, userId))
+	const items = (await confirmedIncomeEnds(tx, userId))
 		.filter((e) => e.date >= today && e.date <= last)
 		.map((e) => ({ name: names.get(e.sourceId) ?? "", date: e.date }));
-	if (!short) return null;
-	return {
-		days: settings.deficitDays,
-		shortfallOn: short.shortfallOn,
-		minimum: formatSignedCentsToMoney(short.minimum),
-		end: formatSignedCentsToMoney(short.end),
-		minimumWithoutExpected: formatSignedCentsToMoney(
-			short.minimumWithoutIncome,
-		),
-		incomeEndsSoon,
-		reasons: short.reasons,
-	};
+	return { days, items };
 }
 
 export async function getCashFlow(
@@ -885,6 +905,7 @@ export async function getCashFlow(
 				}),
 				window: await monthFigures(tx, userId, month, payables),
 				shortWindow: await shortWindowOf(tx, userId, today),
+				incomeEndsSoon: await incomeEndsSoonOf(tx, userId, today),
 				support: await supportOf(tx, userId, today),
 			};
 		},

@@ -40,6 +40,8 @@ function SettingsForm({ saved }: { saved: AlertSettingsView }) {
 			}
 			await saveAlertSettings(body, attempt.current.key);
 		},
+		// A refused save may mean a newer revision: read it for the next try.
+		onError: () => client.invalidateQueries({ queryKey: QUERY_KEY }),
 		onSuccess: () => {
 			client.invalidateQueries({ queryKey: QUERY_KEY });
 			client.invalidateQueries({ queryKey: ["dashboard", "cash-flow"] });
@@ -112,9 +114,7 @@ export function AlertSettings() {
 			<h3>Uyarı ayarları</h3>
 			{settings.isError && <p role="alert">Ayarlar okunamadı.</p>}
 			{settings.isPending && <p>Okunuyor…</p>}
-			{settings.data && (
-				<SettingsForm key={settings.data.revisionNo} saved={settings.data} />
-			)}
+			{settings.data && <SettingsForm saved={settings.data} />}
 		</section>
 	);
 }

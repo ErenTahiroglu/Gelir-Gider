@@ -65,4 +65,26 @@ describe("alert settings", () => {
 		const keys = vi.mocked(api.saveAlertSettings).mock.calls.map((c) => c[1]);
 		expect(keys[0]).toBe(keys[1]);
 	});
+
+	it("reads again after a refused save, so the next try uses the new revision", async () => {
+		vi.mocked(api.saveAlertSettings)
+			.mockRejectedValueOnce(new Error("conflict"))
+			.mockResolvedValue(undefined);
+		vi.mocked(api.fetchAlertSettings)
+			.mockResolvedValueOnce(settings)
+			.mockResolvedValue({ ...settings, revisionNo: 3 });
+		open();
+		const save = await screen.findByRole("button", { name: "Kaydet" });
+		fireEvent.click(save);
+		await screen.findByRole("alert");
+		await waitFor(() =>
+			expect(api.fetchAlertSettings).toHaveBeenCalledTimes(2),
+		);
+		fireEvent.click(save);
+		await waitFor(() => expect(api.saveAlertSettings).toHaveBeenCalledTimes(2));
+		expect(
+			vi.mocked(api.saveAlertSettings).mock.calls[1]?.[0].expectedRevisionNo,
+		).toBe(3);
+		expect(await screen.findByText("Kaydedildi.")).toBeInTheDocument();
+	});
 });

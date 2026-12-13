@@ -356,13 +356,37 @@ eq(await supportAlerts("2027-06-28T12:00"), [], "once");
 await ceiling("2027-06-28", "5000.00");
 eq((await forward())[0], "WITHIN", "a higher ceiling covers it");
 eq(await supportAlerts("2027-06-28T13:00"), [], "nothing to say");
-await ceiling("2027-06-29", "1000.00");
-now = at("2027-06-29");
+
+console.log("-- a change undone the same day is no new risk");
+await ceiling("2027-06-28", "1000.00");
 eq(
-	(await supportAlerts("2027-06-29T11:00")).sort(),
-	["SUPPORT_CEILING_RISK", "SUPPORT_CEILING_USED"],
-	"what returns after it stopped holding is said again",
+	await supportAlerts("2027-06-28T14:00"),
+	["SUPPORT_CEILING_USED"],
+	"the used ceiling is exceeded again",
 );
+eq(await supportAlerts("2027-06-29T11:00"), [], "the risk is not pushed twice");
+
+console.log("-- what stopped holding for a day is said again");
+await ceiling("2027-06-29", "5000.00");
+now = at("2027-06-29");
+eq(await supportAlerts("2027-06-29T12:00"), [], "covered today");
+await ceiling("2027-06-30", "1000.00");
+now = at("2027-06-30");
+eq(
+	(await supportAlerts("2027-06-30T11:00")).sort(),
+	["SUPPORT_CEILING_RISK", "SUPPORT_CEILING_USED"],
+	"both return",
+);
+
+console.log("-- a month leaving the window is no new risk");
+await ceiling("2027-07-01", "100.00");
+now = at("2027-07-01");
+eq(
+	await supportAlerts("2027-07-01T11:00"),
+	[],
+	"July was part of the risk already said",
+);
+await ceiling("2027-07-02", "1000.00");
 
 console.log("-- the month that just ended");
 now = at("2027-08-02");

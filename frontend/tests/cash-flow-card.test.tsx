@@ -34,6 +34,10 @@ const horizon = (days: number) => ({
 
 const flow = {
 	today: "2027-06-15",
+	incomeEndsSoon: {
+		days: 30,
+		items: [{ name: "Ek destek", date: "2027-07-01" }],
+	},
 	support: {
 		months: [
 			{
@@ -70,7 +74,6 @@ const flow = {
 		minimum: "-500.00",
 		end: "2500.00",
 		minimumWithoutExpected: "-500.00",
-		incomeEndsSoon: [{ name: "Ek destek", date: "2027-07-01" }],
 		reasons: ["UNMARKED_ACCOUNTS_HAVE_MONEY"],
 	},
 	horizons: [horizon(30), horizon(90), horizon(180)],
@@ -135,7 +138,10 @@ describe("cash flow card", () => {
 		expect(short).toHaveTextContent("18.06.2027");
 		expect(short).toHaveTextContent("-₺500,00");
 		expect(short).toHaveTextContent("₺2.500,00");
-		expect(short).toHaveTextContent("Ek destek: 01.07.2027");
+		const ends = screen.getByRole("region", {
+			name: "30 gün içinde sona eren gelirler",
+		});
+		expect(ends).toHaveTextContent("Ek destek: 01.07.2027");
 		expect(short).toHaveTextContent("işaretlenmemiş");
 	});
 

@@ -59,7 +59,8 @@ export async function raiseAlertInTransaction(
 		WHERE e.user_id = ${alert.userId}
 		  AND starts_with(e.dedupe_key, ${`${alert.base}:`})
 		  ${since}
-		  AND e.scheduled_local_date > coalesce((
+		  -- A reset is written on a day without an event, so this day's counts.
+		  AND e.scheduled_local_date >= coalesce((
 				SELECT max(reset_on) FROM notification_condition_resets
 				WHERE user_id = ${alert.userId} AND base = ${alert.base}
 			), '-infinity'::date)
@@ -101,7 +102,10 @@ export async function raiseAlertInTransaction(
 	return created.length;
 }
 
-/** Records that a condition with an earlier alert does not hold today. */
+/**
+ * Records that a condition with an earlier alert does not hold. Not on the day
+ * of the alert: a change undone within a day is the same condition.
+ */
 async function noteConditionCleared(
 	tx: DatabaseTransaction,
 	userId: string,
@@ -115,10 +119,16 @@ async function noteConditionCleared(
 			SELECT 1 FROM notification_events e
 			WHERE e.user_id = ${userId}
 			  AND starts_with(e.dedupe_key, ${`${base}:`})
-			  AND e.scheduled_local_date > coalesce((
+			  AND e.scheduled_local_date >= coalesce((
 					SELECT max(reset_on) FROM notification_condition_resets
 					WHERE user_id = ${userId} AND base = ${base}
 				), '-infinity'::date)
+		)
+		AND NOT EXISTS (
+			SELECT 1 FROM notification_events e
+			WHERE e.user_id = ${userId}
+			  AND starts_with(e.dedupe_key, ${`${base}:`})
+			  AND e.scheduled_local_date >= ${localDate}::date
 		)
 		ON CONFLICT DO NOTHING`);
 }
@@ -240,8 +250,8 @@ export async function materializeSupportUsedEventsInTransaction(
 	localDate: string,
 ): Promise<{ eventsCreated: number }> {
 	const users = await tx
-		.selectDistinct({ userId: midasAccounts.userId })
-		.from(midasAccounts);
+		.selectDistinct({ userId: incomeSources.userId })
+		.from(incomeSources);
 	const current = localDate.slice(0, 7);
 	const months =
 		Number(localDate.slice(8)) <= 3
@@ -280,25 +290,19 @@ export async function materializeSupportRiskEventsInTransaction(
 		.from(midasAccounts);
 	let eventsCreated = 0;
 	for (const { userId } of users) {
+		// One condition, whichever month: a month leaving the window is not
+		// a new risk. The payload names the first exceeding month.
 		const { months } = await supportOutlook(tx, userId, localDate);
-		const exceeding = months.filter((m) => m.state === "EXCEEDS");
-		for (const m of months) {
-			if (m.state !== "EXCEEDS") {
-				await noteConditionCleared(
-					tx,
-					userId,
-					`SUPPORT_RISK:${m.month}`,
-					localDate,
-				);
-			}
+		const first = months.find((m) => m.state === "EXCEEDS");
+		if (!first) {
+			await noteConditionCleared(tx, userId, "SUPPORT_RISK", localDate);
+			continue;
 		}
-		const first = exceeding[0];
-		if (!first) continue;
 		eventsCreated += await raiseAlertInTransaction(tx, {
 			userId,
 			type: "SUPPORT_CEILING_RISK",
 			subjectId: userId,
-			base: `SUPPORT_RISK:${first.month}`,
+			base: "SUPPORT_RISK",
 			localDate,
 			quietDays: SUPPORT_RISK_QUIET_DAYS,
 			payload: buildSupportRiskPayload(first.month),

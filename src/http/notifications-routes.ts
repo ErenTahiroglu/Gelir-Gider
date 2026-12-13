@@ -173,6 +173,7 @@ notificationsRouter.post("/alert-settings", async (c) => {
 	const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
 	const body: unknown = await c.req.json().catch(() => null);
 	if (
+		!validateStrictQueryParams(c, []) ||
 		!idempotencyKey ||
 		typeof body !== "object" ||
 		body === null ||

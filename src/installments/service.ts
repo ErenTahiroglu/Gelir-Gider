@@ -3,8 +3,10 @@
  * already card debt; the rows only say when the bank bills it. No money moves.
  */
 import { and, desc, eq, sql } from "drizzle-orm";
+import { computeDueDate, computeStatementDate } from "../credit-cards/calendar";
 import type { Database, DatabaseTransaction } from "../db/client";
 import {
+	creditCardRevisions,
 	creditCardStatementRevisions,
 	creditCardStatements,
 	creditCardLiabilityEventRevisions as purchaseRevisions,
@@ -233,6 +235,71 @@ const SAME_BILL_DAYS = 7;
 const daysApart = (a: string, b: string) =>
 	Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 
+/** A statement that is not void has billed what is due at about its date. */
+async function billedCheck(tx: DatabaseTransaction, userId: string) {
+	const statements = currentRevisions(
+		await tx
+			.select({
+				id: creditCardStatementRevisions.statementId,
+				cardId: creditCardStatements.creditCardId,
+				revisionNo: creditCardStatementRevisions.revisionNo,
+				operation: creditCardStatementRevisions.operation,
+				status: creditCardStatementRevisions.status,
+				dueDate: creditCardStatementRevisions.dueDate,
+			})
+			.from(creditCardStatementRevisions)
+			.innerJoin(
+				creditCardStatements,
+				eq(creditCardStatements.id, creditCardStatementRevisions.statementId),
+			)
+			.where(eq(creditCardStatements.userId, userId)),
+		(row) => row.id,
+	).filter((s) => s.status !== "VOID");
+	return (cardId: string, dueDate: string) =>
+		statements.some(
+			(s) =>
+				s.cardId === cardId && daysApart(s.dueDate, dueDate) <= SAME_BILL_DAYS,
+		);
+}
+
+/**
+ * For each card, the first due date from today on that no statement covers yet:
+ * an estimate from the card's statement and due days, for debt with no date.
+ */
+export async function nextUnbilledDueDates(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+): Promise<Map<string, string>> {
+	const billed = await billedCheck(tx, userId);
+	const days = new Map<string, { statementDay: number; dueDay: number }>();
+	for (const row of await tx
+		.select()
+		.from(creditCardRevisions)
+		.where(eq(creditCardRevisions.userId, userId))
+		.orderBy(creditCardRevisions.revisionNo)) {
+		days.set(row.creditCardId, row);
+	}
+	const [year, month] = today.split("-").map(Number) as [number, number];
+	const next = new Map<string, string>();
+	for (const [cardId, card] of days) {
+		// Last month's cycle can still be due after today.
+		for (let step = -1; step < 12 && !next.has(cardId); step++) {
+			const cycle = new Date(Date.UTC(year, month - 1 + step, 1));
+			const due = computeDueDate(
+				computeStatementDate(
+					cycle.getUTCFullYear(),
+					cycle.getUTCMonth() + 1,
+					card.statementDay,
+				),
+				card.dueDay,
+			);
+			if (due >= today && !billed(cardId, due)) next.set(cardId, due);
+		}
+	}
+	return next;
+}
+
 /**
  * What the known rows say falls due, not yet on a statement. A breakdown of
  * card debt: it must never be added to or subtracted from that debt again, and
@@ -270,30 +337,7 @@ export async function upcomingInstallments(
 		.orderBy(schedules.revisionNo)) {
 		latest.set(row.purchaseEventId, row);
 	}
-	// A statement that is not void has billed the row due at about its date.
-	const statements = currentRevisions(
-		await tx
-			.select({
-				id: creditCardStatementRevisions.statementId,
-				cardId: creditCardStatements.creditCardId,
-				revisionNo: creditCardStatementRevisions.revisionNo,
-				operation: creditCardStatementRevisions.operation,
-				status: creditCardStatementRevisions.status,
-				dueDate: creditCardStatementRevisions.dueDate,
-			})
-			.from(creditCardStatementRevisions)
-			.innerJoin(
-				creditCardStatements,
-				eq(creditCardStatements.id, creditCardStatementRevisions.statementId),
-			)
-			.where(eq(creditCardStatements.userId, userId)),
-		(row) => row.id,
-	).filter((s) => s.status !== "VOID");
-	const billed = (cardId: string, dueDate: string) =>
-		statements.some(
-			(s) =>
-				s.cardId === cardId && daysApart(s.dueDate, dueDate) <= SAME_BILL_DAYS,
-		);
+	const billed = await billedCheck(tx, userId);
 
 	const reasons = new Set<string>();
 	const rows: Array<InstallmentRow & { cardId: string }> = [];
@@ -326,13 +370,15 @@ export async function upcomingInstallments(
 			);
 		}
 		const why = new Set(reasons);
+		const capped = new Map<string, bigint>();
 		let total = 0n;
 		for (const [cardId, sum] of byCard) {
 			const debt = unbilledByCard.get(cardId) ?? 0n;
 			// Paid early, for example: these rows will not be billed in full.
 			if (sum > debt) why.add("ROWS_EXCEED_CARD_DEBT");
+			capped.set(cardId, sum < debt ? sum : debt);
 			total += sum < debt ? sum : debt;
 		}
-		return { cents: total, reasons: why };
+		return { cents: total, reasons: why, byCard: capped };
 	};
 }
