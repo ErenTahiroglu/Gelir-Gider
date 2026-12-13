@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/api/errors";
 import * as api from "../src/api/history-api";
 import { HistoryPanel } from "../src/components/imports/HistoryPanel";
 
@@ -91,6 +92,39 @@ describe("history panel", () => {
 		expect(
 			screen.queryByRole("button", { name: "Onayla ve kaydet" }),
 		).toBeNull();
+	});
+
+	it("asks again when another list takes the same days", async () => {
+		const list = (batchId: string) => ({
+			batchId,
+			accountId: "a-1",
+			fileName: null,
+			coverageStart: "2026-01-01",
+			coverageEnd: "2026-01-05",
+			rowCount: 9,
+			withdrawn: false,
+		});
+		vi.mocked(api.addHistoryBatch).mockRejectedValue(
+			new ApiError({
+				status: 409,
+				code: "HISTORY_OVERLAP_NOT_CONFIRMED",
+				message: "Confirm the lists that lose days",
+			}),
+		);
+		open({ batches: [list("b-1")] });
+		await screen.findByRole("button", { name: "Satırlar" });
+		// Another tab saved a list in the meantime; the next read shows it.
+		vi.mocked(api.fetchHistoryBatches).mockResolvedValue({
+			batches: [list("b-1"), list("b-2")],
+		} as never);
+		await paste("05.01.2026;-10,00;Unutulan");
+		const box = screen.getByLabelText("Bu günlerde eski satırlar sayılmasın");
+		fireEvent.click(box);
+		press("Onayla ve kaydet");
+		await waitFor(() => expect(box).not.toBeChecked());
+		expect(
+			screen.getByRole("button", { name: "Onayla ve kaydet" }),
+		).toBeDisabled();
 	});
 
 	it("does not replace older days without a confirmation", async () => {

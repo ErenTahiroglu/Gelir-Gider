@@ -246,6 +246,19 @@ eq(
 	"HISTORY_OVERLAP_NOT_CONFIRMED",
 	"older days are not hidden without a confirmation",
 );
+const active = (await listHistoryBatches(db, USER))
+	.filter((b) => !b.withdrawn)
+	.map((b) => b.batchId);
+eq(
+	await codeOf(() =>
+		addHistoryBatch(db, USER, {
+			...february,
+			replacesBatchIds: active.slice(0, -1),
+		}),
+	),
+	"HISTORY_OVERLAP_NOT_CONFIRMED",
+	"naming only some of the lists is not enough",
+);
 const overlap = await addOver(february);
 eq(await month("2027-02"), ["COVERED", "25.50", "100.00"], "same event once");
 eq(

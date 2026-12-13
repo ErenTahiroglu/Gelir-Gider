@@ -66,7 +66,8 @@ export function HistoryPanel() {
 	const [text, setText] = useState("");
 	const [rows, setRows] = useState<HistoryRowInput[] | null>(null);
 	const [period, setPeriod] = useState({ start: "", end: "" });
-	const [replaces, setReplaces] = useState(false);
+	// The lists the owner saw when they ticked the box.
+	const [confirmed, setConfirmed] = useState<string[]>([]);
 	const [open, setOpen] = useState<string | null>(null);
 	const [withdrawing, setWithdrawing] = useState<string | null>(null);
 
@@ -103,6 +104,8 @@ export function HistoryPanel() {
 			period.start <= b.coverageEnd,
 	);
 
+	const replaces = hidden.every((b) => confirmed.includes(b.batchId));
+
 	function preview(event: React.FormEvent) {
 		event.preventDefault();
 		setRows(null);
@@ -114,7 +117,7 @@ export function HistoryPanel() {
 		setError(null);
 		const days = read.rows.map((r) => r.date).sort();
 		setRows(read.rows);
-		setReplaces(false);
+		setConfirmed([]);
 		setPeriod({ start: days[0] ?? "", end: days.at(-1) ?? "" });
 	}
 
@@ -295,7 +298,7 @@ export function HistoryPanel() {
 							disabled={locked}
 							onChange={(e) => {
 								setPeriod({ ...period, start: e.target.value });
-								setReplaces(false);
+								setConfirmed([]);
 							}}
 						/>
 					</label>
@@ -307,7 +310,7 @@ export function HistoryPanel() {
 							disabled={locked}
 							onChange={(e) => {
 								setPeriod({ ...period, end: e.target.value });
-								setReplaces(false);
+								setConfirmed([]);
 							}}
 						/>
 					</label>
@@ -337,7 +340,11 @@ export function HistoryPanel() {
 									type="checkbox"
 									checked={replaces}
 									disabled={locked}
-									onChange={(e) => setReplaces(e.target.checked)}
+									onChange={(e) =>
+										setConfirmed(
+											e.target.checked ? hidden.map((b) => b.batchId) : [],
+										)
+									}
 								/>
 								Bu günlerde eski satırlar sayılmasın
 							</label>
@@ -346,7 +353,7 @@ export function HistoryPanel() {
 					<button
 						type="button"
 						className="btn btn-primary"
-						disabled={locked || (hidden.length > 0 && !replaces)}
+						disabled={locked || !replaces}
 						onClick={approve}
 					>
 						Onayla ve kaydet
