@@ -44,6 +44,7 @@ const PLAIN: api.DraftPurchase = {
 	purchaseDate: "2026-09-02",
 	amount: "1000.00",
 	merchant: "Plain Shop",
+	remainingAmount: "1000.00",
 	split: null,
 	usedInStatements: [],
 };
@@ -52,11 +53,18 @@ const SHARED: api.DraftPurchase = {
 	purchaseDate: "2026-09-03",
 	amount: "300.00",
 	merchant: "Shared Shop",
+	remainingAmount: "300.00",
 	split: {
 		splitRevisionId: "rev-9",
 		userShareAmount: "200.00",
+		userRemainingAmount: "200.00",
 		participants: [
-			{ personId: "p1", displayName: "Test Person", shareAmount: "100.00" },
+			{
+				personId: "p1",
+				displayName: "Test Person",
+				shareAmount: "100.00",
+				remainingAmount: "100.00",
+			},
 		],
 	},
 	usedInStatements: [],
@@ -523,6 +531,73 @@ describe("ReconciliationPanel concurrent changes", () => {
 		fail = false;
 		click(/yeniden dene/i);
 		await screen.findByRole("checkbox", { name: /Old Shop/ });
+	});
+
+	it("fills only what other statements have left free", async () => {
+		vi.mocked(api.fetchReconciliationDraft).mockResolvedValue(
+			draft({
+				purchases: [
+					{
+						...PLAIN,
+						remainingAmount: "400.00",
+						usedInStatements: ["2026-08"],
+					},
+					{
+						...SHARED,
+						split: {
+							...(SHARED.split as NonNullable<api.DraftPurchase["split"]>),
+							userRemainingAmount: "150.00",
+							participants: [
+								{
+									personId: "p1",
+									displayName: "Test Person",
+									shareAmount: "100.00",
+									remainingAmount: "0.00",
+								},
+							],
+						},
+					},
+				],
+			}),
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Plain Shop/ });
+		pick("Plain Shop");
+		pick("Shared Shop");
+		const [plain, mine, theirs] = screen.getAllByRole("button", {
+			name: /tamamını yaz/i,
+		}) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+		fireEvent.click(plain);
+		fireEvent.click(mine);
+		const value = (label: RegExp) =>
+			(screen.getByLabelText(label) as HTMLInputElement).value;
+		expect(value(/Plain Shop.*kendi payım/i)).toBe("400,00");
+		expect(value(/Shared Shop.*kendi payım/i)).toBe("150,00");
+		expect(theirs.disabled).toBe(true);
+		expect(screen.getByText(/2026-08 ekstresinde/).textContent).toMatch(
+			/Kalan: .*400,00/,
+		);
+	});
+
+	it("names the statement that already holds the purchase after a refusal", async () => {
+		vi.mocked(api.fetchReconciliationDraft).mockResolvedValue(
+			draft({
+				statementAmount: "1000.00",
+				purchases: [{ ...PLAIN, usedInStatements: ["2026-08"] }],
+			}),
+		);
+		vi.mocked(api.saveReconciliation).mockRejectedValueOnce(
+			new ApiError({
+				status: 409,
+				code: "CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED",
+				message: "Statement lines exceed the purchase amount",
+			}),
+		);
+		panel();
+		await enterAll();
+		click(/mutabakatı kaydet/i);
+		const error = await screen.findByTestId("reconciliation-error");
+		expect(error.textContent).toMatch(/Plain Shop \(2026-09-02\): 2026-08/);
 	});
 
 	it("explains an over-allocation in Turkish", async () => {

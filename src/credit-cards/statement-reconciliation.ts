@@ -26,6 +26,7 @@ import {
 } from "../db/schema/credit-cards";
 import { personRevisions } from "../db/schema/people";
 import {
+	formatCentsToMoney,
 	parseAggregateMoneyString,
 	parsePositiveMoneyString,
 } from "../ledger/money";
@@ -618,6 +619,22 @@ interface LiveAllocation {
 	cycle: string;
 }
 
+/** One owner's lines on the active split; `personId` null is the user. */
+function ownerLines<
+	T extends { personId?: string | null; splitRevisionId: string | null },
+>(lines: T[], splitRevisionId: string, personId: string | null): T[] {
+	// Lines from before this split are stale already. Counting them against
+	// the new shares would block the correction of every one of them.
+	return lines.filter(
+		(l) =>
+			l.splitRevisionId === splitRevisionId &&
+			(l.personId ?? null) === personId,
+	);
+}
+
+const sumCents = (lines: { cents: bigint }[]): bigint =>
+	lines.reduce((sum, l) => sum + l.cents, 0n);
+
 /** Latest revision per key; with `asOf`, the one effective at that time. */
 function revisionPerKey<T extends { revisionNo: number; occurredAt: Date }>(
 	rows: T[],
@@ -785,16 +802,21 @@ async function assertPurchaseAllocationLimit(
 		const all = [
 			...lines
 				.filter((l) => l.eventId === eventId)
-				.map((l) => ({ ...l, cents: l.amountCents })),
+				.map((l) => ({
+					personId: l.personId ?? null,
+					splitRevisionId: l.purchaseSplitRevisionId ?? null,
+					cents: l.amountCents,
+				})),
 			...elsewhere
 				.filter((e) => e.eventId === eventId)
 				.map((e) => ({
-					...e,
+					personId: e.personId,
+					splitRevisionId: e.splitRevisionId,
 					cents: parsePositiveMoneyString(e.amount).cents,
 				})),
 		];
 		const check = (limit: bigint, used: typeof all, what: string): void => {
-			const total = used.reduce((sum, l) => sum + l.cents, 0n);
+			const total = sumCents(used);
 			if (total > limit) {
 				throw new CreditCardError(
 					"CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED",
@@ -814,17 +836,13 @@ async function assertPurchaseAllocationLimit(
 
 		const split = await activeSplitForPurchase(db, eventId);
 		if (!split) continue;
-		// Lines from before this split are stale already. Counting them against
-		// the new shares would block the correction of every one of them.
-		const onSplit = all.filter(
-			(l) =>
-				("splitRevisionId" in l
-					? l.splitRevisionId
-					: l.purchaseSplitRevisionId) === split.splitRevisionId,
-		);
 		// Only owners named in this reconciliation; others are not being written.
 		for (const line of lines.filter((l) => l.eventId === eventId)) {
-			const mine = onSplit.filter((l) => l.personId === line.personId);
+			const mine = ownerLines(
+				all,
+				split.splitRevisionId,
+				line.personId ?? null,
+			);
 			check(
 				line.personId
 					? (split.participantShares.get(line.personId) ?? 0n)
@@ -1731,14 +1749,22 @@ export interface ReconciliationDraftPurchase {
 	purchaseDate: string;
 	amount: string;
 	merchant: string | null;
+	/**
+	 * What other statements' current lines leave free. The write check is
+	 * authoritative; this can be out of date by the time of a save.
+	 */
+	remainingAmount: string;
 	/** null = no active split; the purchase is wholly the user's. */
 	split: {
 		splitRevisionId: string;
 		userShareAmount: string;
+		/** Each owner's remainder, never more than the purchase's. */
+		userRemainingAmount: string;
 		participants: {
 			personId: string;
 			displayName: string;
 			shareAmount: string;
+			remainingAmount: string;
 		}[];
 	} | null;
 	/** "YYYY-MM" of other statements whose reconciliation names this purchase. */
@@ -1754,6 +1780,17 @@ export interface StatementReconciliationDraft {
 	nextCursor: PurchaseCursor | null;
 }
 
+/** The active split of a purchase, before amounts used elsewhere. */
+interface DraftSplit {
+	splitRevisionId: string;
+	userShareAmount: string;
+	participants: {
+		personId: string;
+		displayName: string;
+		shareAmount: string;
+	}[];
+}
+
 /**
  * Active (latest, non-VOID, sealed) split evidence for many purchases in a
  * fixed number of queries. Same rule as `activeSplitForPurchase`; an unsealed
@@ -1762,11 +1799,8 @@ export interface StatementReconciliationDraft {
 async function draftSplitsFor(
 	db: Database,
 	eventIds: string[],
-): Promise<Map<string, NonNullable<ReconciliationDraftPurchase["split"]>>> {
-	const out = new Map<
-		string,
-		NonNullable<ReconciliationDraftPurchase["split"]>
-	>();
+): Promise<Map<string, DraftSplit>> {
+	const out = new Map<string, DraftSplit>();
 	if (eventIds.length === 0) return out;
 
 	const rows = await db
@@ -1900,26 +1934,46 @@ export async function getStatementReconciliationDraft(params: {
 	const last = listed.at(-1);
 	const eventIds = listed.map((p) => p.eventId);
 	const splits = await draftSplitsFor(db, eventIds);
-	const usedIn = new Map<string, string[]>();
-	for (const a of await liveAllocationsElsewhere(
+	const elsewhere = await liveAllocationsElsewhere(
 		db,
 		userId,
 		statementId,
 		eventIds,
-	)) {
-		const seen = usedIn.get(a.eventId) ?? [];
-		if (!seen.includes(a.cycle)) {
-			usedIn.set(a.eventId, [...seen, a.cycle].sort());
-		}
-	}
-	const purchases: ReconciliationDraftPurchase[] = listed.map((p) => ({
-		eventId: p.eventId,
-		purchaseDate: p.purchaseDate as string,
-		amount: p.amount,
-		merchant: p.merchant,
-		split: splits.get(p.eventId) ?? null,
-		usedInStatements: usedIn.get(p.eventId) ?? [],
-	}));
+	);
+	const purchases: ReconciliationDraftPurchase[] = listed.map((p) => {
+		const used = elsewhere
+			.filter((a) => a.eventId === p.eventId)
+			.map((a) => ({ ...a, cents: parsePositiveMoneyString(a.amount).cents }));
+		const left = (limit: bigint, taken: bigint): bigint =>
+			limit > taken ? limit - taken : 0n;
+		const free = left(parsePositiveMoneyString(p.amount).cents, sumCents(used));
+		const split = splits.get(p.eventId);
+		const ownerFree = (share: string, personId: string | null): string => {
+			const mine = left(
+				parseAggregateMoneyString(share).cents,
+				sumCents(ownerLines(used, split?.splitRevisionId ?? "", personId)),
+			);
+			return formatCentsToMoney(mine < free ? mine : free);
+		};
+		return {
+			eventId: p.eventId,
+			purchaseDate: p.purchaseDate as string,
+			amount: p.amount,
+			merchant: p.merchant,
+			remainingAmount: formatCentsToMoney(free),
+			split: split
+				? {
+						...split,
+						userRemainingAmount: ownerFree(split.userShareAmount, null),
+						participants: split.participants.map((x) => ({
+							...x,
+							remainingAmount: ownerFree(x.shareAmount, x.personId),
+						})),
+					}
+				: null,
+			usedInStatements: [...new Set(used.map((a) => a.cycle))].sort(),
+		};
+	});
 
 	return {
 		statementRevisionId: stmtRev.id,

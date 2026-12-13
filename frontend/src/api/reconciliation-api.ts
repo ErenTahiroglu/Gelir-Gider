@@ -45,13 +45,17 @@ export interface DraftPurchase {
 	purchaseDate: string;
 	amount: string;
 	merchant: string | null;
+	/** What other statements have left free. The server checks again on save. */
+	remainingAmount: string;
 	split: {
 		splitRevisionId: string;
 		userShareAmount: string;
+		userRemainingAmount: string;
 		participants: {
 			personId: string;
 			displayName: string;
 			shareAmount: string;
+			remainingAmount: string;
 		}[];
 	} | null;
 	usedInStatements: string[];

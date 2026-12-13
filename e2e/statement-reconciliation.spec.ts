@@ -132,11 +132,18 @@ test.describe("Statement reconciliation (S1c)", () => {
 			.click();
 		await page.getByRole("checkbox", { name: /Kırtasiye/ }).check();
 		await expect(page.getByText(/ekstresinde de kullanılmış/)).toBeVisible();
-		await page.getByRole("button", { name: "Tamamını yaz" }).click();
-		await save.click();
-		await expect(page.getByTestId("reconciliation-error")).toContainText(
-			"harcama tutarını aşıyor",
+		// nothing is left to take, and the server still refuses a typed amount
+		await expect(page.getByText(/ekstresinde de kullanılmış/)).toContainText(
+			/Kalan: .*0,00/,
 		);
+		await expect(
+			page.getByRole("button", { name: "Tamamını yaz" }),
+		).toBeDisabled();
+		await page.getByLabel(/Kırtasiye.*kendi payım/).fill("120,50");
+		await save.click();
+		const refusal = page.getByTestId("reconciliation-error");
+		await expect(refusal).toContainText("harcama tutarını aşıyor");
+		await expect(refusal).toContainText(/Kırtasiye \(.*\): \d{4}-\d{2} ekstresinde/);
 		await load(page);
 		await expect(status).toHaveText("Henüz mutabık değil");
 

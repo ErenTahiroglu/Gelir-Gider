@@ -117,6 +117,7 @@ function purchaseFields(p: DraftPurchase) {
 						id: `${p.eventId}:`,
 						label: "kendi payım",
 						full: p.split ? p.split.userShareAmount : p.amount,
+						free: p.split ? p.split.userRemainingAmount : p.remainingAmount,
 						component: { ownership: "PERSONAL" as const, ...link },
 					},
 				]
@@ -125,6 +126,7 @@ function purchaseFields(p: DraftPurchase) {
 			id: `${p.eventId}:${x.personId}`,
 			label: x.displayName,
 			full: x.shareAmount,
+			free: x.remainingAmount,
 			component: {
 				ownership: "EXTERNAL_PERSON" as const,
 				personId: x.personId,
@@ -397,6 +399,7 @@ function ReconciliationForm({
 								<p className="text-sm text-secondary">
 									Bu harcama {p.usedInStatements.join(", ")} ekstresinde de
 									kullanılmış. Ekstrelerdeki toplam, harcama tutarını aşamaz.
+									Kalan: {formatMoneyToTry(p.remainingAmount)}
 								</p>
 							) : null}
 							{open
@@ -427,10 +430,11 @@ function ReconciliationForm({
 											<button
 												type="button"
 												className="btn btn-sm btn-secondary"
+												disabled={parseMoneyToCents(field.free) === 0n}
 												onClick={() =>
 													setAmounts((m) => ({
 														...m,
-														[field.id]: field.full.replace(".", ","),
+														[field.id]: field.free.replace(".", ","),
 													}))
 												}
 											>
@@ -663,6 +667,20 @@ function ReconciliationForm({
 				>
 					{saveErrorText(save.error)} Güncel bilgileri kontrol edip tekrar
 					deneyin.
+					{save.error instanceof ApiError &&
+					save.error.code ===
+						"CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED"
+						? purchases
+								.filter(
+									(p) => p.eventId in selected && p.usedInStatements.length,
+								)
+								.map((p) => (
+									<div key={p.eventId}>
+										{purchaseName(p)}: {p.usedInStatements.join(", ")}{" "}
+										ekstresinde kullanılmış.
+									</div>
+								))
+						: null}
 				</div>
 			) : null}
 		</form>

@@ -263,7 +263,15 @@ eq(
 eq(shared?.split?.userShareAmount, "200.00", "draft: user share");
 eq(
 	shared?.split?.participants,
-	[{ personId, displayName: "Test Person", shareAmount: "100.00" }],
+	[
+		{
+			personId,
+			displayName: "Test Person",
+			shareAmount: "100.00",
+			// nothing is used on another statement yet
+			remainingAmount: "100.00",
+		},
+	],
 	"draft: participants",
 );
 eq(draft.nextCursor, null, "draft: one page holds the whole list");

@@ -515,6 +515,132 @@ eq(
 	"as of a time before the correction, the other statement is still over-claimed",
 );
 
+// What the draft says is still free to allocate on a statement.
+const free = async (s: Statement, eventId: string) => {
+	const d = await getStatementReconciliationDraft({
+		db,
+		userId: USER,
+		cardId,
+		statementId: s.statementId,
+	});
+	const p = d.purchases.find((x) => x.eventId === eventId);
+	return [
+		p?.remainingAmount,
+		p?.split?.userRemainingAmount ?? null,
+		p?.split?.participants[0]?.remainingAmount ?? null,
+	];
+};
+
+const rows = await purchase("900.00", "rows");
+const r1 = await statement("300.00");
+const r2 = await statement("600.00");
+await reconcile(r1, [own(rows, "300.00")]);
+eq(
+	[await free(r2, rows), await free(r1, rows)],
+	[
+		["600.00", null, null],
+		["900.00", null, null],
+	],
+	"the remainder leaves out other statements' rows, not this one's",
+);
+await reconcile(r1, [own(rows, "100.00"), {
+	componentType: "ADJUSTMENT",
+	amount: "200.00",
+	ownership: "PERSONAL",
+	adjustmentKind: "OTHER",
+}], 1);
+eq(
+	await free(r2, rows),
+	["800.00", null, null],
+	"a superseded revision no longer counts",
+);
+
+const share = await recordSharedCreditCardPurchase({
+	db,
+	userId: USER,
+	cardId,
+	amount: "300.00",
+	purchaseCategory: "DISCRETIONARY_SPEND",
+	merchant: "Shared rest",
+	occurredAt: at("2026-09-03T09:00:00Z"),
+	purchaseIdempotencyKey: "share-rest",
+	splitMethod: "MANUAL",
+	participants: [{ personId, shareAmount: "100.00" }],
+	splitIdempotencyKey: "share-rest-split",
+});
+const h1 = await statement("130.00");
+const h2 = await statement("170.00");
+const shareSplit = (
+	await getStatementReconciliationDraft({
+		db,
+		userId: USER,
+		cardId,
+		statementId: h1.statementId,
+	})
+).purchases.find((p) => p.eventId === share.purchase.eventId)?.split
+	?.splitRevisionId;
+await reconcile(h1, [
+	{
+		componentType: "PURCHASE",
+		amount: "50.00",
+		ownership: "PERSONAL",
+		purchaseEventId: share.purchase.eventId,
+		purchaseSplitRevisionId: shareSplit,
+	},
+	{
+		componentType: "PURCHASE",
+		amount: "80.00",
+		ownership: "EXTERNAL_PERSON",
+		personId,
+		purchaseEventId: share.purchase.eventId,
+		purchaseSplitRevisionId: shareSplit,
+	},
+]);
+eq(
+	await free(h2, share.purchase.eventId),
+	["170.00", "150.00", "20.00"],
+	"each owner's remainder is that owner's share less what is used",
+);
+
+const cut = await purchase("100.00", "cut");
+const c1 = await statement("60.00");
+const c2 = await statement("10.00");
+await reconcile(c1, [own(cut, "60.00")]);
+await updateCreditCardPurchase({
+	db,
+	userId: USER,
+	eventId: cut,
+	expectedRevisionNo: 1,
+	amount: "50.00",
+	purchaseCategory: "DISCRETIONARY_SPEND",
+	occurredAt: at("2028-02-01T09:00:00Z"),
+	idempotencyKey: "edit-cut",
+});
+eq(
+	await free(c2, cut),
+	["0.00", null, null],
+	"an edited-down purchase has nothing free, never a negative amount",
+);
+
+const before = await purchase("300.00", "off-split");
+const o1 = await statement("150.00");
+const o2 = await statement("150.00");
+await reconcile(o1, [own(before, "150.00")]);
+await createCreditCardPurchaseSplit({
+	db,
+	userId: USER,
+	purchaseEventId: before,
+	method: "MANUAL",
+	participants: [{ personId, shareAmount: "100.00" }],
+	occurredAt: at("2028-01-05T09:00:00Z"),
+	idempotencyKey: "off-split",
+});
+eq(
+	await free(o2, before),
+	["150.00", "150.00", "100.00"],
+	"rows from before a split use the purchase but no owner's share",
+);
+
 await pg.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);
