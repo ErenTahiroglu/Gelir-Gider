@@ -614,6 +614,8 @@ All routes require session authentication (`__Host-gg_session` cookie) with user
   - Returns `{ readiness: { statementId, cardId, statementAmount, cardLiabilityBalance, reservePlacement ("MIDAS_FUND"|"OUTSIDE_MIDAS"), reserveAmount, liabilityCoverage ("READY"|"SHORTFALL"), liabilityAfterPayment } }`.
 - **`GET /credit-cards/:cardId/statements/:id/reconciliation`**: Stored component decomposition. Optional `?asOf=` timestamp query.
   - Returns `{ reconciliation: { statementId, status, revisionNo, statementRevisionId, reconciledStatementAmount, staleReason, components, personalAmount, externalAmountsByPerson } }`.
+- **`GET /credit-cards/:cardId/statements/:id/reconciliation/draft`**: Read only. The ids a new reconciliation must name.
+  - Returns `{ draft: { statementRevisionId, statementAmount, purchases: [{ eventId, purchaseDate, amount, merchant, split: { splitRevisionId, userShareAmount, participants } | null, usedInStatements }], purchasesTruncated } }`. Lists the newest 100 posted purchases of the card; it assigns none to the statement.
 - **`POST /credit-cards/:cardId/statements/:id/reconcile`**: Persist explicit statement reconciliation mutation.
   - Header: `Idempotency-Key` (required).
   - Body (closed): `{ statementRevisionId, components: [ { componentNo, componentType ("PURCHASE"|"ADJUSTMENT"), amount, ownership ("PERSONAL"|"EXTERNAL_PERSON"), personId?, purchaseEventId?, purchaseSplitRevisionId?, adjustmentKind?, note? } ], expectedRevisionNo?, occurredAt? }`

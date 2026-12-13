@@ -7,7 +7,7 @@
  *   - Actions: Pay (OPEN), Edit (OPEN), Void (OPEN), Reopen (PAID)
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Edit3 } from "lucide-react";
 import { useState } from "react";
@@ -17,6 +17,7 @@ import {
 	fetchStatementReadiness,
 } from "../../../api/credit-cards-api";
 import { formatMoneyToTry } from "../../../lib/money";
+import { ReconciliationPanel } from "./ReconciliationPanel";
 import { StatementForm } from "./StatementForm";
 import { StatementPayModal } from "./StatementPayModal";
 import { StatementReopenModal } from "./StatementReopenModal";
@@ -32,6 +33,7 @@ export function StatementDetailPage({
 	statementId,
 }: StatementDetailPageProps) {
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 
 	const [isEditing, setIsEditing] = useState<boolean>(false);
 	const [isPayOpen, setIsPayOpen] = useState<boolean>(false);
@@ -156,7 +158,15 @@ export function StatementDetailPage({
 						cardId={cardId}
 						statementId={statementId}
 						statement={statement}
-						onSuccess={() => setIsEditing(false)}
+						onSuccess={() => {
+							setIsEditing(false);
+							// The amount may have changed under the reconciliation.
+							for (const key of ["reconciliation", "reconciliation-draft"]) {
+								void queryClient.invalidateQueries({
+									queryKey: [key, cardId, statementId],
+								});
+							}
+						}}
 						onCancel={() => setIsEditing(false)}
 					/>
 				</div>
@@ -519,6 +529,13 @@ export function StatementDetailPage({
 							</button>
 						</div>
 					)}
+				</div>
+			)}
+
+			{/* Outside the edit switch, so entered lines survive editing the statement. */}
+			{statement.status !== "VOID" && (
+				<div style={{ marginTop: "1.5rem" }}>
+					<ReconciliationPanel cardId={cardId} statementId={statementId} />
 				</div>
 			)}
 

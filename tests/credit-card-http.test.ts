@@ -108,6 +108,10 @@ describe("Credit Cards Product HTTP Surface (Checkpoint 7B.3)", () => {
 				method: "POST",
 			},
 			{
+				path: `/credit-cards/${CARD_ID}/statements/${STMT_ID}/reconciliation/draft`,
+				method: "GET",
+			},
+			{
 				path: `/credit-cards/${CARD_ID}/statements/${STMT_ID}/reconcile/void`,
 				method: "POST",
 			},
@@ -832,6 +836,50 @@ describe("Credit Cards Product HTTP Surface (Checkpoint 7B.3)", () => {
 			const body = (await res.json()) as JsonAny;
 			expect(body.readiness.liabilityCoverage).toBe("READY");
 			expect(body.readiness.statementAmount).toBe("1250.00");
+		});
+
+		const getDraft = () =>
+			app.request(
+				`/credit-cards/${CARD_ID}/statements/${STMT_ID}/reconciliation/draft`,
+				{ headers: { Cookie: COOKIE } },
+				mockEnv,
+			);
+
+		it("GET .../reconciliation/draft returns the draft for the session user's card", async () => {
+			const draft = {
+				statementRevisionId: STMT_ID,
+				statementAmount: "1250.00",
+				purchases: [],
+				purchasesTruncated: false,
+			};
+			const spy = vi
+				.spyOn(reconModule, "getStatementReconciliationDraft")
+				.mockResolvedValueOnce(draft);
+			const res = await getDraft();
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ draft });
+			expect(spy.mock.calls[0]?.[0]).toMatchObject({
+				userId: U1,
+				cardId: CARD_ID,
+				statementId: STMT_ID,
+			});
+		});
+
+		it("GET .../reconciliation/draft maps a missing statement to 404 without internal text", async () => {
+			vi.spyOn(
+				reconModule,
+				"getStatementReconciliationDraft",
+			).mockRejectedValueOnce(
+				new CreditCardError(
+					"CREDIT_CARD_STATEMENT_NOT_FOUND",
+					"statement internal-detail not found",
+				),
+			);
+			const res = await getDraft();
+			expect(res.status).toBe(404);
+			const text = await res.text();
+			expect(text).toContain("CREDIT_CARD_STATEMENT_NOT_FOUND");
+			expect(text).not.toContain("internal-detail");
 		});
 
 		it("POST /credit-cards/:cardId/statements/:id/reconcile stores explicit decomposition", async () => {

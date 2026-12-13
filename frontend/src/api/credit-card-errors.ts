@@ -73,6 +73,12 @@ export function mapCreditCardError(err: unknown): string {
 				return "Kart yükümlülüğü ekstre tutarını karşılamıyor.";
 			case "CREDIT_CARD_PAYMENT_CONFLICT":
 				return "Ödeme işlemi sırasında bir çakışma oluştu.";
+			case "CREDIT_CARD_STATEMENT_RECONCILIATION_NOT_BALANCED":
+				return "Satırların toplamı ekstre tutarına eşit değil.";
+			case "CREDIT_CARD_STATEMENT_RECONCILIATION_CONFLICT":
+				return "Ekstre, harcama veya mutabakat kaydı değişmiş.";
+			case "CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT":
+				return "Bu istek daha önce farklı bilgilerle gönderilmiş.";
 			case "CREDIT_CARD_IDEMPOTENCY_CONFLICT":
 				return "Bu işlem daha önce farklı bilgilerle gönderilmiş. Lütfen formu gözden geçirin.";
 			case "CREDIT_CARD_PURCHASE_NOT_ACTIVE":

@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { Database, DatabaseOrTransaction } from "../db/client";
 import { effectiveRevisionAsOf } from "../db/effective-revision";
 import { creditCardLiabilityEventRevisions } from "../db/schema/credit-card-ledger";
@@ -24,6 +24,7 @@ import {
 	creditCardStatementRevisions,
 	creditCardStatements,
 } from "../db/schema/credit-cards";
+import { personRevisions } from "../db/schema/people";
 import {
 	parseAggregateMoneyString,
 	parsePositiveMoneyString,
@@ -31,6 +32,7 @@ import {
 import { validateCcCanonicalUuid } from "./calendar";
 import { CreditCardError } from "./errors";
 import { resolveAuthoritativePurchaseSplitAsOf } from "./purchase-split-read";
+import { listCreditCardPurchases } from "./purchases";
 import {
 	calculateStatementReconciliationRevisionFingerprint,
 	type ReconciliationComponentFingerprintInput,
@@ -47,6 +49,7 @@ import {
  * `reconcileStatement`  -- CREATE (rev #1) or SUPERSEDE (rev n+1) + seal, atomically
  * `voidStatementReconciliation` -- append a terminal VOID revision
  * `getStatementReconciliation`  -- effective status + authoritative components
+ * `getStatementReconciliationDraft` -- the ids a new reconciliation must name
  */
 
 // ============================================================================
@@ -1398,5 +1401,305 @@ export async function getStatementReconciliationAsOf(params: {
 		components,
 		personalCents,
 		externalByPerson,
+	};
+}
+
+// ============================================================================
+// getStatementReconciliationDraft -- read only
+// ============================================================================
+
+const DRAFT_PURCHASE_LIMIT = 100;
+
+export interface ReconciliationDraftPurchase {
+	eventId: string;
+	purchaseDate: string;
+	amount: string;
+	merchant: string | null;
+	/** null = no active split; the purchase is wholly the user's. */
+	split: {
+		splitRevisionId: string;
+		userShareAmount: string;
+		participants: {
+			personId: string;
+			displayName: string;
+			shareAmount: string;
+		}[];
+	} | null;
+	/** "YYYY-MM" of other statements whose reconciliation names this purchase. */
+	usedInStatements: string[];
+}
+
+export interface StatementReconciliationDraft {
+	statementRevisionId: string;
+	statementAmount: string;
+	/** Newest posted purchases of the card. No assignment to a statement is implied. */
+	purchases: ReconciliationDraftPurchase[];
+	purchasesTruncated: boolean;
+}
+
+/**
+ * Active (latest, non-VOID, sealed) split evidence for many purchases in a
+ * fixed number of queries. Same rule as `activeSplitForPurchase`; an unsealed
+ * revision is omitted because `reconcileStatement` would refuse it.
+ */
+async function draftSplitsFor(
+	db: Database,
+	eventIds: string[],
+): Promise<Map<string, NonNullable<ReconciliationDraftPurchase["split"]>>> {
+	const out = new Map<
+		string,
+		NonNullable<ReconciliationDraftPurchase["split"]>
+	>();
+	if (eventIds.length === 0) return out;
+
+	const rows = await db
+		.select({
+			eventId: creditCardPurchaseSplits.purchaseEventId,
+			splitId: creditCardPurchaseSplits.id,
+			revisionId: creditCardPurchaseSplitRevisions.id,
+			revisionNo: creditCardPurchaseSplitRevisions.revisionNo,
+			operation: creditCardPurchaseSplitRevisions.operation,
+			userShare: creditCardPurchaseSplitRevisions.userShareAmount,
+			sealedId: creditCardPurchaseSplitRevisionSeals.splitRevisionId,
+		})
+		.from(creditCardPurchaseSplits)
+		.innerJoin(
+			creditCardPurchaseSplitRevisions,
+			eq(creditCardPurchaseSplitRevisions.splitId, creditCardPurchaseSplits.id),
+		)
+		.leftJoin(
+			creditCardPurchaseSplitRevisionSeals,
+			eq(
+				creditCardPurchaseSplitRevisionSeals.splitRevisionId,
+				creditCardPurchaseSplitRevisions.id,
+			),
+		)
+		.where(inArray(creditCardPurchaseSplits.purchaseEventId, eventIds));
+	const latest = new Map<string, (typeof rows)[number]>();
+	for (const r of rows) {
+		const seen = latest.get(r.splitId);
+		if (!seen || r.revisionNo > seen.revisionNo) latest.set(r.splitId, r);
+	}
+	const active = [...latest.values()].filter(
+		(r) => r.operation !== "VOID" && r.sealedId,
+	);
+	if (active.length === 0) return out;
+
+	const items = await db
+		.select({
+			revisionId: creditCardPurchaseSplitRevisionItems.splitRevisionId,
+			personId: creditCardPurchaseSplitRevisionItems.personId,
+			shareAmount: creditCardPurchaseSplitRevisionItems.shareAmount,
+		})
+		.from(creditCardPurchaseSplitRevisionItems)
+		.where(
+			inArray(
+				creditCardPurchaseSplitRevisionItems.splitRevisionId,
+				active.map((r) => r.revisionId),
+			),
+		)
+		.orderBy(creditCardPurchaseSplitRevisionItems.personId);
+	const names = new Map<string, { no: number; name: string }>();
+	const personIds = [...new Set(items.map((i) => i.personId))];
+	if (personIds.length > 0) {
+		for (const r of await db
+			.select({
+				personId: personRevisions.personId,
+				no: personRevisions.revisionNo,
+				name: personRevisions.displayName,
+			})
+			.from(personRevisions)
+			.where(inArray(personRevisions.personId, personIds))) {
+			const seen = names.get(r.personId);
+			if (!seen || r.no > seen.no) names.set(r.personId, r);
+		}
+	}
+
+	for (const r of active) {
+		out.set(r.eventId, {
+			splitRevisionId: r.revisionId,
+			userShareAmount: r.userShare,
+			participants: items
+				.filter((i) => i.revisionId === r.revisionId)
+				.map((i) => ({
+					personId: i.personId,
+					displayName: names.get(i.personId)?.name ?? "",
+					shareAmount: i.shareAmount,
+				})),
+		});
+	}
+	return out;
+}
+
+/**
+ * Cycles of the user's OTHER statements whose latest reconciliation names one
+ * of these purchases. Informational: instalments make repeats legitimate.
+ */
+async function otherStatementsUsing(
+	db: Database,
+	userId: string,
+	statementId: string,
+	eventIds: string[],
+): Promise<Map<string, string[]>> {
+	const out = new Map<string, string[]>();
+	if (eventIds.length === 0) return out;
+
+	const hits = await db
+		.select({
+			eventId: creditCardStatementReconciliationComponents.purchaseEventId,
+			revisionId: creditCardStatementReconciliationRevisions.id,
+			anchorId: creditCardStatementReconciliations.id,
+			statementId: creditCardStatements.id,
+			year: creditCardStatements.cycleYear,
+			month: creditCardStatements.cycleMonth,
+		})
+		.from(creditCardStatementReconciliationComponents)
+		.innerJoin(
+			creditCardStatementReconciliationRevisions,
+			eq(
+				creditCardStatementReconciliationRevisions.id,
+				creditCardStatementReconciliationComponents.reconciliationRevisionId,
+			),
+		)
+		.innerJoin(
+			creditCardStatementReconciliations,
+			eq(
+				creditCardStatementReconciliations.id,
+				creditCardStatementReconciliationRevisions.reconciliationId,
+			),
+		)
+		.innerJoin(
+			creditCardStatements,
+			eq(
+				creditCardStatements.id,
+				creditCardStatementReconciliations.statementId,
+			),
+		)
+		.where(
+			and(
+				eq(creditCardStatementReconciliations.userId, userId),
+				ne(creditCardStatements.id, statementId),
+				inArray(
+					creditCardStatementReconciliationComponents.purchaseEventId,
+					eventIds,
+				),
+			),
+		);
+	if (hits.length === 0) return out;
+
+	// Only the latest revision of each reconciliation counts.
+	const revisions = await db
+		.select({
+			id: creditCardStatementReconciliationRevisions.id,
+			anchorId: creditCardStatementReconciliationRevisions.reconciliationId,
+			no: creditCardStatementReconciliationRevisions.revisionNo,
+		})
+		.from(creditCardStatementReconciliationRevisions)
+		.where(
+			inArray(
+				creditCardStatementReconciliationRevisions.reconciliationId,
+				hits.map((h) => h.anchorId),
+			),
+		);
+	const latest = new Map<string, { id: string; no: number }>();
+	for (const r of revisions) {
+		const seen = latest.get(r.anchorId);
+		if (!seen || r.no > seen.no) latest.set(r.anchorId, r);
+	}
+
+	// A VOID statement is not budgeted, so its record is not a second use.
+	const statementRevisions = await db
+		.select({
+			statementId: creditCardStatementRevisions.statementId,
+			no: creditCardStatementRevisions.revisionNo,
+			status: creditCardStatementRevisions.status,
+		})
+		.from(creditCardStatementRevisions)
+		.where(
+			inArray(
+				creditCardStatementRevisions.statementId,
+				hits.map((h) => h.statementId),
+			),
+		);
+	const current = new Map<string, { no: number; status: string }>();
+	for (const r of statementRevisions) {
+		const seen = current.get(r.statementId);
+		if (!seen || r.no > seen.no) current.set(r.statementId, r);
+	}
+
+	for (const h of hits) {
+		if (!h.eventId || latest.get(h.anchorId)?.id !== h.revisionId) continue;
+		if (current.get(h.statementId)?.status === "VOID") continue;
+		const cycle = `${h.year}-${String(h.month).padStart(2, "0")}`;
+		const seen = out.get(h.eventId) ?? [];
+		if (!seen.includes(cycle)) out.set(h.eventId, [...seen, cycle].sort());
+	}
+	return out;
+}
+
+/**
+ * The evidence a user can choose from when reconciling a statement. It names
+ * ids only; it proposes no components and no amounts for the statement.
+ */
+export async function getStatementReconciliationDraft(params: {
+	db: Database;
+	userId: string;
+	cardId: string;
+	statementId: string;
+}): Promise<StatementReconciliationDraft> {
+	const { db } = params;
+	const userId = validateCcCanonicalUuid(params.userId, "userId");
+	const cardId = validateCcCanonicalUuid(params.cardId, "cardId");
+	const statementId = validateCcCanonicalUuid(
+		params.statementId,
+		"statementId",
+	);
+
+	const [stmt] = await db
+		.select({ id: creditCardStatements.id })
+		.from(creditCardStatements)
+		.where(
+			and(
+				eq(creditCardStatements.id, statementId),
+				eq(creditCardStatements.userId, userId),
+				eq(creditCardStatements.creditCardId, cardId),
+			),
+		)
+		.limit(1);
+	const stmtRev = stmt && (await latestStatementRevision(db, statementId));
+	if (!stmtRev) {
+		throw new CreditCardError(
+			"CREDIT_CARD_STATEMENT_NOT_FOUND",
+			`statement "${statementId}" not found`,
+		);
+	}
+
+	const rows = await listCreditCardPurchases({
+		db,
+		userId,
+		cardId,
+		eventType: "PURCHASE",
+		status: "POSTED",
+		limit: DRAFT_PURCHASE_LIMIT + 1,
+	});
+	const listed = rows.slice(0, DRAFT_PURCHASE_LIMIT);
+
+	const eventIds = listed.map((p) => p.eventId);
+	const splits = await draftSplitsFor(db, eventIds);
+	const usedIn = await otherStatementsUsing(db, userId, statementId, eventIds);
+	const purchases: ReconciliationDraftPurchase[] = listed.map((p) => ({
+		eventId: p.eventId,
+		purchaseDate: p.purchaseDate as string,
+		amount: p.amount,
+		merchant: p.merchant,
+		split: splits.get(p.eventId) ?? null,
+		usedInStatements: usedIn.get(p.eventId) ?? [],
+	}));
+
+	return {
+		statementRevisionId: stmtRev.id,
+		statementAmount: stmtRev.statementAmount,
+		purchases,
+		purchasesTruncated: rows.length > DRAFT_PURCHASE_LIMIT,
 	};
 }

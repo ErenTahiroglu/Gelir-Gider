@@ -18,6 +18,7 @@ import type {
 	StatementStatus,
 } from "../../../api/credit-cards-types";
 import { formatMoneyToTry } from "../../../lib/money";
+import { ReconciliationBadge } from "./ReconciliationPanel";
 import { StatementPayModal } from "./StatementPayModal";
 import { StatementReopenModal } from "./StatementReopenModal";
 import { StatementVoidModal } from "./StatementVoidModal";
@@ -215,6 +216,14 @@ export function StatementList({
 											{stmt.cycleYear}-
 											{String(stmt.cycleMonth).padStart(2, "0")} Dönemi
 										</Link>
+										{stmt.status !== "VOID" && (
+											<span style={{ marginLeft: "0.5rem" }}>
+												<ReconciliationBadge
+													cardId={cardId}
+													statementId={stmt.statementId}
+												/>
+											</span>
+										)}
 										<div
 											style={{
 												fontSize: "0.85rem",

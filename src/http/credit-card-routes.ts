@@ -58,6 +58,7 @@ import {
 import {
 	getStatementReconciliation,
 	getStatementReconciliationAsOf,
+	getStatementReconciliationDraft,
 	reconcileStatement,
 	voidStatementReconciliation,
 } from "../credit-cards/statement-reconciliation";
@@ -1288,6 +1289,35 @@ creditCardRouter.get("/:cardId/statements/:id/reconciliation", async (c) => {
 		return mapCreditCardDomainError(c, err);
 	}
 });
+
+/**
+ * GET /credit-cards/:cardId/statements/:id/reconciliation/draft
+ * Read only: the revision and purchase ids a new reconciliation must name.
+ */
+creditCardRouter.get(
+	"/:cardId/statements/:id/reconciliation/draft",
+	async (c) => {
+		const auth = c.get("auth");
+		const cardId = c.req.param("cardId");
+		const statementId = c.req.param("id");
+		if (!isUuid(cardId) || !isUuid(statementId)) {
+			return fail(c, "CREDIT_CARD_INVALID_INPUT", 400);
+		}
+
+		const db = createDatabase(getDatabaseUrl(c.env));
+		try {
+			const draft = await getStatementReconciliationDraft({
+				db,
+				userId: auth.userId,
+				cardId,
+				statementId,
+			});
+			return c.json({ draft });
+		} catch (err) {
+			return mapCreditCardDomainError(c, err);
+		}
+	},
+);
 
 /**
  * POST /credit-cards/:cardId/statements/:id/reconcile
