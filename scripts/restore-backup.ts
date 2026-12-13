@@ -34,7 +34,7 @@ import { Column, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as schema from "../src/db/schema";
 import { getBackupEncryptionKey } from "../src/config/env";
-import { createDatabase } from "../src/db/client";
+import { createDatabase, type DatabaseTransaction } from "../src/db/client";
 import type { BackupEnvelope } from "../src/backups/crypto";
 import { envelopeKeyIdMatches } from "../src/backups/crypto";
 import { decryptAndParseBackup } from "../src/backups/verify";
@@ -379,6 +379,50 @@ export async function fetchActualShapes(
 	}));
 }
 
+/**
+ * Writes the snapshot into an empty, locked target inside `tx`.
+ *
+ * The rows are a copy of an already guarded database, so the application
+ * triggers are off while they are written: they accept only the order and
+ * starting states of live writes (a journal entry starts as DRAFT, a chain
+ * starts at revision 1), which a copy does not have. Foreign keys, unique and
+ * check constraints stay on, and the caller verifies the content hashes. DDL
+ * is transactional, so a failed restore leaves the triggers on.
+ */
+export async function insertSnapshotRows(
+	tx: DatabaseTransaction,
+	tables: BackupSnapshotPayload["tables"],
+	descriptors: ReturnType<
+		typeof import("../src/backups/registry").getBackupTableDescriptors
+	>,
+	restoreOrder: string[],
+): Promise<void> {
+	const tableByName = new Map(tables.map((t) => [t.tableName, t]));
+	const setTriggers = async (state: "DISABLE" | "ENABLE") => {
+		for (const tableName of restoreOrder) {
+			await tx.execute(
+				sql.raw(`ALTER TABLE "${tableName}" ${state} TRIGGER USER`),
+			);
+		}
+	};
+	await setTriggers("DISABLE");
+	for (const tableName of restoreOrder) {
+		const snapshot = tableByName.get(tableName);
+		if (!snapshot || snapshot.rows.length === 0) continue;
+		const descriptor = descriptors.find((d) => d.tableName === tableName);
+		if (!descriptor) continue;
+		const columnMap = getColumnMap(descriptor.table);
+		const rows = snapshot.rows.map((row) =>
+			denormalizeRowForInsert(row, columnMap),
+		);
+		// biome-ignore lint/suspicious/noExplicitAny: dynamically typed insert
+		await (tx as any).insert(descriptor.table).values(rows);
+	}
+	// Run any deferred foreign-key checks before the tables are altered again.
+	await tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);
+	await setTriggers("ENABLE");
+}
+
 async function main(): Promise<void> {
 	const args = parseCliArgs(process.argv.slice(2));
 
@@ -490,8 +534,6 @@ async function main(): Promise<void> {
 	}
 
 	const restoreOrder = computeRestoreOrderFromSchema();
-	const tableByName = new Map(payload.tables.map((t) => [t.tableName, t]));
-
 	await db.transaction(async (tx) => {
 		// Block all concurrent application writes to every backed-up table for
 		// the duration of this transaction, in the SAME deterministic
@@ -520,21 +562,7 @@ async function main(): Promise<void> {
 			);
 		}
 
-		for (const tableName of restoreOrder) {
-			const snapshot = tableByName.get(tableName);
-			if (!snapshot || snapshot.rows.length === 0) continue;
-			const descriptor = descriptors.find((d) => d.tableName === tableName);
-			if (!descriptor) continue;
-			const columnMap = getColumnMap(descriptor.table);
-			const rows = snapshot.rows.map((row) =>
-				denormalizeRowForInsert(row, columnMap),
-			);
-			// biome-ignore lint/suspicious/noExplicitAny: dynamically typed insert
-			await (tx as any).insert(descriptor.table).values(rows);
-		}
-		// Force evaluation of any deferred constraint triggers before commit.
-		await tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);
-
+		await insertSnapshotRows(tx, payload.tables, descriptors, restoreOrder);
 		// Post-write verification: re-read EVERY restored table from `tx`
 		// (reusing `exportDatabaseSnapshot`, the exact same
 		// read-every-registry-table-and-hash logic the backup itself used) and
