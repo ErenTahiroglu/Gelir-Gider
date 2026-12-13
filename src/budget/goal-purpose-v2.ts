@@ -5,7 +5,10 @@ import {
 	type StgBudgetV2Purpose,
 	shortTermGoalBudgetV2PurposeRevisions,
 } from "../db/schema/budget-v2-semantics";
-import { shortTermGoals } from "../db/schema/short-term-goals";
+import {
+	shortTermGoalRevisions,
+	shortTermGoals,
+} from "../db/schema/short-term-goals";
 import { BudgetError } from "./errors";
 import { calculateGoalPurposeRevisionFingerprint } from "./semantic-fingerprint-v2";
 import { normalizeUuid } from "./utils";
@@ -45,6 +48,8 @@ function toItem(
 // ============================================================================
 
 export interface ClassifyGoalPurposeParams {
+	/** Product callers: reject a date-bound purpose on a goal with no date. */
+	requireTargetDateForDateBound?: boolean;
 	db: Database;
 	userId: string;
 	goalId: string;
@@ -54,6 +59,7 @@ export interface ClassifyGoalPurposeParams {
 }
 
 export interface ReclassifyGoalPurposeParams {
+	requireTargetDateForDateBound?: boolean;
 	db: Database;
 	userId: string;
 	goalId: string;
@@ -222,6 +228,25 @@ async function latestRevisionForGoal(
 	return row;
 }
 
+/** Call only with the goal row locked: the goal update takes the same lock. */
+async function assertGoalHasTargetDate(
+	db: Database,
+	goalId: string,
+): Promise<void> {
+	const [latest] = await db
+		.select({ targetDate: shortTermGoalRevisions.targetDate })
+		.from(shortTermGoalRevisions)
+		.where(eq(shortTermGoalRevisions.goalId, goalId))
+		.orderBy(desc(shortTermGoalRevisions.revisionNo))
+		.limit(1);
+	if (!latest?.targetDate) {
+		throw new BudgetError(
+			"BUDGET_GOAL_TARGET_DATE_REQUIRED",
+			`Goal "${goalId}" has no target date`,
+		);
+	}
+}
+
 // ============================================================================
 // classify (CREATE revision #1)
 // ============================================================================
@@ -254,6 +279,12 @@ export async function classifyGoalPurpose(
 
 		const raced = await findByIdempotencyKey(txdb, userId, idempotencyKey);
 		if (raced) return reconcileExistingRevision(raced, reconcileCtx);
+		if (
+			params.requireTargetDateForDateBound &&
+			purpose === "DATE_BOUND_NECESSARY_PURCHASE"
+		) {
+			await assertGoalHasTargetDate(txdb, goalId);
+		}
 
 		const latest = await latestRevisionForGoal(txdb, userId, goalId);
 		if (latest) {
@@ -356,6 +387,12 @@ export async function reclassifyGoalPurpose(
 
 		const raced = await findByIdempotencyKey(txdb, userId, idempotencyKey);
 		if (raced) return reconcileExistingRevision(raced, reconcileCtx);
+		if (
+			params.requireTargetDateForDateBound &&
+			purpose === "DATE_BOUND_NECESSARY_PURCHASE"
+		) {
+			await assertGoalHasTargetDate(txdb, goalId);
+		}
 
 		const latest = await latestRevisionForGoal(txdb, userId, goalId);
 		if (!latest) {

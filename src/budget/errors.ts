@@ -10,6 +10,7 @@ export type BudgetErrorCode =
 	// Budget V2 semantic classification (support receipts / goal purpose)
 	| "BUDGET_CLASSIFICATION_TARGET_NOT_FOUND"
 	| "BUDGET_CLASSIFICATION_INVALID_TARGET"
+	| "BUDGET_GOAL_TARGET_DATE_REQUIRED"
 	// Budget V2 basic-living user-approved config
 	| "BUDGET_BASIC_LIVING_CONFIG_NOT_FOUND"
 	// Budget V2 authoritative live-source resolver -- fail-closed guard.

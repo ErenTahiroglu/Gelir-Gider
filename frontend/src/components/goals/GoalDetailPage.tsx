@@ -27,6 +27,7 @@ import type {
 import { formatDueDateRelativeTurkish } from "../../lib/istanbul-date";
 import { classifyMidasLiquidityState } from "../../lib/midas-state";
 import { formatMoneyToTry, parseMoneyToCents } from "../../lib/money";
+import { GoalPurposeCard } from "../common/ClassificationCard";
 import { GoalFundingModal } from "./GoalFundingModal";
 
 interface GoalDetailPageProps {
@@ -517,6 +518,8 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
 					)}
 				</div>
 			</div>
+
+			<GoalPurposeCard goalId={goal.goalId} hasTargetDate={!!goal.targetDate} />
 
 			{/* Goal Metadata Card */}
 			<div className="card goal-details-card mb-6">

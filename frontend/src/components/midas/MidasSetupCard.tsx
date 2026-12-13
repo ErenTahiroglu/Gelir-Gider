@@ -6,6 +6,7 @@ import { fetchMidasLiquidity, setupMidasAccount } from "../../api/f7-api";
 import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
 import type { LedgerAccountItem } from "../../api/manual-expenses-types";
 import { formatMoneyToTry, parseMoneyToCents } from "../../lib/money";
+import { LedgerAccountProvisionModal } from "../income/LedgerAccountProvisionModal";
 
 interface MidasSetupCardProps {
 	onSetupSuccess?: () => void;
@@ -16,6 +17,7 @@ export function MidasSetupCard({ onSetupSuccess }: MidasSetupCardProps) {
 	const [selectedAccountId, setSelectedAccountId] = useState("");
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [isNetworkUncertain, setIsNetworkUncertain] = useState(false);
+	const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
 	// Load all ledger accounts (paginated helper)
 	const {
@@ -213,6 +215,16 @@ export function MidasSetupCard({ onSetupSuccess }: MidasSetupCardProps) {
 						)}
 					</div>
 
+					<button
+						type="button"
+						className="btn btn-secondary mb-3"
+						onClick={() => setIsCreatingAccount(true)}
+						disabled={setupMutation.isPending || isNetworkUncertain}
+						data-testid="midas-create-account-btn"
+					>
+						Yeni Kasa / Banka Hesabı Oluştur
+					</button>
+
 					<div className="setup-actions">
 						<button
 							type="submit"
@@ -238,6 +250,20 @@ export function MidasSetupCard({ onSetupSuccess }: MidasSetupCardProps) {
 						</button>
 					</div>
 				</form>
+
+				{/* Outside the form above: the modal has its own form. */}
+				{isCreatingAccount && (
+					<LedgerAccountProvisionModal
+						isOpen
+						accountType="ASSET"
+						autoCode
+						onClose={() => setIsCreatingAccount(false)}
+						onAccountCreated={(account) => {
+							setSelectedAccountId(account.accountId);
+							setErrorMessage(null);
+						}}
+					/>
+				)}
 			</div>
 		</div>
 	);

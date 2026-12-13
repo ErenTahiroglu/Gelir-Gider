@@ -8,6 +8,7 @@ import {
 	updateBasicLivingTarget,
 } from "../src/budget/basic-living-config-v2.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
+import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import {
 	createMidasAccount,
 	ensureCoreEmergencyFundBucket,
@@ -85,6 +86,7 @@ const code = (reason: unknown) => {
  */
 async function race<T>(
 	table:
+		| "ledger_accounts"
 		| "midas_accounts"
 		| "midas_buckets"
 		| "budget_v2_basic_living_config_revisions",
@@ -106,6 +108,8 @@ async function race<T>(
 }
 
 const bucketOutcomes = new Set<string>();
+// The in-place asset-account creation on the Midas card, submitted twice.
+const provisionOutcomes = new Set<string>();
 const linkOutcomes = new Set<string>();
 // The other two callers of the shared singleton helper: the Midas setup route
 // (PENDING_LONG_TERM) and Month Close (MEDIUM_TERM_RESERVE).
@@ -125,6 +129,30 @@ for (let i = 0; i < ROUNDS; i++) {
 		name: "Midas",
 		accountType: "ASSET",
 	});
+	const provisioned = await race("ledger_accounts", () =>
+		[first, second].map((db) =>
+			createProductLedgerAccount({
+				db,
+				userId,
+				code: "VAKIF_1A2B3C4D",
+				name: "Vakıf",
+				accountType: "ASSET",
+			}),
+		),
+	);
+	const made = provisioned.flatMap((r) =>
+		r.status === "fulfilled" ? [r.value] : [],
+	);
+	provisionOutcomes.add(
+		made.length === 2 &&
+			made[0]?.account.id === made[1]?.account.id &&
+			made.filter((m) => m.idempotentReplay).length === 1
+			? "one-account"
+			: provisioned
+					.map((r) => (r.status === "fulfilled" ? "ok" : code(r.reason)))
+					.join("+"),
+	);
+
 	// A double submit of the link request.
 	const links = await race("midas_accounts", () =>
 		[first, second].map((db) =>
@@ -291,6 +319,10 @@ const bucketsOk = [...bucketOutcomes].join() === "one-bucket";
 console.log(
 	`${bucketsOk ? "PASS" : "FAIL"}: concurrent emergency bucket -> ${[...bucketOutcomes].join(", ")}`,
 );
+const provisionOk = [...provisionOutcomes].join() === "one-account";
+console.log(
+	`${provisionOk ? "PASS" : "FAIL"}: concurrent asset account -> ${[...provisionOutcomes].join(", ")}`,
+);
 const linkOk = [...linkOutcomes].join() === "one-account";
 const helperOk = [...helperOutcomes].join() === "one-bucket";
 const clashOk = clash === "MIDAS_INVALID_STATE";
@@ -305,5 +337,7 @@ console.log(
 	`${targetsOk ? "PASS" : "FAIL"}: concurrent target writes -> ${[...targetOutcomes].join(", ")}`,
 );
 process.exit(
-	bucketsOk && targetsOk && linkOk && helperOk && clashOk ? 0 : 1,
+	bucketsOk && targetsOk && linkOk && helperOk && clashOk && provisionOk
+		? 0
+		: 1,
 );

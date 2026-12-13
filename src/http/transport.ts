@@ -155,6 +155,12 @@ export interface ErrorEnvelope {
  */
 export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	BUDGET_INVALID_INPUT: "Invalid request",
+	BUDGET_CLASSIFICATION_TARGET_NOT_FOUND: "Record not found",
+	BUDGET_CLASSIFICATION_INVALID_TARGET:
+		"This record cannot take this classification",
+	BUDGET_GOAL_TARGET_DATE_REQUIRED: "This purpose needs a goal target date",
+	SHORT_TERM_GOAL_TARGET_DATE_REQUIRED:
+		"A date-bound goal must keep its target date",
 	BUDGET_CHECKPOINT_NOT_FOUND: "Checkpoint not found",
 	BUDGET_RECOMMENDATION_NOT_FOUND: "Recommendation not found",
 	BUDGET_RECOMMENDATION_NOT_ACTIVE: "Recommendation is not active",

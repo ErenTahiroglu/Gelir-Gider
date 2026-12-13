@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Database, DatabaseTransaction } from "../db/client";
+import { shortTermGoalBudgetV2PurposeRevisions } from "../db/schema/budget-v2-semantics";
 import {
 	midasAccounts,
 	midasAllocationTransfers,
@@ -1207,6 +1208,23 @@ export async function updateShortTermGoal(
 			params.targetDate !== undefined
 				? validateGregorianDate(params.targetDate, "targetDate")
 				: latestRev.targetDate;
+
+		// A date-bound purpose with no date makes the Budget V2 resolver fail for
+		// the whole account. The goal row is locked, as in classification.
+		if (!targetDate && latestRev.targetDate) {
+			const [purpose] = await tx
+				.select({ purpose: shortTermGoalBudgetV2PurposeRevisions.purpose })
+				.from(shortTermGoalBudgetV2PurposeRevisions)
+				.where(eq(shortTermGoalBudgetV2PurposeRevisions.goalId, goalId))
+				.orderBy(desc(shortTermGoalBudgetV2PurposeRevisions.revisionNo))
+				.limit(1);
+			if (purpose?.purpose === "DATE_BOUND_NECESSARY_PURCHASE") {
+				throw new ShortTermGoalError(
+					"SHORT_TERM_GOAL_TARGET_DATE_REQUIRED",
+					"A date-bound goal must keep its target date",
+				);
+			}
+		}
 
 		let maxBudget = latestRev.maxBudget;
 		if (params.maxBudget !== undefined) {

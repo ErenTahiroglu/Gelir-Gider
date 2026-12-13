@@ -14,6 +14,11 @@ import {
 	buildBudgetV2DecisionCenterView,
 } from "../budget/decision-center-v2";
 import { BudgetError } from "../budget/errors";
+import {
+	classifyGoalPurpose,
+	getGoalPurpose,
+	reclassifyGoalPurpose,
+} from "../budget/goal-purpose-v2";
 import type {
 	BudgetV2RecommendationDecision,
 	BudgetV2RecommendationModification,
@@ -22,9 +27,22 @@ import {
 	createBudgetV2RecommendationFeedback,
 	updateBudgetV2RecommendationFeedback,
 } from "../budget/recommendation-feedback-service-v2";
+import {
+	classifySupportReceipt,
+	getSupportReceiptClassification,
+	reclassifySupportReceipt,
+} from "../budget/support-classification-v2";
 import { type AppEnv, getDatabaseUrl } from "../config/env";
 import { createDatabase } from "../db/client";
+import type {
+	StgBudgetV2Purpose,
+	SupportReceiptRole,
+} from "../db/schema/budget-v2-semantics";
+import { IncomeError } from "../income/errors";
+import { getIncomeReceipt } from "../income/receipts";
 import { dateToIstanbulPeriodMonth } from "../month-close/calendar";
+import { ShortTermGoalError } from "../short-term-goals/errors";
+import { getShortTermGoal } from "../short-term-goals/service";
 import type { AuthVariables } from "./auth-middleware";
 import { requireAuthenticatedSession } from "./auth-middleware";
 import type { RequestIdVariables } from "./security-middleware";
@@ -32,6 +50,7 @@ import {
 	errorEnvelope,
 	HEX64_RE,
 	hasOnlyKeys,
+	isUuid,
 	parseBoundedLimit,
 	parseCanonicalInstant,
 	readIdempotencyKey,
@@ -455,3 +474,206 @@ budgetV2Router.post("/basic-living", async (c) => {
 		return mapDomainError(c, err);
 	}
 });
+
+// --- goal purpose and support role -------------------------------------
+//
+// Owner classification of one goal or one SUPPORT receipt. Append-only
+// metadata: no ledger posting, no funding, no allocation. The server clock
+// dates each revision, so a classification never rewrites an earlier view.
+
+type Db = ReturnType<typeof createDatabase>;
+
+interface StoredClassification {
+	value: string;
+	revisionNo: number;
+}
+
+interface ClassificationRoute {
+	path: string;
+	field: "purpose" | "supportRole";
+	wrapper: "goalPurpose" | "supportRole";
+	/** Throws for another user's target, or a value the target cannot take. */
+	assertTarget: (
+		db: Db,
+		userId: string,
+		targetId: string,
+		value: string | null,
+	) => Promise<void>;
+	read: (
+		db: Db,
+		userId: string,
+		targetId: string,
+	) => Promise<StoredClassification | null>;
+	write: (command: {
+		db: Db;
+		userId: string;
+		targetId: string;
+		value: string;
+		expectedRevisionNo: number | null;
+		idempotencyKey: string;
+	}) => Promise<StoredClassification>;
+}
+
+const goalPurposeRoute: ClassificationRoute = {
+	path: "/goal-purposes/:targetId",
+	field: "purpose",
+	wrapper: "goalPurpose",
+	assertTarget: async (db, userId, goalId) => {
+		await getShortTermGoal({ db, userId, goalId });
+	},
+	read: async (db, userId, goalId) => {
+		const item = await getGoalPurpose({ db, userId, goalId });
+		return item && { value: item.purpose, revisionNo: item.revisionNo };
+	},
+	write: async ({ targetId, value, expectedRevisionNo, ...rest }) => {
+		const command = {
+			...rest,
+			goalId: targetId,
+			purpose: value as StgBudgetV2Purpose,
+			requireTargetDateForDateBound: true,
+		};
+		const { purpose } =
+			expectedRevisionNo === null
+				? await classifyGoalPurpose(command)
+				: await reclassifyGoalPurpose({ ...command, expectedRevisionNo });
+		return { value: purpose.purpose, revisionNo: purpose.revisionNo };
+	},
+};
+
+const supportRoleRoute: ClassificationRoute = {
+	path: "/support-roles/:targetId",
+	field: "supportRole",
+	wrapper: "supportRole",
+	assertTarget: async (db, userId, incomeReceiptId, value) => {
+		const receipt = await getIncomeReceipt({ db, userId, incomeReceiptId });
+		if (value === null || receipt.status !== "VOIDED") return;
+		// A voided receipt takes no new role. The stored one may still replay.
+		const current = await getSupportReceiptClassification({
+			db,
+			userId,
+			incomeReceiptId,
+		});
+		if (current?.supportRole !== value) {
+			throw new BudgetError(
+				"BUDGET_CLASSIFICATION_INVALID_TARGET",
+				"Income receipt is voided",
+			);
+		}
+	},
+	read: async (db, userId, incomeReceiptId) => {
+		const item = await getSupportReceiptClassification({
+			db,
+			userId,
+			incomeReceiptId,
+		});
+		return item && { value: item.supportRole, revisionNo: item.revisionNo };
+	},
+	write: async ({ targetId, value, expectedRevisionNo, ...rest }) => {
+		const command = {
+			...rest,
+			incomeReceiptId: targetId,
+			supportRole: value as SupportReceiptRole,
+		};
+		const { classification } =
+			expectedRevisionNo === null
+				? await classifySupportReceipt(command)
+				: await reclassifySupportReceipt({ ...command, expectedRevisionNo });
+		return {
+			value: classification.supportRole,
+			revisionNo: classification.revisionNo,
+		};
+	},
+};
+
+function mapClassificationError(c: Context<BudgetV2Env>, err: unknown) {
+	if (
+		(err instanceof ShortTermGoalError &&
+			err.code === "SHORT_TERM_GOAL_NOT_FOUND") ||
+		(err instanceof IncomeError && err.code === "INCOME_RECEIPT_NOT_FOUND")
+	) {
+		return fail(c, "BUDGET_CLASSIFICATION_TARGET_NOT_FOUND", 404);
+	}
+	if (err instanceof BudgetError) {
+		// Ownership was checked first, so this means "not yet classified":
+		// the caller's view is stale.
+		if (err.code === "BUDGET_CLASSIFICATION_TARGET_NOT_FOUND") {
+			return fail(c, "BUDGET_REVISION_CONFLICT", 409);
+		}
+		if (
+			err.code === "BUDGET_CLASSIFICATION_INVALID_TARGET" ||
+			err.code === "BUDGET_GOAL_TARGET_DATE_REQUIRED"
+		) {
+			return fail(c, err.code, 400);
+		}
+	}
+	return mapDomainError(c, err);
+}
+
+function classificationBody(
+	route: ClassificationRoute,
+	item: StoredClassification | null,
+) {
+	return {
+		[route.wrapper]: item && {
+			[route.field]: item.value,
+			revisionNo: item.revisionNo,
+		},
+	};
+}
+
+for (const route of [goalPurposeRoute, supportRoleRoute]) {
+	budgetV2Router.get(route.path, async (c) => {
+		const targetId = c.req.param("targetId") ?? "";
+		if (!isUuid(targetId) || !validateStrictQueryParams(c, [])) {
+			return fail(c, "BUDGET_INVALID_INPUT", 400);
+		}
+		const db = createDatabase(getDatabaseUrl(c.env));
+		const userId = c.get("auth").userId;
+		try {
+			await route.assertTarget(db, userId, targetId, null);
+			const item = await route.read(db, userId, targetId);
+			return c.json(classificationBody(route, item), 200);
+		} catch (err) {
+			return mapClassificationError(c, err);
+		}
+	});
+
+	budgetV2Router.post(route.path, async (c) => {
+		const targetId = c.req.param("targetId") ?? "";
+		const idem = readIdempotencyKey(c);
+		const parsed = await readJsonObject(c);
+		if (!isUuid(targetId) || !idem.ok || !parsed.ok) {
+			return fail(c, "BUDGET_INVALID_INPUT", 400);
+		}
+		const value = parsed.value[route.field];
+		const { expectedRevisionNo } = parsed.value;
+		if (
+			!hasOnlyKeys(parsed.value, [route.field, "expectedRevisionNo"]) ||
+			typeof value !== "string" ||
+			(expectedRevisionNo !== null &&
+				!(
+					Number.isInteger(expectedRevisionNo) &&
+					Number(expectedRevisionNo) >= 1
+				))
+		) {
+			return fail(c, "BUDGET_INVALID_INPUT", 400);
+		}
+		const db = createDatabase(getDatabaseUrl(c.env));
+		const userId = c.get("auth").userId;
+		try {
+			await route.assertTarget(db, userId, targetId, value);
+			const item = await route.write({
+				db,
+				userId,
+				targetId,
+				value,
+				expectedRevisionNo:
+					expectedRevisionNo === null ? null : Number(expectedRevisionNo),
+				idempotencyKey: idem.key,
+			});
+			return c.json(classificationBody(route, item), 200);
+		} catch (err) {
+			return mapClassificationError(c, err);
+		}
+	});
+}

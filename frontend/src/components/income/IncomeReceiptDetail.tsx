@@ -23,6 +23,7 @@ import {
 } from "../../lib/istanbul-date";
 import { formatMoneyToTry, parseMoneyToCents } from "../../lib/money";
 import { AccessibleModal } from "../common/AccessibleModal";
+import { SupportRoleCard } from "../common/ClassificationCard";
 import { MoneyInput } from "../common/MoneyInput";
 import { IncomeSettlementEditor } from "./IncomeSettlementEditor";
 
@@ -428,6 +429,13 @@ export function IncomeReceiptDetail({
 					</span>
 					<p>{receipt.note}</p>
 				</div>
+			)}
+
+			{!isVoided && (
+				<SupportRoleCard
+					incomeReceiptId={receipt.incomeReceiptId}
+					sourceId={receipt.sourceId}
+				/>
 			)}
 
 			{/* Settlement Section */}

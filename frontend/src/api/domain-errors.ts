@@ -61,6 +61,13 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 
 	// Midas
 	BUDGET_INVALID_INPUT: "Girilen bütçe bilgisi geçersiz.",
+	BUDGET_CLASSIFICATION_TARGET_NOT_FOUND: "Kayıt bulunamadı.",
+	BUDGET_CLASSIFICATION_INVALID_TARGET:
+		"Bu kayda bu sınıflandırma uygulanamaz.",
+	SHORT_TERM_GOAL_TARGET_DATE_REQUIRED:
+		"Tarihe bağlı zorunlu alım hedefinin tarihi silinemez. Önce hedefin amacını değiştirin.",
+	BUDGET_GOAL_TARGET_DATE_REQUIRED:
+		"Bu amaç için önce hedefe bir tarih ekleyin.",
 	BUDGET_REVISION_CONFLICT:
 		"Bu kayıt başka bir işlemle değişti. Güncel değeri kontrol edip yeniden deneyin.",
 	BUDGET_IDEMPOTENCY_CONFLICT:

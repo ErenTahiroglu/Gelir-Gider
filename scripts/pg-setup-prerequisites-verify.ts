@@ -9,14 +9,30 @@ import {
 	getLatestBasicLivingConfigRevision,
 	updateBasicLivingTarget,
 } from "../src/budget/basic-living-config-v2.ts";
+import {
+	classifyGoalPurpose,
+	getGoalPurpose,
+	reclassifyGoalPurpose,
+} from "../src/budget/goal-purpose-v2.ts";
 import { resolveBudgetV2LiveSnapshot } from "../src/budget/live-resolver-v2.ts";
+import {
+	classifySupportReceipt,
+	getSupportReceiptClassification,
+	reclassifySupportReceipt,
+} from "../src/budget/support-classification-v2.ts";
 import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
+import { createIncomeReceipt } from "../src/income/receipts.ts";
+import { createIncomeSource } from "../src/income/sources.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import {
 	createMidasAccount,
 	ensureCoreEmergencyFundBucket,
 } from "../src/midas/service.ts";
 import { materializeAllActiveBudgetThresholdEventsInTransaction } from "../src/notifications/events.ts";
+import {
+	createShortTermGoal,
+	updateShortTermGoal,
+} from "../src/short-term-goals/service.ts";
 
 /**
  * S1a setup prerequisites on a disposable in-memory PGlite at head schema.
@@ -301,6 +317,277 @@ await db.transaction(async (tx: never) =>
 for (const table of SIDE_EFFECT_TABLES) {
 	eq(await count(table), 0, `${table} stays empty`);
 }
+
+console.log("-- S1b: goal purpose and support role");
+const incomeAccount = await createLedgerAccount({
+	db,
+	userId: A,
+	code: "SUPPORT_INCOME",
+	name: "Support",
+	accountType: "INCOME",
+});
+const cash = await createLedgerAccount({
+	db,
+	userId: A,
+	code: "CASH",
+	name: "Cash",
+	accountType: "ASSET",
+});
+const receiptOf = async (nature: "SUPPORT" | "REGULAR", n: number) => {
+	const source = await createIncomeSource({
+		db,
+		userId: A,
+		code: `SRC_${n}`,
+		name: "Source",
+		nature,
+		...(nature === "SUPPORT"
+			? { referenceMethod: "EXCLUDED" as const }
+			: {
+					referenceMethod: "FIXED_MONTHLY" as const,
+					expectedMonthlyAmount: "100.00",
+				}),
+		incomeLedgerAccountId: incomeAccount.id,
+		activeFrom: "2027-01-01",
+	});
+	const created = await createIncomeReceipt({
+		db,
+		userId: A,
+		sourceId: source.id,
+		idempotencyKey: `rcpt-${n}`,
+		receivedAt: new Date("2027-03-02T09:00:00Z"),
+		amount: "100.00",
+		destinationAccountId: cash.id,
+		provenance: { type: "VERIFY", ref: `rcpt-${n}` },
+	});
+	return created.incomeReceipt.incomeReceiptId;
+};
+const supportReceipt = await receiptOf("SUPPORT", 1);
+const regularReceipt = await receiptOf("REGULAR", 2);
+const goal = await createShortTermGoal({
+	db,
+	userId: A,
+	midasAccountId: accountA.id,
+	name: "Trip",
+	fundingTarget: "500.00",
+	occurredAt: new Date("2027-03-01T09:00:00Z"),
+	idempotencyKey: "goal-1",
+});
+
+eq(
+	(await resolverError(A)).includes("no active Budget V2 semantic role"),
+	true,
+	"baseline: resolver fails on the unclassified SUPPORT receipt",
+);
+const counts = async () =>
+	Promise.all(
+		[
+			...SIDE_EFFECT_TABLES,
+			"journal_lines",
+			"income_receipt_revisions",
+			"short_term_goal_revisions",
+		].map(count),
+	);
+const before = await counts();
+
+const role = {
+	db,
+	userId: A,
+	incomeReceiptId: supportReceipt,
+	supportRole: "DEFICIT_FAMILY_SUPPORT" as const,
+	idempotencyKey: "role-1",
+};
+await classifySupportReceipt(role);
+eq(
+	(await classifySupportReceipt(role)).idempotentReplay,
+	true,
+	"support role retry replays",
+);
+eq(
+	await rejects(() =>
+		classifySupportReceipt({ ...role, idempotencyKey: "role-other-tab" }),
+	),
+	"BUDGET_REVISION_CONFLICT",
+	"second first-classification is a conflict",
+);
+eq(
+	await rejects(() =>
+		classifySupportReceipt({ ...role, userId: B, idempotencyKey: "role-b" }),
+	),
+	"BUDGET_CLASSIFICATION_TARGET_NOT_FOUND",
+	"user B cannot classify user A's receipt",
+);
+eq(
+	await rejects(() =>
+		classifySupportReceipt({
+			...role,
+			incomeReceiptId: regularReceipt,
+			idempotencyKey: "role-regular",
+		}),
+	),
+	"BUDGET_CLASSIFICATION_INVALID_TARGET",
+	"a REGULAR receipt cannot take a support role",
+);
+await reclassifySupportReceipt({
+	...role,
+	supportRole: "PLANNED_FAMILY_GIFT",
+	expectedRevisionNo: 1,
+	idempotencyKey: "role-2",
+});
+eq(
+	(
+		await getSupportReceiptClassification({
+			db,
+			userId: A,
+			incomeReceiptId: supportReceipt,
+		})
+	)?.supportRole,
+	"PLANNED_FAMILY_GIFT",
+	"role change appends and reads back",
+);
+
+const purpose = {
+	db,
+	userId: A,
+	goalId: goal.goalId,
+	purpose: "OTHER" as const,
+	idempotencyKey: "gp-1",
+};
+await classifyGoalPurpose(purpose);
+eq(
+	(await classifyGoalPurpose(purpose)).idempotentReplay,
+	true,
+	"goal purpose retry replays",
+);
+eq(
+	await rejects(() =>
+		classifyGoalPurpose({
+			...purpose,
+			purpose: "SAVINGS" as never,
+			idempotencyKey: "gp-bad",
+		}),
+	),
+	"BUDGET_INVALID_INPUT",
+	"an unsupported purpose is rejected",
+);
+eq(
+	await rejects(() =>
+		classifyGoalPurpose({ ...purpose, userId: B, idempotencyKey: "gp-b" }),
+	),
+	"BUDGET_CLASSIFICATION_TARGET_NOT_FOUND",
+	"user B cannot classify user A's goal",
+);
+await reclassifyGoalPurpose({
+	...purpose,
+	purpose: "PLANNED_DISCRETIONARY",
+	expectedRevisionNo: 1,
+	idempotencyKey: "gp-2",
+});
+eq(
+	await rejects(() =>
+		reclassifyGoalPurpose({
+			...purpose,
+			expectedRevisionNo: 1,
+			idempotencyKey: "gp-3",
+		}),
+	),
+	"BUDGET_REVISION_CONFLICT",
+	"a stale purpose revision is rejected",
+);
+eq(
+	(await getGoalPurpose({ db, userId: A, goalId: goal.goalId }))?.purpose,
+	"PLANNED_DISCRETIONARY",
+	"purpose change appends and reads back",
+);
+eq(await counts(), before, "classification moves and creates no money data");
+eq(
+	await resolverError(A),
+	"RESOLVED",
+	"with the role set, the resolver resolves",
+);
+
+// A date-bound purpose and a missing target date must never coexist: the
+// resolver would fail for the whole account.
+const dated = await createShortTermGoal({
+	db,
+	userId: A,
+	midasAccountId: accountA.id,
+	name: "Exam fee",
+	fundingTarget: "300.00",
+	targetDate: "2027-09-01",
+	occurredAt: new Date("2027-03-01T09:00:00Z"),
+	idempotencyKey: "goal-dated",
+});
+const dateBound = {
+	db,
+	userId: A,
+	purpose: "DATE_BOUND_NECESSARY_PURCHASE" as const,
+	requireTargetDateForDateBound: true,
+};
+eq(
+	await rejects(() =>
+		classifyGoalPurpose({
+			...dateBound,
+			userId: B,
+			goalId: dated.goalId,
+			idempotencyKey: "gp-date-b",
+		}),
+	),
+	"BUDGET_CLASSIFICATION_TARGET_NOT_FOUND",
+	"the date check does not come before ownership",
+);
+const undated = await createShortTermGoal({
+	db,
+	userId: A,
+	midasAccountId: accountA.id,
+	name: "No date",
+	fundingTarget: "300.00",
+	occurredAt: new Date("2027-03-01T09:00:00Z"),
+	idempotencyKey: "goal-undated",
+});
+eq(
+	await rejects(() =>
+		classifyGoalPurpose({
+			...dateBound,
+			goalId: undated.goalId,
+			idempotencyKey: "gp-undated",
+		}),
+	),
+	"BUDGET_GOAL_TARGET_DATE_REQUIRED",
+	"date-bound purpose needs a target date, checked under the goal lock",
+);
+await classifyGoalPurpose({
+	...dateBound,
+	goalId: dated.goalId,
+	idempotencyKey: "gp-dated",
+});
+const removeDate = (goalId: string, key: string) =>
+	updateShortTermGoal({
+		db,
+		userId: A,
+		goalId,
+		expectedRevisionNo: 1,
+		targetDate: null,
+		occurredAt: new Date("2027-03-03T09:00:00Z"),
+		idempotencyKey: key,
+	});
+eq(
+	await rejects(() => removeDate(dated.goalId, "rm-1")),
+	"SHORT_TERM_GOAL_TARGET_DATE_REQUIRED",
+	"the date of a date-bound goal cannot be removed",
+);
+await reclassifyGoalPurpose({
+	db,
+	userId: A,
+	goalId: dated.goalId,
+	purpose: "OTHER",
+	expectedRevisionNo: 1,
+	idempotencyKey: "gp-dated-2",
+});
+eq(
+	await rejects(() => removeDate(dated.goalId, "rm-2")),
+	"OK",
+	"after another purpose the date can be removed",
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
