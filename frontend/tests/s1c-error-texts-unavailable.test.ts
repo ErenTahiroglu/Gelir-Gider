@@ -4,9 +4,9 @@ import { apiFetch } from "../src/api/client";
 import { type ApiError, ensureDomainErrorsLoaded } from "../src/api/errors";
 
 const chunk = vi.hoisted(() => ({ down: true }));
-vi.mock("../src/api/domain-errors", () => {
+vi.mock("../src/api/domain-errors", async (importOriginal) => {
 	if (chunk.down) throw new Error("chunk could not load");
-	return {};
+	return await importOriginal();
 });
 
 const refuse = (code: string, status: number) =>
@@ -52,5 +52,13 @@ describe("Turkish texts when the message chunk cannot load", () => {
 		const second = ensureDomainErrorsLoaded();
 		expect(second).not.toBe(first);
 		await second.catch(() => {});
+	});
+
+	// last: once loaded, the texts stay registered
+	it("shows the Turkish domain text once the chunk loads again", async () => {
+		chunk.down = false;
+		await ensureDomainErrorsLoaded();
+		refuse("PEOPLE_NOT_FOUND", 404);
+		expect((await failure()).message).toBe("Kişi kaydı bulunamadı.");
 	});
 });

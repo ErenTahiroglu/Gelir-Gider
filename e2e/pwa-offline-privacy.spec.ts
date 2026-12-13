@@ -312,6 +312,10 @@ test.describe("PWA, Offline Resiliency & Cache Privacy (F10)", () => {
 	}) => {
 		await attachVirtualAuthenticator(page);
 		await authenticateOrUnlock(page);
+		// lock and passkey unlock below run with the service worker in control
+		await page.waitForFunction(
+			() => navigator.serviceWorker.controller !== null,
+		);
 
 		// 1. Trigger visibilityState hidden
 		await page.evaluate(() => {
