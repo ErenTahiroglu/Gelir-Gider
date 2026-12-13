@@ -354,5 +354,41 @@ eq(
 	"on the estimated due date, and said to be an estimate",
 );
 
+console.log("-- a due date that passed without a statement is due now");
+now = at("2027-07-12");
+const third = await createCreditCard({
+	db,
+	userId: USER,
+	code: "THIRD",
+	displayName: "Third",
+	issuer: "Bank",
+	statementDay: 1,
+	dueDay: 10,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+const spend = (amount: string, day: string) =>
+	recordCreditCardPurchase({
+		db,
+		userId: USER,
+		cardId: third.cardId,
+		amount,
+		purchaseCategory: "DISCRETIONARY_SPEND",
+		occurredAt: at(day),
+		idempotencyKey: key(),
+	});
+const end = async () => Number((await short())?.end);
+const unspent = await end();
+await spend("700.00", "2027-05-20");
+eq(unspent - (await end()), 700, "closed and past due: still counted");
+const overdue = await end();
+await spend("300.00", "2027-07-05");
+eq(
+	overdue - (await end()),
+	0,
+	"bought after the closing day: due next month, not today",
+);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -263,14 +263,16 @@ async function billedCheck(tx: DatabaseTransaction, userId: string) {
 }
 
 /**
- * For each card, the first due date from today on that no statement covers yet:
- * an estimate from the card's statement and due days, for debt with no date.
+ * Estimates, from each card's statement and due days, when debt that is on no
+ * statement falls due: the first due date from today on that no statement
+ * covers, and the closing day of a cycle whose due date already passed without
+ * one.
  */
 export async function nextUnbilledDueDates(
 	tx: DatabaseTransaction,
 	userId: string,
 	today: string,
-): Promise<Map<string, string>> {
+): Promise<Map<string, { due: string; passedClose: string | null }>> {
 	const billed = await billedCheck(tx, userId);
 	const days = new Map<string, { statementDay: number; dueDay: number }>();
 	for (const row of await tx
@@ -281,20 +283,23 @@ export async function nextUnbilledDueDates(
 		days.set(row.creditCardId, row);
 	}
 	const [year, month] = today.split("-").map(Number) as [number, number];
-	const next = new Map<string, string>();
+	const next = new Map<string, { due: string; passedClose: string | null }>();
 	for (const [cardId, card] of days) {
-		// Last month's cycle can still be due after today.
-		for (let step = -1; step < 12 && !next.has(cardId); step++) {
+		let passedClose: string | null = null;
+		// Earlier cycles first: one of them may have passed its due date.
+		for (let step = -2; step < 12 && !next.has(cardId); step++) {
 			const cycle = new Date(Date.UTC(year, month - 1 + step, 1));
-			const due = computeDueDate(
-				computeStatementDate(
-					cycle.getUTCFullYear(),
-					cycle.getUTCMonth() + 1,
-					card.statementDay,
-				),
-				card.dueDay,
+			const close = computeStatementDate(
+				cycle.getUTCFullYear(),
+				cycle.getUTCMonth() + 1,
+				card.statementDay,
 			);
-			if (due >= today && !billed(cardId, due)) next.set(cardId, due);
+			const due = computeDueDate(close, card.dueDay);
+			if (due < today) {
+				passedClose = billed(cardId, due) ? null : close;
+			} else if (!billed(cardId, due)) {
+				next.set(cardId, { due, passedClose });
+			}
 		}
 	}
 	return next;
@@ -340,7 +345,7 @@ export async function upcomingInstallments(
 	const billed = await billedCheck(tx, userId);
 
 	const reasons = new Set<string>();
-	const rows: Array<InstallmentRow & { cardId: string }> = [];
+	const rows: Array<InstallmentRow & { cardId: string; eventId: string }> = [];
 	for (const event of events) {
 		if (event.type === "OPENING_BALANCE") {
 			reasons.add("OPENING_BALANCE_WITHOUT_ROWS");
@@ -357,11 +362,29 @@ export async function upcomingInstallments(
 		rows.push(
 			...schedule.rows
 				.filter((r) => r.dueDate >= today && !billed(event.cardId, r.dueDate))
-				.map((r) => ({ ...r, cardId: event.cardId })),
+				.map((r) => ({
+					...r,
+					cardId: event.cardId,
+					eventId: event.eventId,
+				})),
 		);
 	}
 
-	return (end: string) => {
+	/** Debt of a card from after a day that no future row accounts for. */
+	const newerThan = (cardId: string, day: string) =>
+		events
+			.filter((e) => e.cardId === cardId && (e.purchaseDate ?? "") > day)
+			.reduce(
+				(total, e) =>
+					total +
+					cents(e.amount) -
+					rows
+						.filter((r) => r.eventId === e.eventId)
+						.reduce((sum, r) => sum + cents(r.amount), 0n),
+				0n,
+			);
+
+	const upTo = (end: string) => {
 		const byCard = new Map<string, bigint>();
 		for (const row of rows.filter((r) => r.dueDate <= end)) {
 			byCard.set(
@@ -381,4 +404,5 @@ export async function upcomingInstallments(
 		}
 		return { cents: total, reasons: why, byCard: capped };
 	};
+	return Object.assign(upTo, { newerThan });
 }

@@ -88,6 +88,7 @@ const cents = (value: string | null | undefined) =>
 	parseSignedAggregateMoneyString(value ?? "0.00").cents;
 const money = formatCentsToMoney;
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
+const min = (a: bigint, b: bigint) => (a < b ? a : b);
 const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
 
 const addDays = (day: string, days: number) =>
@@ -342,10 +343,20 @@ export async function projectShortWindow(
 	const estimated: Array<{ day: string; amount: bigint }> = [];
 	for (const [cardId, debt] of byCard) {
 		const amount = debt - (inRows.get(cardId) ?? 0n);
-		const day = nextDue.get(cardId);
-		if (amount <= 0n || !day || day > end) continue;
-		estimated.push({ day, amount });
-		reasons.add("CARD_DEBT_DATE_ESTIMATED");
+		const next = nextDue.get(cardId);
+		if (amount <= 0n || !next) continue;
+		// Bought after a closing day that passed: not overdue, due next time.
+		const newer = next.passedClose
+			? max(0n, min(amount, installments.newerThan(cardId, next.passedClose)))
+			: amount;
+		for (const part of [
+			{ day: today, amount: amount - newer },
+			{ day: next.due, amount: newer },
+		]) {
+			if (part.amount <= 0n || part.day > end) continue;
+			estimated.push(part);
+			reasons.add("CARD_DEBT_DATE_ESTIMATED");
+		}
 	}
 
 	let balance = start;
