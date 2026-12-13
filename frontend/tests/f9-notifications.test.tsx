@@ -92,6 +92,40 @@ describe("F9 — Notification Center & Web Push Test Suite", () => {
 		expect(callArg.limit).toBe(50);
 	});
 
+	it("names the income and shortage alerts", async () => {
+		const at = {
+			userId: "user-1",
+			scheduledLocalDate: "2026-10-01",
+			scheduledFor: "2026-10-01T07:00:00.000Z",
+			createdAt: "2026-10-01T07:00:00.000Z",
+		};
+		vi.mocked(notificationsApi.getNotificationEvents).mockResolvedValueOnce({
+			items: [
+				{
+					...at,
+					id: "evt-4",
+					notificationType: "INCOME_ENDING",
+					subjectId: "source-1",
+				},
+				{
+					...at,
+					id: "evt-5",
+					notificationType: "PROJECTED_DEFICIT",
+					subjectId: "user-1",
+				},
+			],
+			nextCursor: null,
+		});
+		const { wrapper } = createWrapper();
+		render(<NotificationEventList />, { wrapper });
+		expect(
+			await screen.findByText("Kayıtlı bir gelir 30 gün içinde sona eriyor."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("Kayıtlara göre nakit açığı riski var."),
+		).toBeInTheDocument();
+	});
+
 	it("preserves privacy by rendering generic safe copy without financial amounts or unread state", async () => {
 		vi.mocked(notificationsApi.getNotificationEvents).mockResolvedValueOnce({
 			items: [

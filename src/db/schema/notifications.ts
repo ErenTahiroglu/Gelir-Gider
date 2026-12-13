@@ -32,6 +32,8 @@ export const NOTIFICATION_TYPES = [
 	"CREDIT_CARD_DUE_SOON",
 	"BUDGET_THRESHOLD",
 	"NO_SPEND_CHECK",
+	"INCOME_ENDING",
+	"PROJECTED_DEFICIT",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -230,7 +232,7 @@ export const notificationEvents = pgTable(
 		),
 		check(
 			"notification_events_type_check",
-			sql`${table.notificationType} IN ('CREDIT_CARD_DUE', 'CREDIT_CARD_DUE_SOON', 'BUDGET_THRESHOLD', 'NO_SPEND_CHECK')`,
+			sql`${table.notificationType} IN ('CREDIT_CARD_DUE', 'CREDIT_CARD_DUE_SOON', 'BUDGET_THRESHOLD', 'NO_SPEND_CHECK', 'INCOME_ENDING', 'PROJECTED_DEFICIT')`,
 		),
 		check(
 			"notification_events_dedupe_key_check",

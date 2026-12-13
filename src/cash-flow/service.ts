@@ -214,6 +214,138 @@ async function unbilledByCardOf(
 	return { byCard, exceeds };
 }
 
+/** Money on the account that is set aside for something other than a card. */
+function earmarksOf(
+	buckets: Array<{ bucketId: string; bucketType: string; balance: string }>,
+) {
+	const of = (keep: (type: string) => boolean) =>
+		sum(buckets.filter((b) => keep(b.bucketType)).map((b) => cents(b.balance)));
+	return {
+		bucketBalance: new Map(buckets.map((b) => [b.bucketId, cents(b.balance)])),
+		emergency: of((t) => t === "CORE_EMERGENCY_FUND"),
+		otherEarmarks: of(
+			(t) => t !== "CORE_EMERGENCY_FUND" && t !== "CREDIT_CARD_RESERVE",
+		),
+	};
+}
+
+/**
+ * Cash at the end of a short window: what falls due in it against cash and the
+ * income expected in it. Unlike spendable money, card debt that is not yet on
+ * a statement does not count. Null without a liquidity account.
+ */
+export async function projectedCash(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+	days: number,
+): Promise<bigint | null> {
+	const [midas] = await tx
+		.select({ id: midasAccounts.id })
+		.from(midasAccounts)
+		.where(eq(midasAccounts.userId, userId))
+		.limit(1);
+	if (!midas) return null;
+	const state = await getMidasLiquidityStateInTransaction({
+		tx,
+		userId,
+		midasAccountId: midas.id,
+	});
+	const snapshot = tx as unknown as Database;
+	const end = addDays(today, days);
+	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);
+	const due = (await openStatementsOf(tx, userId)).filter(
+		(s) => s.dueDate <= end,
+	);
+	const dueBuckets = new Set(due.map((s) => s.bucketId));
+	// A reserve for a later statement is money already set aside.
+	const laterReserves = sum(
+		state.buckets
+			.filter(
+				(b) =>
+					b.bucketType === "CREDIT_CARD_RESERVE" && !dueBuckets.has(b.bucketId),
+			)
+			.map((b) => cents(b.balance)),
+	);
+	const statements = sum(
+		due.map((s) => max(cents(s.amount), bucketBalance.get(s.bucketId) ?? 0n)),
+	);
+	const owed = sum(
+		(await payablesOf(tx, userId))
+			.filter((p) => !p.dueDate || p.dueDate <= end)
+			.map((p) => p.remaining),
+	);
+	const inflow = sum(
+		(await listIncomeEntitlements({ db: snapshot, userId }))
+			.filter(
+				(e) =>
+					e.status === "ACTIVE" &&
+					e.expectedReceiptOn !== null &&
+					e.expectedReceiptOn >= today &&
+					e.expectedReceiptOn <= end,
+			)
+			.map((e) => cents(e.outstandingAmount)),
+	);
+	const living = await getEffectiveBasicLivingTarget({
+		db: snapshot,
+		userId,
+		periodMonth: today.slice(0, 7),
+	});
+	const spend = living
+		? (cents(living.monthlyTargetAmount) * BigInt(days)) / 30n
+		: 0n;
+	return (
+		cents(state.physicalBalance) -
+		emergency -
+		otherEarmarks -
+		laterReserves -
+		statements -
+		owed +
+		inflow -
+		spend
+	);
+}
+
+/**
+ * Stated ends of active regular and support sources, by the rule of
+ * income-end.ts: a confirmed fact replaces the source date.
+ */
+export async function confirmedIncomeEnds(
+	tx: DatabaseTransaction,
+	userId: string,
+): Promise<Array<{ sourceId: string; date: string }>> {
+	const sources = await tx
+		.select()
+		.from(incomeSources)
+		.where(eq(incomeSources.userId, userId));
+	const facts = await incomeEndFacts(tx, userId);
+	return sources.flatMap((s) => {
+		if (s.archivedAt || (s.nature !== "REGULAR" && s.nature !== "SUPPORT")) {
+			return [];
+		}
+		const date =
+			facts.find(
+				(f) => f.incomeSourceId === s.id && f.certainty === "CONFIRMED",
+			)?.effectiveDate ?? s.activeUntil;
+		return date ? [{ sourceId: s.id, date }] : [];
+	});
+}
+
+async function incomeEndFacts(tx: DatabaseTransaction, userId: string) {
+	return currentRevisions(
+		await tx
+			.select()
+			.from(financialContextRevisions)
+			.where(
+				and(
+					eq(financialContextRevisions.userId, userId),
+					eq(financialContextRevisions.dimension, "INCOME_END"),
+				),
+			),
+		(row) => row.contextId,
+	).filter((f) => f.state !== "UNCERTAIN");
+}
+
 async function spendableNow(
 	tx: DatabaseTransaction,
 	userId: string,
@@ -239,23 +371,7 @@ async function spendableNow(
 	const unbilled = sum([...byCard.values()]);
 	if (open.length > 0) reasons.add("STATEMENTS_ENTERED_BY_HAND");
 
-	const bucketBalance = new Map(
-		state.buckets.map((b) => [b.bucketId, cents(b.balance)]),
-	);
-	const emergency = sum(
-		state.buckets
-			.filter((b) => b.bucketType === "CORE_EMERGENCY_FUND")
-			.map((b) => cents(b.balance)),
-	);
-	const otherEarmarks = sum(
-		state.buckets
-			.filter(
-				(b) =>
-					b.bucketType !== "CORE_EMERGENCY_FUND" &&
-					b.bucketType !== "CREDIT_CARD_RESERVE",
-			)
-			.map((b) => cents(b.balance)),
-	);
+	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);
 	const openBuckets = new Set(open.map((s) => s.bucketId));
 	const orphanReserves = sum(
 		state.buckets
@@ -318,18 +434,7 @@ async function incomeEnds(
 		.select()
 		.from(incomeSources)
 		.where(eq(incomeSources.userId, userId));
-	const facts = currentRevisions(
-		await tx
-			.select()
-			.from(financialContextRevisions)
-			.where(
-				and(
-					eq(financialContextRevisions.userId, userId),
-					eq(financialContextRevisions.dimension, "INCOME_END"),
-				),
-			),
-		(row) => row.contextId,
-	).filter((f) => f.state !== "UNCERTAIN");
+	const facts = await incomeEndFacts(tx, userId);
 	const endOf = (sourceId: string, certainty: string) => {
 		const stated = facts.find(
 			(f) => f.incomeSourceId === sourceId && f.certainty === certainty,

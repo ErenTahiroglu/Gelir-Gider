@@ -58,6 +58,22 @@ function getNotificationTypeDetails(type: NotificationEventType): {
 				linkLabel: "Hareketlere Git",
 				icon: <DollarSign size={18} aria-hidden="true" />,
 			};
+		case "INCOME_ENDING":
+			return {
+				title: "Gelir Sona Eriyor",
+				description: "Kayıtlı bir gelir 30 gün içinde sona eriyor.",
+				link: "/",
+				linkLabel: "Özete Git",
+				icon: <Clock size={18} aria-hidden="true" />,
+			};
+		case "PROJECTED_DEFICIT":
+			return {
+				title: "Nakit Açığı Riski",
+				description: "Kayıtlara göre nakit açığı riski var.",
+				link: "/",
+				linkLabel: "Özete Git",
+				icon: <AlertTriangle size={18} aria-hidden="true" />,
+			};
 		default:
 			return {
 				title: "Bildirim",

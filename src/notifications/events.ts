@@ -19,6 +19,7 @@ import {
 import { parseAggregateMoneyString } from "../ledger/money";
 import { getMonthCloseIstanbulPeriodBoundaries } from "../month-close/calendar";
 import { calculatePersonalSpendInTransaction } from "../spending/personal-spend-calculator";
+import { ALERT_WINDOW_DAYS, addDays, raiseAlertInTransaction } from "./alerts";
 import { runNotificationReadTransaction } from "./boundary";
 import {
 	getNextDayIstanbul,
@@ -85,7 +86,7 @@ export function buildCreditCardDueSoonPayload(params: {
 }): CreditCardDueSoonPayload {
 	return {
 		title: "Kredi kartı son ödeme hatırlatması",
-		body: "Yarın kredi kartı ödemen var.",
+		body: "Kredi kartı ödemen yaklaşıyor.",
 		data: {
 			type: "CREDIT_CARD_DUE_SOON",
 			statementId: params.statementId,
@@ -204,7 +205,7 @@ export async function findEligibleDueStatementsInTransaction(
 				sql`NOT EXISTS (
 					SELECT 1 FROM ${notificationEvents}
 					WHERE ${notificationEvents.userId} = ${creditCardStatementRevisions.userId}
-						AND ${notificationEvents.dedupeKey} = 'CC_DUE:' || ${creditCardStatementRevisions.statementId}
+						AND ${notificationEvents.dedupeKey} = 'CC_DUE:' || ${creditCardStatementRevisions.statementId} || ':' || ${creditCardStatementRevisions.dueDate}
 				)`,
 			),
 		)
@@ -224,14 +225,13 @@ export async function findEligibleDueStatementsInTransaction(
 
 /**
  * Resolves every OPEN statement across ALL users whose LATEST revision's
- * due_date equals tomorrow (i.e. due in 1 day).
+ * due_date is after `localDate` and at most three days after it.
  */
 export async function findEligibleDueSoonStatementsInTransaction(
 	tx: DatabaseTransaction,
 	localDate: string,
 	limit = 500,
 ): Promise<EligibleDueStatementRow[]> {
-	const tomorrow = getNextDayIstanbul(localDate);
 	const latestRevisionNumbers = tx
 		.select({
 			statementId: creditCardStatementRevisions.statementId,
@@ -272,12 +272,11 @@ export async function findEligibleDueSoonStatementsInTransaction(
 		.where(
 			and(
 				eq(creditCardStatementRevisions.status, "OPEN"),
-				eq(creditCardStatementRevisions.dueDate, tomorrow),
-				sql`NOT EXISTS (
-					SELECT 1 FROM ${notificationEvents}
-					WHERE ${notificationEvents.userId} = ${creditCardStatementRevisions.userId}
-						AND ${notificationEvents.dedupeKey} = 'CC_DUE_SOON:' || ${creditCardStatementRevisions.statementId}
-				)`,
+				gt(creditCardStatementRevisions.dueDate, localDate),
+				lte(
+					creditCardStatementRevisions.dueDate,
+					addDays(localDate, ALERT_WINDOW_DAYS.statementDue),
+				),
 			),
 		)
 		.orderBy(
@@ -343,7 +342,7 @@ export async function materializeCreditCardDueEventsInTransaction(
 				userId: statement.userId,
 				notificationType: "CREDIT_CARD_DUE",
 				subjectId: statement.statementId,
-				dedupeKey: `CC_DUE:${statement.statementId}`,
+				dedupeKey: `CC_DUE:${statement.statementId}:${statement.dueDate}`,
 				scheduledLocalDate: localDate,
 				scheduledFor,
 				payload,
@@ -358,7 +357,7 @@ export async function materializeCreditCardDueEventsInTransaction(
 
 /**
  * Idempotently ensures a CREDIT_CARD_DUE_SOON `notification_events` row exists for
- * every eligible OPEN statement due tomorrow.
+ * every eligible OPEN statement due within three days.
  */
 export async function materializeCreditCardDueSoonEventsInTransaction(
 	tx: DatabaseTransaction,
@@ -370,29 +369,21 @@ export async function materializeCreditCardDueSoonEventsInTransaction(
 		localDate,
 		limit,
 	);
-	const scheduledFor = istanbulLocalHourToUtcInstant(localDate, 22);
 	let eventsCreated = 0;
 
 	for (const statement of eligible) {
-		const payload = buildCreditCardDueSoonPayload({
-			statementId: statement.statementId,
-			creditCardId: statement.creditCardId,
-			dueDate: statement.dueDate,
+		eventsCreated += await raiseAlertInTransaction(tx, {
+			userId: statement.userId,
+			type: "CREDIT_CARD_DUE_SOON",
+			subjectId: statement.statementId,
+			base: `CC_DUE_SOON:${statement.statementId}:${statement.dueDate}`,
+			localDate,
+			payload: buildCreditCardDueSoonPayload({
+				statementId: statement.statementId,
+				creditCardId: statement.creditCardId,
+				dueDate: statement.dueDate,
+			}),
 		});
-		const inserted = await tx
-			.insert(notificationEvents)
-			.values({
-				userId: statement.userId,
-				notificationType: "CREDIT_CARD_DUE_SOON",
-				subjectId: statement.statementId,
-				dedupeKey: `CC_DUE_SOON:${statement.statementId}`,
-				scheduledLocalDate: localDate,
-				scheduledFor,
-				payload,
-			})
-			.onConflictDoNothing()
-			.returning({ id: notificationEvents.id });
-		if (inserted.length > 0) eventsCreated++;
 	}
 
 	return { eventsCreated };

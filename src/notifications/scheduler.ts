@@ -1,5 +1,11 @@
-import type { Database } from "../db/client";
+import type { Database, DatabaseTransaction } from "../db/client";
 import type { NotificationType } from "../db/schema/notifications";
+import {
+	endingIncomes,
+	hasProjectedShortage,
+	materializeIncomeEndingEventsInTransaction,
+	materializeProjectedDeficitEventsInTransaction,
+} from "./alerts";
 import {
 	runNotificationReadTransaction,
 	runNotificationTransaction,
@@ -20,7 +26,6 @@ import type { NotificationEventReadModel } from "./events";
 import {
 	getLatestStatementRevisionInTransaction,
 	listEventsForLocalDateInTransaction,
-	materializeAllActiveBudgetThresholdEventsInTransaction,
 	materializeAllNoSpendCheckEventsInTransaction,
 	materializeCreditCardDueEventsInTransaction,
 	materializeCreditCardDueSoonEventsInTransaction,
@@ -102,6 +107,32 @@ type ReservationOutcome =
 	  }
 	| { kind: "NONE" };
 
+async function stillHolds(
+	tx: DatabaseTransaction,
+	event: NotificationEventReadModel,
+): Promise<boolean> {
+	const data = (event.payload as { data?: Record<string, string> }).data ?? {};
+	const day = event.scheduledLocalDate;
+	switch (event.notificationType) {
+		case "CREDIT_CARD_DUE":
+		case "CREDIT_CARD_DUE_SOON": {
+			const statement = await getLatestStatementRevisionInTransaction(
+				tx,
+				event.subjectId,
+			);
+			return statement?.status === "OPEN" && statement.dueDate === data.dueDate;
+		}
+		case "INCOME_ENDING":
+			return (await endingIncomes(tx, event.userId, day)).some(
+				(end) => end.sourceId === event.subjectId && end.date === data.endDate,
+			);
+		case "PROJECTED_DEFICIT":
+			return hasProjectedShortage(tx, event.userId, day);
+		default:
+			return true;
+	}
+}
+
 /**
  * Phase 15-R1 Section A -- Transaction A ("reserve"). Runs entirely inside
  * one DB transaction and performs NO network I/O. Ensures/locks the
@@ -139,18 +170,10 @@ async function reserveInTransaction(
 			resolvedAt: scheduledAt,
 		});
 
-		let currentStatementStatus: "OPEN" | "PAID" | "VOID" = "OPEN";
-		if (
-			event.notificationType === "CREDIT_CARD_DUE" ||
-			event.notificationType === "CREDIT_CARD_DUE_SOON"
-		) {
-			const statement = await getLatestStatementRevisionInTransaction(
-				tx,
-				event.subjectId,
-			);
-			currentStatementStatus =
-				(statement?.status as "OPEN" | "PAID" | "VOID" | undefined) ?? "VOID";
-		}
+		// "VOID" here means: what the alert says is no longer true.
+		const currentStatementStatus = (await stillHolds(tx, event))
+			? "OPEN"
+			: "VOID";
 
 		const plan = planDeliveryAttempt({
 			history: toAttemptHistory(history),
@@ -433,32 +456,38 @@ export async function runNotificationScheduler(
 	const summary = zeroSummary();
 	const currentHourSlot = truncateToSchedulerHourSlot(scheduledAt);
 
-	const resultDue = await runNotificationTransaction(db, (tx) =>
+	// One alert that fails must not hold back the others; the first error still
+	// ends the run as a failure.
+	let failure: { error: unknown } | undefined;
+	const create = async (
+		materialize: (
+			tx: DatabaseTransaction,
+		) => Promise<{ eventsCreated: number }>,
+	) => {
+		try {
+			const result = await runNotificationTransaction(db, materialize);
+			summary.eventsCreated += result.eventsCreated;
+		} catch (error) {
+			failure ??= { error };
+		}
+	};
+	await create((tx) =>
 		materializeCreditCardDueEventsInTransaction(tx, localDate),
 	);
-	const resultDueSoon = await runNotificationTransaction(db, (tx) =>
+	await create((tx) =>
 		materializeCreditCardDueSoonEventsInTransaction(tx, localDate),
 	);
-	const resultBudget = await runNotificationTransaction(db, (tx) =>
-		materializeAllActiveBudgetThresholdEventsInTransaction(
-			tx,
-			localDate,
-			scheduledAt,
-		),
+	await create((tx) =>
+		materializeIncomeEndingEventsInTransaction(tx, localDate),
 	);
-	let noSpendEventsCreated = 0;
+	await create((tx) =>
+		materializeProjectedDeficitEventsInTransaction(tx, localDate),
+	);
 	if (localHour >= 22) {
-		const resultNoSpend = await runNotificationTransaction(db, (tx) =>
+		await create((tx) =>
 			materializeAllNoSpendCheckEventsInTransaction(tx, localDate),
 		);
-		noSpendEventsCreated = resultNoSpend.eventsCreated;
 	}
-
-	summary.eventsCreated =
-		resultDue.eventsCreated +
-		resultDueSoon.eventsCreated +
-		resultBudget.eventsCreated +
-		noSpendEventsCreated;
 
 	// Phase 15-R2 Section C: created once per run, threaded through every
 	// `processEventSubscription` call so `transport.prepare()` is invoked at
@@ -540,18 +569,29 @@ export async function runNotificationScheduler(
 					}
 					subscriptionsExamined++;
 
-					const dispatched = await processEventSubscription(
-						db,
-						transport,
-						event,
-						subscription,
-						scheduledAt,
-						currentHourSlot,
-						summary,
-						transportPreparedState,
-					);
-					if (dispatched) {
-						dispatchesAttempted++;
+					try {
+						const dispatched = await processEventSubscription(
+							db,
+							transport,
+							event,
+							subscription,
+							scheduledAt,
+							currentHourSlot,
+							summary,
+							transportPreparedState,
+						);
+						if (dispatched) {
+							dispatchesAttempted++;
+						}
+					} catch (error) {
+						// A rejected configuration fails every push: stop at once.
+						if (
+							error instanceof NotificationError &&
+							error.code === "NOTIFICATION_PUSH_CONFIG_INVALID"
+						) {
+							throw error;
+						}
+						failure ??= { error };
 					}
 				}
 
@@ -560,5 +600,6 @@ export async function runNotificationScheduler(
 		}
 	}
 
+	if (failure) throw failure.error;
 	return summary;
 }

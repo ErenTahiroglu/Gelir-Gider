@@ -31,7 +31,7 @@ describe("Notifications V1 Expansion & Privacy", () => {
 			expect(payload.data.deepLink).toBe("/credit-cards/statements/stmt-123");
 		});
 
-		it("CREDIT_CARD_DUE_SOON payload warns 1 day prior without financial amounts", () => {
+		it("CREDIT_CARD_DUE_SOON payload warns up to 3 days prior without financial amounts", () => {
 			const payload = buildCreditCardDueSoonPayload({
 				statementId: "stmt-123",
 				creditCardId: "card-456",
@@ -40,7 +40,7 @@ describe("Notifications V1 Expansion & Privacy", () => {
 
 			expect(payload.data.type).toBe("CREDIT_CARD_DUE_SOON");
 			expect(payload.data.statementId).toBe("stmt-123");
-			expect(payload.body).toContain("Yarın");
+			expect(payload.body).toContain("yaklaşıyor");
 			expect(payload.title).not.toMatch(/\d+(\.\d{2})?\s*TL/);
 		});
 

@@ -7,7 +7,9 @@ export type NotificationEventType =
 	| "CREDIT_CARD_DUE"
 	| "CREDIT_CARD_DUE_SOON"
 	| "BUDGET_THRESHOLD"
-	| "NO_SPEND_CHECK";
+	| "NO_SPEND_CHECK"
+	| "INCOME_ENDING"
+	| "PROJECTED_DEFICIT";
 
 export interface NotificationEventDto {
 	id: string;

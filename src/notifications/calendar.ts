@@ -427,6 +427,8 @@ const NOTIFICATION_TYPE_VALUES = new Set([
 	"CREDIT_CARD_DUE_SOON",
 	"BUDGET_THRESHOLD",
 	"NO_SPEND_CHECK",
+	"INCOME_ENDING",
+	"PROJECTED_DEFICIT",
 ]);
 
 export function validateNotificationOptionalType(
@@ -436,7 +438,7 @@ export function validateNotificationOptionalType(
 	if (typeof value !== "string" || !NOTIFICATION_TYPE_VALUES.has(value)) {
 		throw new NotificationError(
 			"NOTIFICATION_INVALID_INPUT",
-			`notification type must be one of CREDIT_CARD_DUE, CREDIT_CARD_DUE_SOON, BUDGET_THRESHOLD, NO_SPEND_CHECK (or omitted): "${String(value)}"`,
+			`notification type is not known: "${String(value)}"`,
 		);
 	}
 	return value as NotificationType;
