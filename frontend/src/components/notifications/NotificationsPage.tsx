@@ -1,6 +1,7 @@
 import { Bell, Settings } from "lucide-react";
 import "../../api/domain-errors";
 import { useState } from "react";
+import { AlertSettings } from "./AlertSettings";
 import { NotificationEventList } from "./NotificationEventList";
 import { PushSettings } from "./PushSettings";
 
@@ -52,7 +53,12 @@ export function NotificationsPage() {
 
 			<div className="tab-content-area">
 				{activeTab === "history" && <NotificationEventList />}
-				{activeTab === "settings" && <PushSettings />}
+				{activeTab === "settings" && (
+					<>
+						<PushSettings />
+						<AlertSettings />
+					</>
+				)}
 			</div>
 		</div>
 	);

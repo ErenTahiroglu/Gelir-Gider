@@ -610,6 +610,13 @@
       "when": 1797202403464,
       "tag": "0086_critical_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1797203715197,
+      "tag": "0087_alert_settings",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,68 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "../src/api/alert-settings-api";
+import { AlertSettings } from "../src/components/notifications/AlertSettings";
+
+vi.mock("../src/api/alert-settings-api");
+
+const settings = {
+	revisionNo: 2,
+	statementDueDays: 3,
+	incomeEndingDays: 30,
+	deficitDays: 14,
+	supportRiskDays: 7,
+	liquidAccountIds: [],
+	accounts: [{ id: "a1", name: "Birikim" }],
+};
+
+function open() {
+	render(
+		<QueryClientProvider
+			client={
+				new QueryClient({ defaultOptions: { queries: { retry: false } } })
+			}
+		>
+			<AlertSettings />
+		</QueryClientProvider>,
+	);
+}
+
+describe("alert settings", () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+		vi.mocked(api.fetchAlertSettings).mockResolvedValue(settings);
+	});
+
+	it("saves a window and a marked account against the revision it read", async () => {
+		vi.mocked(api.saveAlertSettings).mockResolvedValue(undefined);
+		open();
+		fireEvent.change(await screen.findByLabelText(/Ekstre son ödeme/), {
+			target: { value: "5" },
+		});
+		fireEvent.click(screen.getByLabelText("Birikim"));
+		fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+		await waitFor(() => expect(api.saveAlertSettings).toHaveBeenCalled());
+		expect(vi.mocked(api.saveAlertSettings).mock.calls[0]?.[0]).toEqual({
+			statementDueDays: 5,
+			incomeEndingDays: 30,
+			deficitDays: 14,
+			supportRiskDays: 7,
+			liquidAccountIds: ["a1"],
+			expectedRevisionNo: 2,
+		});
+		expect(await screen.findByText("Kaydedildi.")).toBeInTheDocument();
+	});
+
+	it("keeps the key when the same save is tried again", async () => {
+		vi.mocked(api.saveAlertSettings).mockRejectedValue(new Error("x"));
+		open();
+		const save = await screen.findByRole("button", { name: "Kaydet" });
+		fireEvent.click(save);
+		expect(await screen.findByRole("alert")).toHaveTextContent("Kaydedilemedi");
+		fireEvent.click(save);
+		await waitFor(() => expect(api.saveAlertSettings).toHaveBeenCalledTimes(2));
+		const keys = vi.mocked(api.saveAlertSettings).mock.calls.map((c) => c[1]);
+		expect(keys[0]).toBe(keys[1]);
+	});
+});

@@ -21,6 +21,7 @@ import {
 	incomeSources,
 	journalEntries,
 	journalLines,
+	ledgerAccounts,
 	midasAccounts,
 	personObligationRevisions,
 	personObligations,
@@ -37,8 +38,10 @@ import {
 	formatSignedCentsToMoney,
 	parseSignedAggregateMoneyString,
 } from "../ledger/money";
+import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { currentRevisions } from "../lib/current-revisions";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
+import { alertSettingsOf } from "../notifications/settings";
 
 export const CASH_FLOW_MODEL_VERSION = "cash-flow-1";
 const HORIZONS = [30, 90, 180] as const;
@@ -87,6 +90,11 @@ const addDays = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000)
 		.toISOString()
 		.slice(0, 10);
+
+/** What an asset account holds: debits less credits. */
+async function assetBalance(tx: DatabaseTransaction, accountId: string) {
+	return -(await accountBalance(tx, accountId));
+}
 
 async function accountBalance(tx: DatabaseTransaction, accountId: string) {
 	const [row] = await tx
@@ -230,18 +238,22 @@ function earmarksOf(
 }
 
 /**
- * Cash at the end of a short window: what falls due in it against cash and the
- * income expected in it. Unlike spendable money, card debt that is not yet on
- * a statement does not count. Null without a liquidity account.
+ * Money day by day over a short window: what falls due against cash and the
+ * income expected by then. Unlike spendable money, card debt that is not yet
+ * due does not count. Counts Midas and the accounts the owner marked as
+ * available. Null without a liquidity account.
  */
-export async function projectedCash(
+export async function projectShortWindow(
 	tx: DatabaseTransaction,
 	userId: string,
 	today: string,
 	days: number,
-): Promise<bigint | null> {
+) {
 	const [midas] = await tx
-		.select({ id: midasAccounts.id })
+		.select({
+			id: midasAccounts.id,
+			ledgerAccountId: midasAccounts.ledgerAccountId,
+		})
 		.from(midasAccounts)
 		.where(eq(midasAccounts.userId, userId))
 		.limit(1);
@@ -253,10 +265,34 @@ export async function projectedCash(
 	});
 	const snapshot = tx as unknown as Database;
 	const end = addDays(today, days);
+	const reasons = new Set<string>();
+
+	const marked = new Set((await alertSettingsOf(tx, userId)).liquidAccountIds);
+	const accounts = await tx
+		.select({ id: ledgerAccounts.id, code: ledgerAccounts.code })
+		.from(ledgerAccounts)
+		.where(
+			and(
+				eq(ledgerAccounts.userId, userId),
+				eq(ledgerAccounts.accountType, "ASSET"),
+			),
+		);
+	let other = 0n;
+	for (const account of accounts) {
+		if (
+			account.id === midas.ledgerAccountId ||
+			!account.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX)
+		) {
+			continue;
+		}
+		const balance = await assetBalance(tx, account.id);
+		if (marked.has(account.id)) other += balance;
+		else if (balance > 0n) reasons.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
+	}
+
 	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);
-	const due = (await openStatementsOf(tx, userId)).filter(
-		(s) => s.dueDate <= end,
-	);
+	const open = await openStatementsOf(tx, userId);
+	const due = open.filter((s) => s.dueDate <= end);
 	const dueBuckets = new Set(due.map((s) => s.bucketId));
 	// A reserve for a later statement is money already set aside.
 	const laterReserves = sum(
@@ -267,43 +303,85 @@ export async function projectedCash(
 			)
 			.map((b) => cents(b.balance)),
 	);
-	const statements = sum(
-		due.map((s) => max(cents(s.amount), bucketBalance.get(s.bucketId) ?? 0n)),
+	const start =
+		cents(state.physicalBalance) +
+		other -
+		emergency -
+		otherEarmarks -
+		laterReserves;
+
+	const debts = (await payablesOf(tx, userId)).filter(
+		(p) => !p.dueDate || p.dueDate <= end,
 	);
-	const owed = sum(
-		(await payablesOf(tx, userId))
-			.filter((p) => !p.dueDate || p.dueDate <= end)
-			.map((p) => p.remaining),
-	);
-	const inflow = sum(
-		(await listIncomeEntitlements({ db: snapshot, userId }))
-			.filter(
-				(e) =>
-					e.status === "ACTIVE" &&
-					e.expectedReceiptOn !== null &&
-					e.expectedReceiptOn >= today &&
-					e.expectedReceiptOn <= end,
-			)
-			.map((e) => cents(e.outstandingAmount)),
+	const expected = (
+		await listIncomeEntitlements({ db: snapshot, userId })
+	).filter(
+		(e) =>
+			e.status === "ACTIVE" &&
+			e.expectedReceiptOn !== null &&
+			e.expectedReceiptOn >= today &&
+			e.expectedReceiptOn <= end,
 	);
 	const living = await getEffectiveBasicLivingTarget({
 		db: snapshot,
 		userId,
 		periodMonth: today.slice(0, 7),
 	});
-	const spend = living
-		? (cents(living.monthlyTargetAmount) * BigInt(days)) / 30n
-		: 0n;
-	return (
-		cents(state.physicalBalance) -
-		emergency -
-		otherEarmarks -
-		laterReserves -
-		statements -
-		owed +
-		inflow -
-		spend
-	);
+	if (!living) reasons.add("NO_LIVING_TARGET");
+	const perMonth = living ? cents(living.monthlyTargetAmount) : 0n;
+	const { byCard } = await unbilledByCardOf(tx, userId, open);
+	const installments = await upcomingInstallments(tx, userId, today, byCard);
+
+	let balance = start;
+	let withoutIncome = start;
+	let minimum = start;
+	let minimumWithoutIncome = start;
+	let shortfallOn = start < 0n ? today : null;
+	let billedBefore = 0n;
+	const series: Array<{ date: string; minimum: bigint }> = [];
+	for (let i = 0; i <= days; i++) {
+		const day = addDays(today, i);
+		const onDay = (date: string | null | undefined) =>
+			// Overdue and undated claims are due today.
+			(date && date > today ? date : today) === day;
+		const installmentsTo = installments(day);
+		for (const reason of installmentsTo.reasons) reasons.add(reason);
+		const out =
+			sum(
+				due
+					.filter((s) => onDay(s.dueDate))
+					.map((s) =>
+						max(cents(s.amount), bucketBalance.get(s.bucketId) ?? 0n),
+					),
+			) +
+			sum(debts.filter((p) => onDay(p.dueDate)).map((p) => p.remaining)) +
+			(installmentsTo.cents - billedBefore) +
+			(perMonth * BigInt(i)) / 30n -
+			(i === 0 ? 0n : (perMonth * BigInt(i - 1)) / 30n);
+		billedBefore = installmentsTo.cents;
+		balance -= out;
+		withoutIncome -= out;
+		if (balance < minimum) minimum = balance;
+		if (withoutIncome < minimumWithoutIncome) {
+			minimumWithoutIncome = withoutIncome;
+		}
+		if (shortfallOn === null && balance < 0n) shortfallOn = day;
+		series.push({ date: day, minimum });
+		// Income of a day counts after what is paid that day.
+		balance += sum(
+			expected
+				.filter((e) => e.expectedReceiptOn === day)
+				.map((e) => cents(e.outstandingAmount)),
+		);
+	}
+	return {
+		shortfallOn,
+		minimum,
+		end: balance,
+		minimumWithoutIncome,
+		series,
+		reasons: [...reasons].sort(),
+	};
 }
 
 /**
@@ -651,6 +729,44 @@ async function monthFigures(
 	};
 }
 
+async function shortWindowOf(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+) {
+	const settings = await alertSettingsOf(tx, userId);
+	const short = await projectShortWindow(
+		tx,
+		userId,
+		today,
+		settings.deficitDays,
+	);
+	const last = addDays(today, settings.incomeEndingDays);
+	const names = new Map(
+		(
+			await tx
+				.select({ id: incomeSources.id, name: incomeSources.name })
+				.from(incomeSources)
+				.where(eq(incomeSources.userId, userId))
+		).map((s) => [s.id, s.name]),
+	);
+	const incomeEndsSoon = (await confirmedIncomeEnds(tx, userId))
+		.filter((e) => e.date >= today && e.date <= last)
+		.map((e) => ({ name: names.get(e.sourceId) ?? "", date: e.date }));
+	if (!short) return null;
+	return {
+		days: settings.deficitDays,
+		shortfallOn: short.shortfallOn,
+		minimum: formatSignedCentsToMoney(short.minimum),
+		end: formatSignedCentsToMoney(short.end),
+		minimumWithoutExpected: formatSignedCentsToMoney(
+			short.minimumWithoutIncome,
+		),
+		incomeEndsSoon,
+		reasons: short.reasons,
+	};
+}
+
 export async function getCashFlow(
 	db: Database,
 	userId: string,
@@ -733,6 +849,7 @@ export async function getCashFlow(
 					};
 				}),
 				window: await monthFigures(tx, userId, month, payables),
+				shortWindow: await shortWindowOf(tx, userId, today),
 			};
 		},
 		{ isolationLevel: "repeatable read" },

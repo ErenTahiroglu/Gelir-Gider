@@ -408,3 +408,62 @@ export const notificationDeliveryAttempts = pgTable(
 		),
 	],
 );
+
+/** The owner's alert windows and available-money accounts. Append-only. */
+export const alertSettingRevisions = pgTable(
+	"alert_setting_revisions",
+	{
+		id: uuid("id").defaultRandom().primaryKey().notNull(),
+		userId: uuid("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "restrict" }),
+		revisionNo: integer("revision_no").notNull(),
+		statementDueDays: integer("statement_due_days").notNull(),
+		incomeEndingDays: integer("income_ending_days").notNull(),
+		deficitDays: integer("deficit_days").notNull(),
+		supportRiskDays: integer("support_risk_days").notNull(),
+		liquidAccountIds: jsonb("liquid_account_ids").$type<string[]>().notNull(),
+		idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [
+		uniqueIndex("alert_setting_chain_idx").on(table.userId, table.revisionNo),
+		uniqueIndex("alert_setting_idempotency_idx").on(
+			table.userId,
+			table.idempotencyKey,
+		),
+		check(
+			"alert_setting_windows_check",
+			sql`${table.statementDueDays} BETWEEN 1 AND 30 AND ${table.incomeEndingDays} BETWEEN 1 AND 365 AND ${table.deficitDays} BETWEEN 1 AND 90 AND ${table.supportRiskDays} BETWEEN 1 AND 31`,
+		),
+		check(
+			"alert_setting_accounts_check",
+			sql`jsonb_typeof(${table.liquidAccountIds}) = 'array'`,
+		),
+	],
+);
+
+/** A day on which an alert condition was seen not to hold. Append-only. */
+export const notificationConditionResets = pgTable(
+	"notification_condition_resets",
+	{
+		id: uuid("id").defaultRandom().primaryKey().notNull(),
+		userId: uuid("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "restrict" }),
+		base: varchar("base", { length: 200 }).notNull(),
+		resetOn: date("reset_on", { mode: "string" }).notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [
+		uniqueIndex("notification_condition_reset_idx").on(
+			table.userId,
+			table.base,
+			table.resetOn,
+		),
+	],
+);

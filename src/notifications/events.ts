@@ -20,7 +20,7 @@ import {
 import { parseAggregateMoneyString } from "../ledger/money";
 import { getMonthCloseIstanbulPeriodBoundaries } from "../month-close/calendar";
 import { calculatePersonalSpendInTransaction } from "../spending/personal-spend-calculator";
-import { ALERT_WINDOW_DAYS, addDays, raiseAlertInTransaction } from "./alerts";
+import { addDays, raiseAlertInTransaction } from "./alerts";
 import { runNotificationReadTransaction } from "./boundary";
 import {
 	getNextDayIstanbul,
@@ -30,6 +30,7 @@ import {
 	validateNotificationOptionalType,
 } from "./calendar";
 import { NotificationError } from "./errors";
+import { ALERT_WINDOWS, alertSettingsOf } from "./settings";
 
 export const CREDIT_CARD_DUE_DEEP_LINK_PREFIX = "/credit-cards/statements/";
 
@@ -276,7 +277,7 @@ export async function findEligibleDueSoonStatementsInTransaction(
 				gt(creditCardStatementRevisions.dueDate, localDate),
 				lte(
 					creditCardStatementRevisions.dueDate,
-					addDays(localDate, ALERT_WINDOW_DAYS.statementDue),
+					addDays(localDate, ALERT_WINDOWS.statementDueDays.max),
 				),
 			),
 		)
@@ -356,9 +357,12 @@ export async function materializeCreditCardDueEventsInTransaction(
 	return { eventsCreated };
 }
 
+const NEAR_DUE_DAYS = 3;
+
 /**
  * Idempotently ensures a CREDIT_CARD_DUE_SOON `notification_events` row exists for
- * every eligible OPEN statement due within three days.
+ * every eligible OPEN statement due within the owner's window: one early
+ * reminder for a long window, and one when three days or fewer are left.
  */
 export async function materializeCreditCardDueSoonEventsInTransaction(
 	tx: DatabaseTransaction,
@@ -373,11 +377,14 @@ export async function materializeCreditCardDueSoonEventsInTransaction(
 	let eventsCreated = 0;
 
 	for (const statement of eligible) {
+		const { statementDueDays } = await alertSettingsOf(tx, statement.userId);
+		if (statement.dueDate > addDays(localDate, statementDueDays)) continue;
+		const near = statement.dueDate <= addDays(localDate, NEAR_DUE_DAYS);
 		eventsCreated += await raiseAlertInTransaction(tx, {
 			userId: statement.userId,
 			type: "CREDIT_CARD_DUE_SOON",
 			subjectId: statement.statementId,
-			base: `CC_DUE_SOON:${statement.statementId}:${statement.dueDate}`,
+			base: `${near ? "CC_DUE_SOON" : "CC_DUE_EARLY"}:${statement.statementId}:${statement.dueDate}`,
 			localDate,
 			payload: buildCreditCardDueSoonPayload({
 				statementId: statement.statementId,

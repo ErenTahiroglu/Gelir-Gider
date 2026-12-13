@@ -32,8 +32,19 @@ export interface CashFlowHorizon {
 	};
 }
 
+export interface ShortWindow {
+	days: number;
+	shortfallOn: string | null;
+	minimum: string;
+	end: string;
+	minimumWithoutExpected: string;
+	incomeEndsSoon: Array<{ name: string; date: string }>;
+	reasons: string[];
+}
+
 export interface CashFlow {
 	today: string;
+	shortWindow: ShortWindow | null;
 	horizons: CashFlowHorizon[];
 	window: {
 		month: string;

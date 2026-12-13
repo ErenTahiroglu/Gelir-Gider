@@ -34,6 +34,15 @@ const horizon = (days: number) => ({
 
 const flow = {
 	today: "2027-06-15",
+	shortWindow: {
+		days: 14,
+		shortfallOn: "2027-06-18",
+		minimum: "-500.00",
+		end: "2500.00",
+		minimumWithoutExpected: "-500.00",
+		incomeEndsSoon: [{ name: "Ek destek", date: "2027-07-01" }],
+		reasons: ["UNMARKED_ACCOUNTS_HAVE_MONEY"],
+	},
 	horizons: [horizon(30), horizon(90), horizon(180)],
 	window: {
 		month: "2027-05",
@@ -84,6 +93,20 @@ describe("cash flow card", () => {
 		expect(screen.getByText(/Burs: 31\.08\.2027/)).toBeInTheDocument();
 		expect(screen.getByText(/uygulanamaz/)).toBeInTheDocument();
 		expect(screen.getAllByText(/kesin %50,/)).toHaveLength(3);
+	});
+
+	it("shows the day money runs out, even when the window ends above zero", async () => {
+		vi.mocked(api.fetchCashFlow).mockResolvedValue(flow as never);
+		open();
+		fireEvent.click(screen.getByRole("button", { name: /Nakit akışı/ }));
+		const short = await screen.findByRole("region", {
+			name: /Önümüzdeki 14 gün/,
+		});
+		expect(short).toHaveTextContent("18.06.2027");
+		expect(short).toHaveTextContent("-₺500,00");
+		expect(short).toHaveTextContent("₺2.500,00");
+		expect(short).toHaveTextContent("Ek destek: 01.07.2027");
+		expect(short).toHaveTextContent("işaretlenmemiş");
 	});
 
 	it("says when the figures cannot be read", async () => {

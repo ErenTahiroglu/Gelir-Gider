@@ -18,6 +18,11 @@ import {
 	type PushSubscriptionReadModel,
 	registerPushSubscription,
 } from "../notifications";
+import {
+	AlertSettingsError,
+	getAlertSettingsView,
+	saveAlertSettings,
+} from "../notifications/settings";
 import type { AuthVariables } from "./auth-middleware";
 import { requireAuthenticatedSession } from "./auth-middleware";
 import type { RequestIdVariables } from "./security-middleware";
@@ -135,6 +140,58 @@ notificationsRouter.post(
 		onError: (c) => c.json(errorEnvelope("NOTIFICATION_INVALID_INPUT"), 400),
 	}),
 );
+
+// ---------------------------------------------------------------------------
+// Alert windows and available-money accounts
+// ---------------------------------------------------------------------------
+
+const ALERT_SETTING_FIELDS = [
+	"statementDueDays",
+	"incomeEndingDays",
+	"deficitDays",
+	"supportRiskDays",
+	"liquidAccountIds",
+	"expectedRevisionNo",
+];
+
+function mapSettingsError(c: Context<NotifEnv>, err: unknown) {
+	return err instanceof AlertSettingsError
+		? fail(c, err.code, err.status)
+		: fail(c, "INTERNAL_ERROR", 500);
+}
+
+notificationsRouter.get("/alert-settings", async (c) => {
+	try {
+		const db = createDatabase(getDatabaseUrl(c.env));
+		return c.json(await getAlertSettingsView(db, c.get("auth").userId), 200);
+	} catch (err) {
+		return mapSettingsError(c, err);
+	}
+});
+
+notificationsRouter.post("/alert-settings", async (c) => {
+	const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+	const body: unknown = await c.req.json().catch(() => null);
+	if (
+		!idempotencyKey ||
+		typeof body !== "object" ||
+		body === null ||
+		Array.isArray(body) ||
+		Object.keys(body).some((key) => !ALERT_SETTING_FIELDS.includes(key))
+	) {
+		return fail(c, "ALERT_SETTINGS_INVALID_INPUT", 400);
+	}
+	try {
+		const db = createDatabase(getDatabaseUrl(c.env));
+		const saved = await saveAlertSettings(db, c.get("auth").userId, {
+			...(body as Record<string, unknown>),
+			idempotencyKey,
+		});
+		return c.json(saved, saved.idempotentReplay ? 200 : 201);
+	} catch (err) {
+		return mapSettingsError(c, err);
+	}
+});
 
 // ---------------------------------------------------------------------------
 // GET /notifications/subscriptions/:id

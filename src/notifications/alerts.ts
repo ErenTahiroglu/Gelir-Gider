@@ -4,19 +4,19 @@
  * again before the push cannot disagree.
  */
 import { sql } from "drizzle-orm";
-import { confirmedIncomeEnds, projectedCash } from "../cash-flow/service";
+import { confirmedIncomeEnds, projectShortWindow } from "../cash-flow/service";
 import type { DatabaseTransaction } from "../db/client";
 import { incomeSources, midasAccounts, notificationEvents } from "../db/schema";
 import type { NotificationType } from "../db/schema/notifications";
 import { istanbulLocalHourToUtcInstant } from "./calendar";
+import { alertSettingsOf } from "./settings";
 
-/** DEC-3 look-ahead windows, in days. Not yet configurable by the owner. */
-export const ALERT_WINDOW_DAYS = {
-	statementDue: 3,
-	incomeEnding: 30,
-	projectedDeficit: 14,
-} as const;
 const ALERT_HOUR = 10;
+/**
+ * How long a delivered shortage stays silent while it holds without a break.
+ * Not the look-ahead window: a longer window must not mean fewer alerts.
+ */
+const DEFICIT_QUIET_DAYS = 14;
 
 export function addDays(day: string, count: number): string {
 	return new Date(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000)
@@ -27,7 +27,8 @@ export function addDays(day: string, count: number): string {
 /**
  * Creates today's event of an alert, unless it is already known: created
  * today, pushed successfully, or nobody to push to. A push that failed is
- * therefore raised again on a later day while the condition holds.
+ * therefore raised again on a later day while the condition holds. An event
+ * from before the condition last stopped holding does not count.
  */
 export async function raiseAlertInTransaction(
 	tx: DatabaseTransaction,
@@ -38,20 +39,24 @@ export async function raiseAlertInTransaction(
 		/** Identifies the condition; the day is added to make the key. */
 		base: string;
 		localDate: string;
-		/** Only events after this day count as known. */
-		knownSince?: string;
+		/** Events this many days old no longer count. */
+		quietDays?: number;
 		payload: object;
 	},
 ): Promise<number> {
 	const key = `${alert.base}:${alert.localDate}`;
-	const since = alert.knownSince
-		? sql`AND e.scheduled_local_date > ${alert.knownSince}`
+	const since = alert.quietDays
+		? sql`AND e.scheduled_local_date > ${addDays(alert.localDate, -alert.quietDays)}`
 		: sql``;
 	const known = await tx.execute(sql`
 		SELECT 1 AS known FROM notification_events e
 		WHERE e.user_id = ${alert.userId}
 		  AND starts_with(e.dedupe_key, ${`${alert.base}:`})
 		  ${since}
+		  AND e.scheduled_local_date > coalesce((
+				SELECT max(reset_on) FROM notification_condition_resets
+				WHERE user_id = ${alert.userId} AND base = ${alert.base}
+			), '-infinity'::date)
 		  AND (
 			e.dedupe_key = ${key}
 			OR EXISTS (
@@ -90,13 +95,36 @@ export async function raiseAlertInTransaction(
 	return created.length;
 }
 
+/** Records that a condition with an earlier alert does not hold today. */
+async function noteConditionCleared(
+	tx: DatabaseTransaction,
+	userId: string,
+	base: string,
+	localDate: string,
+): Promise<void> {
+	await tx.execute(sql`
+		INSERT INTO notification_condition_resets (user_id, base, reset_on)
+		SELECT ${userId}::uuid, ${base}::varchar, ${localDate}::date
+		WHERE EXISTS (
+			SELECT 1 FROM notification_events e
+			WHERE e.user_id = ${userId}
+			  AND starts_with(e.dedupe_key, ${`${base}:`})
+			  AND e.scheduled_local_date > coalesce((
+					SELECT max(reset_on) FROM notification_condition_resets
+					WHERE user_id = ${userId} AND base = ${base}
+				), '-infinity'::date)
+		)
+		ON CONFLICT DO NOTHING`);
+}
+
 /** Confirmed ends inside the window. A forecast end never alerts. */
 export async function endingIncomes(
 	tx: DatabaseTransaction,
 	userId: string,
 	today: string,
 ) {
-	const last = addDays(today, ALERT_WINDOW_DAYS.incomeEnding);
+	const { incomeEndingDays } = await alertSettingsOf(tx, userId);
+	const last = addDays(today, incomeEndingDays);
 	return (await confirmedIncomeEnds(tx, userId)).filter(
 		(end) => end.date >= today && end.date <= last,
 	);
@@ -107,27 +135,27 @@ export async function hasProjectedShortage(
 	userId: string,
 	today: string,
 ): Promise<boolean> {
-	const cash = await projectedCash(
-		tx,
-		userId,
-		today,
-		ALERT_WINDOW_DAYS.projectedDeficit,
-	);
-	return cash !== null && cash < 0n;
+	const { deficitDays } = await alertSettingsOf(tx, userId);
+	const short = await projectShortWindow(tx, userId, today, deficitDays);
+	return short !== null && short.minimum < 0n;
 }
+
+/** A text that says nothing about the owner's money on a lock screen. */
+const DISCREET = {
+	title: "Gelir-Gider uyarısı",
+	body: "Uygulamada bakman gereken bir uyarı var.",
+};
 
 export function buildIncomeEndingPayload(endDate: string) {
 	return {
-		title: "Gelir sona eriyor",
-		body: "Kayıtlı bir gelirin yakında sona eriyor. Uygulamada kontrol et.",
+		...DISCREET,
 		data: { type: "INCOME_ENDING", endDate, deepLink: "/" },
 	};
 }
 
 export function buildProjectedDeficitPayload() {
 	return {
-		title: "Nakit açığı riski",
-		body: "Kayıtlara göre nakit, yaklaşan ödemeleri karşılamayabilir. Uygulamada kontrol et.",
+		...DISCREET,
 		data: { type: "PROJECTED_DEFICIT", deepLink: "/" },
 	};
 }
@@ -164,14 +192,17 @@ export async function materializeProjectedDeficitEventsInTransaction(
 		.from(midasAccounts);
 	let eventsCreated = 0;
 	for (const { userId } of users) {
-		if (!(await hasProjectedShortage(tx, userId, localDate))) continue;
+		if (!(await hasProjectedShortage(tx, userId, localDate))) {
+			await noteConditionCleared(tx, userId, "DEFICIT", localDate);
+			continue;
+		}
 		eventsCreated += await raiseAlertInTransaction(tx, {
 			userId,
 			type: "PROJECTED_DEFICIT",
 			subjectId: userId,
 			base: "DEFICIT",
 			localDate,
-			knownSince: addDays(localDate, -ALERT_WINDOW_DAYS.projectedDeficit),
+			quietDays: DEFICIT_QUIET_DAYS,
 			payload: buildProjectedDeficitPayload(),
 		});
 	}

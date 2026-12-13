@@ -4,6 +4,7 @@ import {
 	type CashFlow,
 	type Figure,
 	fetchCashFlow,
+	type ShortWindow,
 } from "../../api/cash-flow-api";
 import { formatMoneyToTry } from "../../lib/money";
 
@@ -27,6 +28,9 @@ const REASONS: Record<string, string> = {
 	INSTALLMENTS_MISSING: "Taksit satırı eksik harcama var.",
 	ROWS_EXCEED_CARD_DEBT:
 		"Taksit satırları kartın ekstresiz borcundan büyük; borç kadarı sayıldı.",
+	ACCOUNTS_AS_RECORDED: "Hesap bakiyeleri kayıtlara göredir.",
+	UNMARKED_ACCOUNTS_HAVE_MONEY:
+		"Parası olan ama işaretlenmemiş hesap var; sayılmadı.",
 	OPENING_BALANCE_WITHOUT_ROWS:
 		"Açılış borcundaki taksitler satır olarak bilinmiyor.",
 };
@@ -52,6 +56,44 @@ function Value<T>({
 	);
 }
 
+function ShortFigures({ short }: { short: ShortWindow }) {
+	const title = `Önümüzdeki ${short.days} gün`;
+	return (
+		<section aria-label={title}>
+			<h4>{title}</h4>
+			<p>
+				{short.shortfallOn
+					? `Paranın yetmediği ilk gün: ${day(short.shortfallOn)}.`
+					: "Kayıtlara göre para her gün yetiyor."}
+			</p>
+			<dl>
+				<dt>En düşük bakiye</dt>
+				<dd>{formatMoneyToTry(short.minimum)}</dd>
+				<dt>Süre sonunda</dt>
+				<dd>{formatMoneyToTry(short.end)}</dd>
+				<dt>Beklenen gelir gelmezse en düşük</dt>
+				<dd>{formatMoneyToTry(short.minimumWithoutExpected)}</dd>
+			</dl>
+			{short.incomeEndsSoon.length > 0 && (
+				<ul>
+					{short.incomeEndsSoon.map((end) => (
+						<li key={`${end.name}:${end.date}`}>
+							Sona eriyor — {end.name}: {day(end.date)}
+						</li>
+					))}
+				</ul>
+			)}
+			<ul>
+				{short.reasons.map((reason) => (
+					<li key={reason}>
+						<small>{REASONS[reason] ?? reason}</small>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
 function Figures({ flow }: { flow: CashFlow }) {
 	const { window: month, horizons } = flow;
 	const reasons = new Set(
@@ -70,6 +112,7 @@ function Figures({ flow }: { flow: CashFlow }) {
 	);
 	return (
 		<>
+			{flow.shortWindow && <ShortFigures short={flow.shortWindow} />}
 			<table>
 				<thead>
 					<tr>
