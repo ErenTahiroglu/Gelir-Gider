@@ -161,6 +161,8 @@ export interface RecordCreditCardPurchaseInTransactionParams {
 	installmentCount?: number | null | undefined;
 	occurredAt: Date;
 	idempotencyKey: string;
+	/** Set by imports when the source row has a date and no time. */
+	occurredAtIsCalendarDate?: boolean;
 }
 
 export interface RecordCreditCardPurchaseParams {
@@ -533,6 +535,7 @@ export async function recordCreditCardPurchaseInTransaction({
 	installmentCount,
 	occurredAt,
 	idempotencyKey,
+	occurredAtIsCalendarDate = false,
 }: RecordCreditCardPurchaseInTransactionParams): Promise<CreditCardLiabilityEventLifecycleResult> {
 	// 1. Input Validation
 	const {
@@ -750,7 +753,9 @@ export async function recordCreditCardPurchaseInTransaction({
 		},
 	});
 
-	assertNotFutureEvent(validOccurredAt);
+	assertNotFutureEvent(validOccurredAt, {
+		calendarDate: occurredAtIsCalendarDate,
+	});
 	// 7. Insert Credit Card Liability Event Anchor
 	await tx.insert(creditCardLiabilityEvents).values({
 		id: eventId,

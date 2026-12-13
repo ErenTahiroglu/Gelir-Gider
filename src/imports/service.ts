@@ -2179,6 +2179,9 @@ export async function applyImportRow(
 						cardId: cardPayload.cardId,
 						amount: cardPayload.amount,
 						occurredAt: new Date(cardPayload.occurredAt),
+						// Date-only rows are normalised to UTC midnight.
+						occurredAtIsCalendarDate:
+							cardPayload.occurredAt.endsWith("T00:00:00.000Z"),
 						purchaseCategory:
 							cardPayload.purchaseCategory === "SHORT_TERM_PURCHASE"
 								? "SHORT_TERM_PURCHASE"
@@ -2321,6 +2324,9 @@ export async function applyImportRow(
 					cardId: cardPayload.cardId,
 					amount: cardPayload.amount,
 					occurredAt: new Date(cardPayload.occurredAt),
+					// Date-only rows are normalised to UTC midnight.
+					occurredAtIsCalendarDate:
+						cardPayload.occurredAt.endsWith("T00:00:00.000Z"),
 					purchaseCategory:
 						cardPayload.purchaseCategory === "SHORT_TERM_PURCHASE"
 							? "SHORT_TERM_PURCHASE"

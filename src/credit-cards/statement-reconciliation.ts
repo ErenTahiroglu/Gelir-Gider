@@ -31,6 +31,7 @@ import {
 	parsePositiveMoneyString,
 } from "../ledger/money";
 import { validateCcCanonicalUuid } from "./calendar";
+import { assertNotFutureEvent } from "./clock";
 import { CreditCardError } from "./errors";
 import type { PurchaseCursor } from "./pagination";
 import { resolveAuthoritativePurchaseSplitAsOf } from "./purchase-split-read";
@@ -1146,6 +1147,7 @@ export async function reconcileStatement(
 			idempotencyKey,
 		);
 		if (raced) return replayReconcile(tx, raced, replayCtx);
+		if (explicitOccurredAt) assertNotFutureEvent(explicitOccurredAt);
 
 		const stmtRev = await latestStatementRevision(tx, statementId);
 		if (!stmtRev) {

@@ -1,3 +1,4 @@
+import { formatIstanbulPurchaseDate } from "./calendar";
 import { CreditCardError } from "./errors";
 
 /**
@@ -22,8 +23,16 @@ export function setServerClockForTest(fn: (() => Date) | null): void {
  * cannot be later than the trusted server clock (no tolerance). Call it on the
  * fresh path only: an idempotent replay returns the stored result.
  */
-export function assertNotFutureEvent(occurredAt: Date): void {
-	if (occurredAt.getTime() > getServerNow().getTime()) {
+export function assertNotFutureEvent(
+	occurredAt: Date,
+	{ calendarDate = false } = {},
+): void {
+	const now = getServerNow();
+	// A date without a time has happened once its Istanbul day has begun.
+	const future = calendarDate
+		? formatIstanbulPurchaseDate(occurredAt) > formatIstanbulPurchaseDate(now)
+		: occurredAt.getTime() > now.getTime();
+	if (future) {
 		throw new CreditCardError(
 			"CREDIT_CARD_FUTURE_DATE",
 			"The event time is in the future",

@@ -18,9 +18,11 @@ import {
 import {
 	recordCreditCardOpeningBalance,
 	recordCreditCardPurchase,
+	recordCreditCardPurchaseInTransaction,
 	recordSharedCreditCardPurchase,
 	updateCreditCardOpeningBalance,
 	updateCreditCardPurchase,
+	updateCreditCardPurchaseWithSplit,
 } from "../src/credit-cards/purchases.ts";
 import {
 	createCreditCard,
@@ -32,6 +34,7 @@ import {
 	createCreditCardPurchaseSplit,
 	updateCreditCardPurchaseSplit,
 } from "../src/credit-cards/splits.ts";
+import { reconcileStatement } from "../src/credit-cards/statement-reconciliation.ts";
 import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import { createMidasAccount } from "../src/midas/service.ts";
@@ -307,7 +310,7 @@ await rule("statement payment", (occurredAt, idempotencyKey) =>
 		idempotencyKey,
 	}),
 );
-await rule("payment reopen", (occurredAt, idempotencyKey) =>
+const reopened = await rule("payment reopen", (occurredAt, idempotencyKey) =>
 	reopenCreditCardStatementPayment({
 		db,
 		userId: USER,
@@ -317,6 +320,78 @@ await rule("payment reopen", (occurredAt, idempotencyKey) =>
 		occurredAt,
 		idempotencyKey,
 	}),
+);
+
+await rule("statement reconciliation", (occurredAt, idempotencyKey) =>
+	reconcileStatement({
+		db,
+		userId: USER,
+		statementId: statement.statementId,
+		statementRevisionId: reopened.revisionId,
+		components: [
+			{
+				componentType: "ADJUSTMENT",
+				amount: "90.00",
+				ownership: "PERSONAL",
+				adjustmentKind: "OTHER",
+			},
+		],
+		occurredAt,
+		idempotencyKey,
+	}),
+);
+
+await rule("purchase and split update", async (occurredAt, idempotencyKey) => {
+	const res = await updateCreditCardPurchaseWithSplit({
+		db,
+		userId: USER,
+		purchaseEventId: bought.eventId,
+		purchaseExpectedRevisionNo: 2,
+		splitExpectedRevisionNo: 2,
+		amount: "130.00",
+		purchaseCategory: "MANDATORY_EXPENSE",
+		occurredAt,
+		purchaseIdempotencyKey: idempotencyKey,
+		splitMethod: "MANUAL",
+		participants: [{ personId: person.person.personId, shareAmount: "50.00" }],
+		splitIdempotencyKey: `${idempotencyKey}-split`,
+	});
+	return { idempotentReplay: res.idempotentReplay };
+});
+
+// A date-only import row is stored as 00:00 UTC (03:00 in Istanbul) and is
+// judged by the Istanbul calendar day.
+clock(new Date("2026-06-15T21:30:00Z")); // 16 June, 00:30 in Istanbul
+const dated = async (day: string, occurredAtIsCalendarDate: boolean) => {
+	try {
+		await db.transaction((tx: never) =>
+			recordCreditCardPurchaseInTransaction({
+				...purchaseFields,
+				tx,
+				amount: "1.00",
+				occurredAt: new Date(`${day}T00:00:00.000Z`),
+				idempotencyKey: key(),
+				occurredAtIsCalendarDate,
+			}),
+		);
+		return "accepted";
+	} catch (e) {
+		return (e as { code?: string }).code ?? (e as Error).message;
+	}
+};
+const today = await dated("2026-06-16", true);
+check(today === "accepted", "date-only row dated today is accepted", today);
+const tomorrow = await dated("2026-06-17", true);
+check(
+	tomorrow === "CREDIT_CARD_FUTURE_DATE",
+	"date-only row dated tomorrow is refused",
+	tomorrow,
+);
+const instant = await dated("2026-06-16", false);
+check(
+	instant === "CREDIT_CARD_FUTURE_DATE",
+	"the same instant given as a time is refused",
+	instant,
 );
 
 // A record accepted before this rule is not rewritten; a normal update with a
