@@ -7,6 +7,7 @@ import {
 	createBasicLivingTarget,
 	updateBasicLivingTarget,
 } from "../src/budget/basic-living-config-v2.ts";
+import { classifyGoalPurpose } from "../src/budget/goal-purpose-v2.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import {
@@ -14,6 +15,10 @@ import {
 	ensureCoreEmergencyFundBucket,
 	ensureMidasSingletonBucketInTransaction,
 } from "../src/midas/service.ts";
+import {
+	createShortTermGoal,
+	updateShortTermGoal,
+} from "../src/short-term-goals/service.ts";
 
 /**
  * S1a owner setup writes raced on two real PostgreSQL connections. PGlite has
@@ -89,6 +94,7 @@ async function race<T>(
 		| "ledger_accounts"
 		| "midas_accounts"
 		| "midas_buckets"
+		| "short_term_goals"
 		| "budget_v2_basic_living_config_revisions",
 	start: () => Promise<T>[],
 ): Promise<PromiseSettledResult<T>[]> {
@@ -110,6 +116,9 @@ async function race<T>(
 const bucketOutcomes = new Set<string>();
 // The in-place asset-account creation on the Midas card, submitted twice.
 const provisionOutcomes = new Set<string>();
+// Classifying a goal as date-bound against removing its target date: exactly
+// one of the two may commit, whichever takes the goal row lock first.
+const dateRuleOutcomes = new Set<string>();
 const linkOutcomes = new Set<string>();
 // The other two callers of the shared singleton helper: the Midas setup route
 // (PENDING_LONG_TERM) and Month Close (MEDIUM_TERM_RESERVE).
@@ -171,6 +180,52 @@ for (let i = 0; i < ROUNDS; i++) {
 	);
 	const account = linked[0];
 	if (!account) throw new Error("no Midas account");
+
+	for (let n = 0; n < 4; n++) {
+		const goal = await createShortTermGoal({
+			db: first,
+			userId,
+			midasAccountId: account.id,
+			name: `Goal ${n}`,
+			fundingTarget: "100.00",
+			targetDate: "2030-01-01",
+			occurredAt: new Date("2027-03-01T09:00:00Z"),
+			idempotencyKey: `goal-${n}`,
+		});
+		const results = await race("short_term_goals", () => {
+			const tasks = [
+				() =>
+					classifyGoalPurpose({
+						db: first,
+						userId,
+						goalId: goal.goalId,
+						purpose: "DATE_BOUND_NECESSARY_PURCHASE",
+						requireTargetDateForDateBound: true,
+						idempotencyKey: `purpose-${n}`,
+					}),
+				() =>
+					updateShortTermGoal({
+						db: second,
+						userId,
+						goalId: goal.goalId,
+						expectedRevisionNo: 1,
+						targetDate: null,
+						occurredAt: new Date("2027-03-02T09:00:00Z"),
+						idempotencyKey: `undate-${n}`,
+					}),
+			];
+			// Alternate which side queues first.
+			return (n % 2 ? tasks.reverse() : tasks).map((t) => t());
+		});
+		const failed = results.flatMap((r) =>
+			r.status === "rejected" ? [code(r.reason)] : [],
+		);
+		dateRuleOutcomes.add(
+			failed.length === 1 && failed[0]?.endsWith("TARGET_DATE_REQUIRED")
+				? "one-rejected"
+				: `${2 - failed.length}-committed:${failed.join("+")}`,
+		);
+	}
 
 	for (const [bucketType, name] of [
 		["PENDING_LONG_TERM", "Pending Long-Term Investment"],
@@ -323,6 +378,10 @@ const provisionOk = [...provisionOutcomes].join() === "one-account";
 console.log(
 	`${provisionOk ? "PASS" : "FAIL"}: concurrent asset account -> ${[...provisionOutcomes].join(", ")}`,
 );
+const dateRuleOk = [...dateRuleOutcomes].join() === "one-rejected";
+console.log(
+	`${dateRuleOk ? "PASS" : "FAIL"}: concurrent date-bound vs date removal -> ${[...dateRuleOutcomes].join(", ")}`,
+);
 const linkOk = [...linkOutcomes].join() === "one-account";
 const helperOk = [...helperOutcomes].join() === "one-bucket";
 const clashOk = clash === "MIDAS_INVALID_STATE";
@@ -337,7 +396,7 @@ console.log(
 	`${targetsOk ? "PASS" : "FAIL"}: concurrent target writes -> ${[...targetOutcomes].join(", ")}`,
 );
 process.exit(
-	bucketsOk && targetsOk && linkOk && helperOk && clashOk && provisionOk
+	bucketsOk && targetsOk && linkOk && helperOk && clashOk && provisionOk && dateRuleOk
 		? 0
 		: 1,
 );
