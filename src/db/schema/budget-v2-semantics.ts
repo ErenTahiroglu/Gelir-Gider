@@ -31,6 +31,9 @@ import { shortTermGoals } from "./short-term-goals";
 export const SUPPORT_RECEIPT_ROLES = [
 	"PLANNED_FAMILY_GIFT",
 	"DEFICIT_FAMILY_SUPPORT",
+	// Given freely by someone outside the family. Not independent income, and
+	// V2 cannot budget with it.
+	"OTHER_GIFT",
 ] as const;
 export type SupportReceiptRole = (typeof SUPPORT_RECEIPT_ROLES)[number];
 
@@ -98,7 +101,7 @@ export const incomeReceiptBudgetV2SemanticRevisions = pgTable(
 		check("irbv2sem_op_check", sql`${table.operation} IN ('CREATE', 'UPDATE')`),
 		check(
 			"irbv2sem_role_check",
-			sql`${table.supportRole} IN ('PLANNED_FAMILY_GIFT', 'DEFICIT_FAMILY_SUPPORT')`,
+			sql`${table.supportRole} IN ('PLANNED_FAMILY_GIFT', 'DEFICIT_FAMILY_SUPPORT', 'OTHER_GIFT')`,
 		),
 		check(
 			"irbv2sem_fingerprint_check",

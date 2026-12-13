@@ -261,13 +261,14 @@ export function SupportRoleCard({
 			target={{ kind: "support", id: incomeReceiptId }}
 			title="Aile Desteğinin Rolü"
 			label="Rol"
-			help="Yalnızca bu tahsilatın rolünü kaydeder; yeni tahsilat veya muhasebe kaydı oluşturmaz. Seçim bütçe hesaplamalarında kullanılır: yalnızca planlı destek o ayın gerçekleşen gelirine eklenir; iki rol de düzenli gelir tabanına girmez. Alacak tahsilatı (geri ödeme) için kullanmayın."
+			help="Yalnızca bu tahsilatın rolünü kaydeder; yeni tahsilat veya muhasebe kaydı oluşturmaz. Seçim bütçe hesaplamalarında kullanılır: yalnızca planlı destek o ayın gerçekleşen gelirine eklenir; hiçbir rol düzenli gelir tabanına girmez. Aile dışı hediye bağımsız gelir sayılmaz; hediye içeren dönem için mevcut ödeme kontrol raporu hesaplanamaz. Alacak tahsilatı (geri ödeme) için kullanmayın."
 			options={[
 				{ value: "PLANNED_FAMILY_GIFT", label: "Planlı aile desteği" },
 				{
 					value: "DEFICIT_FAMILY_SUPPORT",
 					label: "Açık kapatmak için aile desteği",
 				},
+				{ value: "OTHER_GIFT", label: "Aile dışından hediye" },
 			]}
 		/>
 	);

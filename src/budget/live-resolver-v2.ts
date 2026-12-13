@@ -395,7 +395,7 @@ async function resolveRealizedIncome(
 					amount: eff.amount,
 					includedIn: "realizedIncome",
 				});
-			} else {
+			} else if (roleEff.role === "DEFICIT_FAMILY_SUPPORT") {
 				deficit += amountCents;
 				receiptEvidence.push({
 					receiptId: r.receiptId,
@@ -404,6 +404,10 @@ async function resolveRealizedIncome(
 					amount: eff.amount,
 					includedIn: "deficitFundingOnly",
 				});
+			} else {
+				failClosed(
+					`SUPPORT income receipt ${r.receiptId} has the role ${roleEff.role}, which has no Budget V2 meaning`,
+				);
 			}
 		}
 	}

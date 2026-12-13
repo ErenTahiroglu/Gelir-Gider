@@ -25,8 +25,8 @@ export interface SupportReceiptClassificationItem {
 	revisionNo: number;
 	operation: "CREATE" | "UPDATE";
 	supportRole: SupportReceiptRole;
-	/** Pure deterministic semantics for the future live-source resolver. */
-	semantics: SupportRoleSemantics;
+	/** Pure deterministic semantics for the live-source resolver. */
+	semantics: SupportRoleSemantics | null;
 	previousRevisionId: string | null;
 	occurredAt: string;
 }

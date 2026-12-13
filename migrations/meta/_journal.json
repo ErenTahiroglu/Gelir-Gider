@@ -575,6 +575,13 @@
       "when": 1797186771463,
       "tag": "0081_family_funded_consumption",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797189297863,
+      "tag": "0082_gift_support_role",
+      "breakpoints": true
     }
   ]
 }

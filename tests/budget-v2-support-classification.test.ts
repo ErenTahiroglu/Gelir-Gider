@@ -135,7 +135,7 @@ describe("Budget V2 SUPPORT receipt classification service", () => {
 			c.classification.revisionId,
 		);
 		expect(rc.classification.supportRole).toBe("DEFICIT_FAMILY_SUPPORT");
-		expect(rc.classification.semantics.isDeficitFunding).toBe(true);
+		expect(rc.classification.semantics?.isDeficitFunding).toBe(true);
 	});
 
 	it("L: a stale expectedRevisionNo on reclassify is rejected (BUDGET_REVISION_CONFLICT)", async () => {
@@ -251,6 +251,7 @@ describe("FAMILY_REIMBURSEMENT neutrality (O / P / Q)", () => {
 		expect(SUPPORT_RECEIPT_ROLES).toEqual([
 			"PLANNED_FAMILY_GIFT",
 			"DEFICIT_FAMILY_SUPPORT",
+			"OTHER_GIFT",
 		]);
 	});
 });

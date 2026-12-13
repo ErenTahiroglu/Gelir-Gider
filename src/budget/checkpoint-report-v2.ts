@@ -227,7 +227,10 @@ export interface CheckpointSection {
 }
 
 export type IncomeSourceNature = "REGULAR" | "EXTRA" | "SUPPORT";
-export type SupportRole = "PLANNED_FAMILY_GIFT" | "DEFICIT_FAMILY_SUPPORT";
+export type SupportRole =
+	| "PLANNED_FAMILY_GIFT"
+	| "DEFICIT_FAMILY_SUPPORT"
+	| "OTHER_GIFT";
 
 export interface IntervalIncomeActivityItem {
 	receiptId: string;
@@ -1209,7 +1212,11 @@ async function buildIntervalIncome(
 		else if (nature === "EXTRA") extra += cents;
 		else if (supportRole === "PLANNED_FAMILY_GIFT") gift += cents;
 		else if (supportRole === "DEFICIT_FAMILY_SUPPORT") deficit += cents;
-		else {
+		else if (supportRole === "OTHER_GIFT") {
+			reportFailClosed(
+				`SUPPORT income receipt ${r.receiptId} has the role OTHER_GIFT, which has no Budget V2 meaning`,
+			);
+		} else {
 			reportFailClosed(
 				`SUPPORT income receipt ${r.receiptId} active in the checkpoint interval has no Budget V2 support-role classification effective by ${checkpointAt.toISOString()}`,
 			);

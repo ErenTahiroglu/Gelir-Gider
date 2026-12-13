@@ -22,7 +22,10 @@ export interface SupportRoleSemantics {
 }
 
 const SEMANTICS: Readonly<
-	Record<SupportReceiptRole, Readonly<SupportRoleSemantics>>
+	Record<
+		Exclude<SupportReceiptRole, "OTHER_GIFT">,
+		Readonly<SupportRoleSemantics>
+	>
 > = Object.freeze({
 	// Intentional gift/support for the user -- genuine realized support the
 	// resolver WILL include in realizedIncome. Not baseline, and NOT evidence
@@ -42,9 +45,17 @@ const SEMANTICS: Readonly<
 	}),
 });
 
+/** `null` for a gift: V2 has no meaning for it. */
+export function supportRoleSemantics(
+	role: Exclude<SupportReceiptRole, "OTHER_GIFT">,
+): Readonly<SupportRoleSemantics>;
 export function supportRoleSemantics(
 	role: SupportReceiptRole,
-): Readonly<SupportRoleSemantics> {
+): Readonly<SupportRoleSemantics> | null;
+export function supportRoleSemantics(
+	role: SupportReceiptRole,
+): Readonly<SupportRoleSemantics> | null {
+	if (role === "OTHER_GIFT") return null;
 	const s = SEMANTICS[role];
 	if (!s) {
 		// Unreachable for a validated role; fail-closed rather than guess.

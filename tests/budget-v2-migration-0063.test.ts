@@ -6,7 +6,6 @@ import { computeRestoreOrderFromSchema } from "../scripts/restore-backup";
 import { getBackupTableDescriptors } from "../src/backups/registry";
 import {
 	STG_BUDGET_V2_PURPOSES,
-	SUPPORT_RECEIPT_ROLES,
 } from "../src/db/schema/budget-v2-semantics";
 
 const sql = migration0063Sql;
@@ -42,7 +41,8 @@ describe("Migration 0063 -- Budget V2 semantic classifications", () => {
 
 	it("binds the exact role / purpose enums + operation set", () => {
 		expect(sql).toContain(
-			`"support_role" IN ('${SUPPORT_RECEIPT_ROLES.join("', '")}')`,
+			// The roles of 0063; 0082 added OTHER_GIFT.
+			`"support_role" IN ('PLANNED_FAMILY_GIFT', 'DEFICIT_FAMILY_SUPPORT')`,
 		);
 		expect(sql).toContain(
 			`"purpose" IN ('${STG_BUDGET_V2_PURPOSES.join("', '")}')`,

@@ -509,6 +509,39 @@ eq(
 	"with the role set, the resolver resolves",
 );
 
+// A gift from outside the family: stored, but V2 has no meaning for it.
+const giftReceipt = await receiptOf("SUPPORT", 3);
+const gift = {
+	db,
+	userId: A,
+	incomeReceiptId: giftReceipt,
+	supportRole: "OTHER_GIFT" as const,
+	idempotencyKey: "role-gift",
+};
+eq(await rejects(() => classifySupportReceipt(gift)), "OK", "a gift role is stored");
+eq(
+	(
+		await getSupportReceiptClassification({
+			db,
+			userId: A,
+			incomeReceiptId: giftReceipt,
+		})
+	)?.semantics,
+	null,
+	"a gift has no V2 budget meaning",
+);
+eq(
+	(await resolverError(A)).includes("has no Budget V2 meaning"),
+	true,
+	"V2 refuses to resolve a gift instead of counting it as deficit support",
+);
+await reclassifySupportReceipt({
+	...gift,
+	supportRole: "DEFICIT_FAMILY_SUPPORT",
+	expectedRevisionNo: 1,
+	idempotencyKey: "role-gift-2",
+});
+
 // A date-bound purpose and a missing target date must never coexist: the
 // resolver would fail for the whole account.
 const dated = await createShortTermGoal({

@@ -1,0 +1,2 @@
+ALTER TABLE "income_receipt_budget_v2_semantic_revisions" DROP CONSTRAINT "irbv2sem_role_check";--> statement-breakpoint
+ALTER TABLE "income_receipt_budget_v2_semantic_revisions" ADD CONSTRAINT "irbv2sem_role_check" CHECK ("income_receipt_budget_v2_semantic_revisions"."support_role" IN ('PLANNED_FAMILY_GIFT', 'DEFICIT_FAMILY_SUPPORT', 'OTHER_GIFT'));
