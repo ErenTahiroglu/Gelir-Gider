@@ -113,6 +113,38 @@ async function race<T>(
 	return settled;
 }
 
+// Row-lock race with a fixed queue order: each competitor is started only after
+// the one before it is waiting, so each side gets the goal row first by choice.
+async function goalRowRace<T>(
+	goalId: string,
+	tasks: (() => Promise<T>)[],
+): Promise<PromiseSettledResult<T>[]> {
+	await admin.query("BEGIN");
+	await admin.query(
+		"SELECT id FROM short_term_goals WHERE id = $1 FOR UPDATE",
+		[goalId],
+	);
+	const started: Promise<PromiseSettledResult<T>>[] = [];
+	for (const task of tasks) {
+		started.push(
+			task().then(
+				(value) => ({ status: "fulfilled" as const, value }),
+				(reason) => ({ status: "rejected" as const, reason }),
+			),
+		);
+		for (let tries = 0; ; tries++) {
+			const waiting = await admin.query(
+				"select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+			);
+			if (waiting.rows[0].n >= started.length) break;
+			if (tries > 500) throw new Error("competitor never queued on goal row");
+			await new Promise((done) => setTimeout(done, 5));
+		}
+	}
+	await admin.query("COMMIT");
+	return Promise.all(started);
+}
+
 const bucketOutcomes = new Set<string>();
 // The in-place asset-account creation on the Midas card, submitted twice.
 const provisionOutcomes = new Set<string>();
@@ -192,8 +224,7 @@ for (let i = 0; i < ROUNDS; i++) {
 			occurredAt: new Date("2027-03-01T09:00:00Z"),
 			idempotencyKey: `goal-${n}`,
 		});
-		const results = await race("short_term_goals", () => {
-			const tasks = [
+		const tasks = [
 				() =>
 					classifyGoalPurpose({
 						db: first,
@@ -214,15 +245,17 @@ for (let i = 0; i < ROUNDS; i++) {
 						idempotencyKey: `undate-${n}`,
 					}),
 			];
-			// Alternate which side queues first.
-			return (n % 2 ? tasks.reverse() : tasks).map((t) => t());
-		});
+		// Alternate which side queues first.
+		const results = await goalRowRace<unknown>(
+			goal.goalId,
+			n % 2 ? tasks.reverse() : tasks,
+		);
 		const failed = results.flatMap((r) =>
 			r.status === "rejected" ? [code(r.reason)] : [],
 		);
 		dateRuleOutcomes.add(
 			failed.length === 1 && failed[0]?.endsWith("TARGET_DATE_REQUIRED")
-				? "one-rejected"
+				? failed[0]
 				: `${2 - failed.length}-committed:${failed.join("+")}`,
 		);
 	}
@@ -378,7 +411,10 @@ const provisionOk = [...provisionOutcomes].join() === "one-account";
 console.log(
 	`${provisionOk ? "PASS" : "FAIL"}: concurrent asset account -> ${[...provisionOutcomes].join(", ")}`,
 );
-const dateRuleOk = [...dateRuleOutcomes].join() === "one-rejected";
+// Each guard must have been the rejecting one at least once, and nothing else.
+const dateRuleOk =
+	[...dateRuleOutcomes].sort().join() ===
+	"BUDGET_GOAL_TARGET_DATE_REQUIRED,SHORT_TERM_GOAL_TARGET_DATE_REQUIRED";
 console.log(
 	`${dateRuleOk ? "PASS" : "FAIL"}: concurrent date-bound vs date removal -> ${[...dateRuleOutcomes].join(", ")}`,
 );
