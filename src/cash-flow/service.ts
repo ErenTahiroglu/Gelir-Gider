@@ -1,0 +1,612 @@
+/**
+ * Cash flow and obligations (S5): what can be spent now, the forecast, and the
+ * figures of one month. Read only. Each claim on the money is counted once.
+ */
+import { and, eq, sql } from "drizzle-orm";
+import { getEffectiveBasicLivingTarget } from "../budget/basic-living-config-v2";
+import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
+import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
+import { getServerNow } from "../credit-cards/clock";
+import { resolveAuthoritativePurchaseSplitAsOf } from "../credit-cards/purchase-split-read";
+import type { Database, DatabaseTransaction } from "../db/client";
+import {
+	canonicalTransactions,
+	creditCardLedgerLinks,
+	creditCardLiabilityEventRevisions,
+	creditCardLiabilityEvents,
+	creditCardStatementRevisions,
+	creditCardStatements,
+	familyFundedConsumptionRevisions,
+	financialContextRevisions,
+	incomeSources,
+	journalEntries,
+	journalLines,
+	midasAccounts,
+	personObligationRevisions,
+	personObligations,
+	personSettlementRevisions,
+	personSettlements,
+	transactionRevisions,
+} from "../db/schema";
+import { listIncomeEntitlements } from "../income/entitlements";
+import { listIncomeReceipts } from "../income/receipts";
+import { getMonthlyReferenceIncome } from "../income/reference";
+import {
+	formatCentsToMoney,
+	parseSignedAggregateMoneyString,
+} from "../ledger/money";
+import { getMidasLiquidityStateInTransaction } from "../midas/service";
+
+export const CASH_FLOW_MODEL_VERSION = "cash-flow-1";
+const HORIZONS = [30, 90, 180] as const;
+
+export type CashFlowState =
+	| "EXACT"
+	| "QUALIFIED"
+	| "UNAVAILABLE"
+	| "NOT_APPLICABLE";
+
+export interface Figure<T = string> {
+	state: CashFlowState;
+	value: T | null;
+	reasons: string[];
+}
+
+export class CashFlowError extends Error {
+	constructor(readonly code: "CASH_FLOW_INVALID_INPUT") {
+		super(code);
+		this.name = "CashFlowError";
+	}
+}
+
+const figure = <T>(value: T, reasons: Iterable<string> = []): Figure<T> => {
+	const list = [...new Set(reasons)].sort();
+	return { state: list.length ? "QUALIFIED" : "EXACT", value, reasons: list };
+};
+const unavailable = <T>(...reasons: string[]): Figure<T> => ({
+	state: "UNAVAILABLE",
+	value: null,
+	reasons,
+});
+const notApplicable = <T>(): Figure<T> => ({
+	state: "NOT_APPLICABLE",
+	value: null,
+	reasons: [],
+});
+
+const cents = (value: string | null | undefined) =>
+	parseSignedAggregateMoneyString(value ?? "0.00").cents;
+const money = formatCentsToMoney;
+const max = (a: bigint, b: bigint) => (a > b ? a : b);
+const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
+
+const addDays = (day: string, days: number) =>
+	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000)
+		.toISOString()
+		.slice(0, 10);
+
+/** The current revision of each chain; a voided chain has none. */
+const current = <R extends { revisionNo: number; operation: string }>(
+	rows: R[],
+	chain: (row: R) => string,
+): R[] => {
+	const latest = new Map<string, R>();
+	for (const row of rows) {
+		const seen = latest.get(chain(row));
+		if (!seen || row.revisionNo > seen.revisionNo) latest.set(chain(row), row);
+	}
+	return [...latest.values()].filter((row) => row.operation !== "VOID");
+};
+
+async function accountBalance(tx: DatabaseTransaction, accountId: string) {
+	const [row] = await tx
+		.select({
+			credit: sql<string>`COALESCE(SUM(${journalLines.credit}) - SUM(${journalLines.debit}), 0)::text`,
+		})
+		.from(journalLines)
+		.innerJoin(
+			journalEntries,
+			eq(journalEntries.id, journalLines.journalEntryId),
+		)
+		.where(
+			and(
+				eq(journalLines.accountId, accountId),
+				eq(journalEntries.status, "POSTED"),
+			),
+		);
+	return cents(row?.credit);
+}
+
+/** Money the owner owes people: what is still open, and what was recorded. */
+async function payablesOf(tx: DatabaseTransaction, userId: string) {
+	const obligations = current(
+		await tx
+			.select({
+				id: personObligationRevisions.obligationId,
+				revisionNo: personObligationRevisions.revisionNo,
+				operation: personObligationRevisions.operation,
+				principal: personObligationRevisions.principalAmount,
+				dueDate: personObligationRevisions.dueDate,
+				occurredAt: personObligationRevisions.occurredAt,
+				budgetCategory: personObligationRevisions.budgetCategory,
+			})
+			.from(personObligationRevisions)
+			.innerJoin(
+				personObligations,
+				eq(personObligations.id, personObligationRevisions.obligationId),
+			)
+			.where(
+				and(
+					eq(personObligations.userId, userId),
+					eq(personObligations.direction, "PAYABLE"),
+				),
+			),
+		(row) => row.id,
+	);
+	const settled = current(
+		await tx
+			.select({
+				id: personSettlementRevisions.settlementId,
+				obligationId: personSettlements.obligationId,
+				revisionNo: personSettlementRevisions.revisionNo,
+				operation: personSettlementRevisions.operation,
+				applied: personSettlementRevisions.appliedAmount,
+			})
+			.from(personSettlementRevisions)
+			.innerJoin(
+				personSettlements,
+				eq(personSettlements.id, personSettlementRevisions.settlementId),
+			)
+			.where(eq(personSettlements.userId, userId)),
+		(row) => row.id,
+	);
+	return obligations.map((o) => ({
+		...o,
+		remaining: max(
+			0n,
+			cents(o.principal) -
+				sum(
+					settled
+						.filter((s) => s.obligationId === o.id)
+						.map((s) => cents(s.applied)),
+				),
+		),
+	}));
+}
+
+async function spendableNow(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+	payables: Awaited<ReturnType<typeof payablesOf>>,
+) {
+	const [midas] = await tx
+		.select({ id: midasAccounts.id })
+		.from(midasAccounts)
+		.where(eq(midasAccounts.userId, userId))
+		.limit(1);
+	if (!midas) return null;
+	const state = await getMidasLiquidityStateInTransaction({
+		tx,
+		userId,
+		midasAccountId: midas.id,
+	});
+
+	const reasons = new Set(["ONLY_MIDAS_COUNTED"]);
+	const open = current(
+		await tx
+			.select({
+				id: creditCardStatementRevisions.statementId,
+				cardId: creditCardStatements.creditCardId,
+				bucketId: creditCardStatements.midasReserveBucketId,
+				revisionNo: creditCardStatementRevisions.revisionNo,
+				operation: creditCardStatementRevisions.operation,
+				status: creditCardStatementRevisions.status,
+				amount: creditCardStatementRevisions.statementAmount,
+				dueDate: creditCardStatementRevisions.dueDate,
+			})
+			.from(creditCardStatementRevisions)
+			.innerJoin(
+				creditCardStatements,
+				eq(creditCardStatements.id, creditCardStatementRevisions.statementId),
+			)
+			.where(eq(creditCardStatements.userId, userId)),
+		(row) => row.id,
+	).filter((s) => s.status === "OPEN");
+
+	const links = await tx
+		.select({
+			cardId: creditCardLedgerLinks.creditCardId,
+			accountId: creditCardLedgerLinks.liabilityAccountId,
+		})
+		.from(creditCardLedgerLinks)
+		.where(eq(creditCardLedgerLinks.userId, userId));
+	let unbilled = 0n;
+	for (const link of links) {
+		const debt = await accountBalance(tx, link.accountId);
+		const billed = sum(
+			open.filter((s) => s.cardId === link.cardId).map((s) => cents(s.amount)),
+		);
+		// Statement amounts are typed by hand; fees can exceed the recorded debt.
+		if (billed > debt) reasons.add("STATEMENT_EXCEEDS_RECORDED_DEBT");
+		unbilled += max(0n, debt - billed);
+	}
+	if (open.length > 0) reasons.add("STATEMENTS_ENTERED_BY_HAND");
+
+	const bucketBalance = new Map(
+		state.buckets.map((b) => [b.bucketId, cents(b.balance)]),
+	);
+	const emergency = sum(
+		state.buckets
+			.filter((b) => b.bucketType === "CORE_EMERGENCY_FUND")
+			.map((b) => cents(b.balance)),
+	);
+	const otherEarmarks = sum(
+		state.buckets
+			.filter(
+				(b) =>
+					b.bucketType !== "CORE_EMERGENCY_FUND" &&
+					b.bucketType !== "CREDIT_CARD_RESERVE",
+			)
+			.map((b) => cents(b.balance)),
+	);
+	const openBuckets = new Set(open.map((s) => s.bucketId));
+	const orphanReserves = sum(
+		state.buckets
+			.filter(
+				(b) =>
+					b.bucketType === "CREDIT_CARD_RESERVE" &&
+					!openBuckets.has(b.bucketId),
+			)
+			.map((b) => cents(b.balance)),
+	);
+	const liquidity = cents(state.physicalBalance);
+
+	return (days: number) => {
+		const end = addDays(today, days);
+		// A reserve covers its statement; it is not a second claim.
+		const statements =
+			orphanReserves +
+			sum(
+				open.map((s) => {
+					const reserved = bucketBalance.get(s.bucketId) ?? 0n;
+					return s.dueDate <= end ? max(cents(s.amount), reserved) : reserved;
+				}),
+			);
+		const due = payables.filter((p) => !p.dueDate || p.dueDate <= end);
+		const owed = sum(due.map((p) => p.remaining));
+		const why = new Set(reasons);
+		if (due.some((p) => !p.dueDate && p.remaining > 0n)) {
+			why.add("DEBT_WITHOUT_DUE_DATE");
+		}
+		return {
+			spendable: figure(
+				money(
+					liquidity - emergency - otherEarmarks - statements - unbilled - owed,
+				),
+				why,
+			),
+			parts: {
+				liquidity: money(liquidity),
+				emergency: money(emergency),
+				otherEarmarks: money(otherEarmarks),
+				statements: money(statements),
+				unbilledCardDebt: money(unbilled),
+				payables: money(owed),
+			},
+		};
+	};
+}
+
+async function incomeEnds(
+	tx: DatabaseTransaction,
+	userId: string,
+	today: string,
+) {
+	const reference = await getMonthlyReferenceIncome({
+		db: tx as unknown as Database,
+		userId,
+		asOf: getServerNow(),
+	});
+	const sources = await tx
+		.select()
+		.from(incomeSources)
+		.where(eq(incomeSources.userId, userId));
+	const facts = current(
+		await tx
+			.select()
+			.from(financialContextRevisions)
+			.where(
+				and(
+					eq(financialContextRevisions.userId, userId),
+					eq(financialContextRevisions.dimension, "INCOME_END"),
+				),
+			),
+		(row) => row.contextId,
+	).filter((f) => f.state !== "UNCERTAIN");
+	const endOf = (sourceId: string, certainty: string) => {
+		const column = sources.find((s) => s.id === sourceId)?.activeUntil;
+		const stated = facts
+			.filter((f) => f.incomeSourceId === sourceId && f.certainty === certainty)
+			.map((f) => f.effectiveDate);
+		return [...stated, ...(certainty === "CONFIRMED" && column ? [column] : [])]
+			.sort()
+			.at(0);
+	};
+	const recurring = reference.sources
+		.filter((s) => s.nature === "REGULAR")
+		.map((s) => ({
+			sourceId: s.sourceId,
+			name: s.name,
+			amount: cents(s.referenceAmount),
+			confirmedEnd: endOf(s.sourceId, "CONFIRMED"),
+			forecastEnd: endOf(s.sourceId, "FORECAST"),
+		}));
+	const total = sum(recurring.map((s) => s.amount));
+
+	return (days: number) => {
+		const end = addDays(today, days);
+		if (total === 0n) {
+			return {
+				state: "UNAVAILABLE" as const,
+				confirmedShareBp: null,
+				forecastShareBp: null,
+				sources: [],
+				reasons: ["NO_RECURRING_INCOME_AMOUNT"],
+			};
+		}
+		const within = (day: string | undefined) =>
+			day !== undefined && day >= today && day <= end;
+		const share = (pick: (s: (typeof recurring)[number]) => boolean) =>
+			Number(
+				(sum(recurring.filter(pick).map((s) => s.amount)) * 10_000n) / total,
+			);
+		const reasons = recurring.some((s) => s.amount === 0n)
+			? ["SOURCE_WITHOUT_AMOUNT"]
+			: [];
+		return {
+			state: reasons.length ? ("QUALIFIED" as const) : ("EXACT" as const),
+			confirmedShareBp: share((s) => within(s.confirmedEnd)),
+			forecastShareBp: share(
+				(s) => !within(s.confirmedEnd) && within(s.forecastEnd),
+			),
+			sources: recurring
+				.filter((s) => within(s.confirmedEnd) || within(s.forecastEnd))
+				.map((s) => ({
+					name: s.name,
+					confirmedEnd: s.confirmedEnd ?? null,
+					forecastEnd: s.forecastEnd ?? null,
+				})),
+			reasons,
+		};
+	};
+}
+
+async function monthFigures(
+	tx: DatabaseTransaction,
+	userId: string,
+	month: string,
+	payables: Awaited<ReturnType<typeof payablesOf>>,
+) {
+	const [year, number] = month.split("-").map(Number) as [number, number];
+	// Istanbul is UTC+3 all year.
+	const from = new Date(Date.UTC(year, number - 1, 1, -3));
+	const to = new Date(Date.UTC(year, number, 1, -3));
+	const inMonth = (at: Date) => at >= from && at < to;
+	const reasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
+	let outflow = 0n;
+
+	const purchases = current(
+		await tx
+			.select({
+				id: creditCardLiabilityEventRevisions.eventId,
+				revisionNo: creditCardLiabilityEventRevisions.revisionNo,
+				operation: creditCardLiabilityEventRevisions.operation,
+				amount: creditCardLiabilityEventRevisions.amount,
+				budgetCategory: creditCardLiabilityEventRevisions.budgetCategory,
+				occurredAt: creditCardLiabilityEventRevisions.occurredAt,
+			})
+			.from(creditCardLiabilityEventRevisions)
+			.innerJoin(
+				creditCardLiabilityEvents,
+				eq(
+					creditCardLiabilityEvents.id,
+					creditCardLiabilityEventRevisions.eventId,
+				),
+			)
+			.where(
+				and(
+					eq(creditCardLiabilityEvents.userId, userId),
+					eq(creditCardLiabilityEvents.eventType, "PURCHASE"),
+				),
+			),
+		(row) => row.id,
+	).filter((p) => inMonth(p.occurredAt));
+	for (const p of purchases) {
+		if (p.budgetCategory === "UNCLASSIFIED") {
+			reasons.add("UNCLASSIFIED_SPENDING");
+		}
+		if (!p.budgetCategory?.startsWith("MANDATORY")) continue;
+		const gross = cents(p.amount);
+		const split = await resolveAuthoritativePurchaseSplitAsOf({
+			db: tx,
+			userId,
+			purchaseEventId: p.id,
+			asOf: getServerNow(),
+			expectedPurchaseCents: gross,
+		});
+		if (split.kind === "UNRESOLVED") reasons.add("SPLIT_UNRESOLVED");
+		outflow += split.kind === "ACTIVE" ? split.userShareCents : gross;
+	}
+
+	const manual = current(
+		await tx
+			.select({
+				id: transactionRevisions.transactionId,
+				revisionNo: transactionRevisions.revisionNo,
+				operation: transactionRevisions.operation,
+				payload: transactionRevisions.payload,
+				occurredAt: transactionRevisions.occurredAt,
+			})
+			.from(transactionRevisions)
+			.innerJoin(
+				canonicalTransactions,
+				eq(canonicalTransactions.id, transactionRevisions.transactionId),
+			)
+			.where(
+				and(
+					eq(canonicalTransactions.userId, userId),
+					eq(canonicalTransactions.kind, "MANUAL_EXPENSE"),
+				),
+			),
+		(row) => row.id,
+	).filter((m) => inMonth(m.occurredAt));
+	for (const m of manual) {
+		const payload = m.payload as { amount?: string; budgetCategory?: string };
+		if (payload.budgetCategory?.startsWith("MANDATORY")) {
+			outflow += cents(payload.amount);
+		}
+	}
+
+	const family = current(
+		await tx
+			.select()
+			.from(familyFundedConsumptionRevisions)
+			.where(eq(familyFundedConsumptionRevisions.userId, userId)),
+		(row) => row.consumptionId,
+	).filter(
+		(f) =>
+			f.purchaseDate.slice(0, 7) === month &&
+			f.beneficiary === "SELF" &&
+			f.budgetCategory === "MANDATORY_EXPENSE",
+	);
+	outflow += sum(family.map((f) => cents(f.amount)));
+
+	outflow += sum(
+		payables
+			.filter(
+				(p) =>
+					inMonth(p.occurredAt) && p.budgetCategory === "MANDATORY_EXPENSE",
+			)
+			.map((p) => cents(p.principal)),
+	);
+
+	const natures = new Map(
+		(
+			await tx
+				.select({ id: incomeSources.id, nature: incomeSources.nature })
+				.from(incomeSources)
+				.where(eq(incomeSources.userId, userId))
+		).map((s) => [s.id, s.nature]),
+	);
+	const roles = new Map(
+		(
+			await listSupportReceiptClassifications({
+				db: tx as unknown as Database,
+				userId,
+			})
+		).map((c) => [c.incomeReceiptId, c.supportRole]),
+	);
+	const receipts = (
+		await listIncomeReceipts({ db: tx as unknown as Database, userId })
+	).filter((r) => r.status === "ACTIVE" && inMonth(r.receivedAt));
+	let independent = 0n;
+	let support = 0n;
+	const supportReasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
+	for (const receipt of receipts) {
+		const nature = natures.get(receipt.sourceId);
+		if (nature === "REGULAR" || nature === "EXTRA") {
+			independent += cents(receipt.amount);
+		} else if (nature === "SUPPORT") {
+			const role = roles.get(receipt.incomeReceiptId);
+			if (!role) supportReasons.add("SUPPORT_ROLE_MISSING");
+			else if (role !== "OTHER_GIFT") support += cents(receipt.amount);
+		}
+	}
+
+	return {
+		month,
+		necessaryOutflow: figure(money(outflow), reasons),
+		independentIncome: figure(money(independent), [
+			"RECORDS_MAY_BE_INCOMPLETE",
+		]),
+		coverageBp:
+			outflow === 0n
+				? notApplicable<number>()
+				: figure(Number((independent * 10_000n) / outflow), reasons),
+		deficit: figure(money(max(0n, outflow - independent)), reasons),
+		familySupport: figure(money(support), supportReasons),
+	};
+}
+
+export async function getCashFlow(
+	db: Database,
+	userId: string,
+	query: { month?: string | undefined },
+) {
+	const now = getServerNow();
+	const today = formatIstanbulPurchaseDate(now);
+	const lastComplete = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+	const month = query.month ?? lastComplete;
+	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > today.slice(0, 7)) {
+		throw new CashFlowError("CASH_FLOW_INVALID_INPUT");
+	}
+	// One snapshot, so the parts of a figure agree with each other.
+	return db.transaction(
+		async (tx) => {
+			const snapshot = tx as unknown as Database;
+			const payables = await payablesOf(tx, userId);
+			const spendable = await spendableNow(tx, userId, today, payables);
+			const ends = await incomeEnds(tx, userId, today);
+			const living = await getEffectiveBasicLivingTarget({
+				db: snapshot,
+				userId,
+				periodMonth: today.slice(0, 7),
+			});
+			const expected = (
+				await listIncomeEntitlements({ db: snapshot, userId })
+			).filter((e) => e.status === "ACTIVE" && cents(e.outstandingAmount) > 0n);
+
+			return {
+				modelVersion: CASH_FLOW_MODEL_VERSION,
+				asOf: now.toISOString(),
+				today,
+				horizons: HORIZONS.map((days) => {
+					const end = addDays(today, days);
+					const reasons = new Set(["FORECAST"]);
+					if (expected.some((e) => e.expectedReceiptOn === null)) {
+						reasons.add("EXPECTED_INCOME_WITHOUT_DATE");
+					}
+					if (expected.some((e) => e.overdue)) reasons.add("INCOME_OVERDUE");
+					const inflow = sum(
+						expected
+							.filter(
+								(e) =>
+									e.expectedReceiptOn !== null &&
+									e.expectedReceiptOn >= today &&
+									e.expectedReceiptOn <= end,
+							)
+							.map((e) => cents(e.outstandingAmount)),
+					);
+					const at = spendable?.(days);
+					return {
+						days,
+						spendable:
+							at?.spendable ?? unavailable<string>("NO_LIQUIDITY_ACCOUNT"),
+						parts: at?.parts ?? null,
+						forecastInflow: figure(money(inflow), reasons),
+						forecastOutflow: living
+							? figure(
+									money(cents(living.monthlyTargetAmount) * BigInt(days / 30)),
+									["FORECAST"],
+								)
+							: unavailable<string>("NO_LIVING_TARGET"),
+						incomeEnding: ends(days),
+					};
+				}),
+				window: await monthFigures(tx, userId, month, payables),
+			};
+		},
+		{ isolationLevel: "repeatable read" },
+	);
+}

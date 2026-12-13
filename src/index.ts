@@ -19,6 +19,7 @@ import { createDatabase } from "./db/client";
 import { authRouter } from "./http/auth-routes";
 import { budgetV2Router } from "./http/budget-v2-routes";
 import { campaignsRouter } from "./http/campaign-routes";
+import { cashFlowRouter } from "./http/cash-flow-routes";
 import { creditCardRouter } from "./http/credit-card-routes";
 import { familyConsumptionRouter } from "./http/family-consumption-routes";
 import { financialContextRouter } from "./http/financial-context-routes";
@@ -132,6 +133,7 @@ app.route("/manual-expenses", manualExpenseRouter);
 app.route("/family-consumption", familyConsumptionRouter);
 app.route("/financial-context", financialContextRouter);
 app.route("/history", historyRouter);
+app.route("/cash-flow", cashFlowRouter);
 
 app.notFound((c) => {
 	return c.json(

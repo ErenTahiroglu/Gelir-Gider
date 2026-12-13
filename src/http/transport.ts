@@ -215,6 +215,7 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_REVISION_CONFLICT: "Family purchase revision is stale",
 	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:
 		"Idempotency-Key was already used with a different request",
+	CASH_FLOW_INVALID_INPUT: "Invalid cash flow request",
 	HISTORY_INVALID_INPUT: "Invalid history request",
 	HISTORY_NOT_FOUND: "History record not found",
 	HISTORY_CUTOVER_REQUIRED: "Set the cut-over date of this account first",

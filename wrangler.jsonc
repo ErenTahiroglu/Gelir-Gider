@@ -26,6 +26,8 @@
 			"/financial-context/*",
 			"/history",
 			"/history/*",
+			"/cash-flow",
+			"/cash-flow/*",
 			"/quick-entry",
 			"/quick-entry/*",
 			"/spending",
