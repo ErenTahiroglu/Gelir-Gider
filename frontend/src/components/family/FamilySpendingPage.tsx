@@ -3,7 +3,7 @@
  * consumption and as family support; no money of the owner moves.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ApiError } from "../../api/errors";
 import {
 	createFamilySpending,
@@ -16,7 +16,6 @@ import {
 import { fetchSpendingCategories } from "../../api/manual-expenses-api";
 import { getIstanbulCalendarDate } from "../../lib/istanbul-date";
 import { formatMoneyToTry, normalizeTurkishMoneyInput } from "../../lib/money";
-import { isDefiniteRejection } from "../../lib/post-write";
 
 const today = () => getIstanbulCalendarDate().dateString;
 const emptyForm = () => ({
@@ -28,24 +27,17 @@ const emptyForm = () => ({
 	instrumentLabel: "",
 });
 
-/**
- * One key per logical write. It is kept while the outcome is unknown, so a
- * retry cannot store the record twice.
- */
-function useWriteKey() {
-	const key = useRef<string | null>(null);
-	return async (write: (idempotencyKey: string) => Promise<unknown>) => {
-		key.current ??= crypto.randomUUID();
-		try {
-			await write(key.current);
-			key.current = null;
-		} catch (error) {
-			if (error instanceof ApiError && isDefiniteRejection(error.status)) {
-				key.current = null;
-			}
-			throw error;
-		}
-	};
+/** The server may or may not have stored the write. */
+const outcomeUnknown = (error: unknown) =>
+	!(error instanceof ApiError) ||
+	error.status >= 500 ||
+	error.status === 408 ||
+	error.status === 429;
+
+/** One write with its body and idempotency key fixed, so a retry is identical. */
+interface Write {
+	send: () => Promise<unknown>;
+	done: () => void;
 }
 
 const messageOf = (error: unknown) =>
@@ -73,8 +65,9 @@ export function FamilySpendingPage() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [saved, setSaved] = useState(false);
-	const saveWith = useWriteKey();
-	const voidWith = useWriteKey();
+	const [pending, setPending] = useState<Write | null>(null);
+	// Nothing else can be written while one outcome is open.
+	const locked = busy || pending !== null;
 
 	const chosen = active.find((c) => c.id === form.spendingCategoryId);
 	const fixedType =
@@ -91,20 +84,28 @@ export function FamilySpendingPage() {
 		setEditing(null);
 	};
 
-	async function run(write: () => Promise<void>, done: () => void) {
+	const refresh = () =>
+		queryClient.invalidateQueries({ queryKey: ["family-spending"] });
+
+	async function run(write: Write) {
 		setBusy(true);
 		setError(null);
 		setSaved(false);
 		try {
-			await write();
-			done();
+			await write.send();
+			setPending(null);
+			write.done();
 			setSaved(true);
-			await queryClient.invalidateQueries({ queryKey: ["family-spending"] });
 		} catch (e) {
 			setError(messageOf(e));
+			setPending(outcomeUnknown(e) ? write : null);
+			if (outcomeUnknown(e)) return;
+			// The record on screen is stale: it has to be opened again.
+			if ((e as ApiError).code.endsWith("REVISION_CONFLICT")) reset();
 		} finally {
 			setBusy(false);
 		}
+		await refresh();
 	}
 
 	function submit(event: React.FormEvent) {
@@ -136,19 +137,19 @@ export function FamilySpendingPage() {
 				instrumentLabel: form.instrumentLabel.trim(),
 			}),
 		};
-		void run(
-			() =>
-				saveWith((key) =>
-					editing
-						? updateFamilySpending(
-								editing.consumptionId,
-								{ ...fields, expectedRevisionNo: editing.revisionNo },
-								key,
-							)
-						: createFamilySpending(fields, key),
-				),
-			reset,
-		);
+		const key = crypto.randomUUID();
+		const target = editing;
+		void run({
+			send: () =>
+				target
+					? updateFamilySpending(
+							target.consumptionId,
+							{ ...fields, expectedRevisionNo: target.revisionNo },
+							key,
+						)
+					: createFamilySpending(fields, key),
+			done: reset,
+		});
 	}
 
 	const edit = (record: FamilySpendingRecord) => {
@@ -176,111 +177,138 @@ export function FamilySpendingPage() {
 			</p>
 
 			<form onSubmit={submit} noValidate>
-				<h2>{editing ? "Kaydı düzelt" : "Yeni harcama"}</h2>
-				<div className="form-group">
-					<label className="form-label" htmlFor="family-date">
-						Tarih
-					</label>
-					<input
-						id="family-date"
-						type="date"
-						className="form-input"
-						max={today()}
-						value={form.purchaseDate}
-						onChange={(e) => set("purchaseDate")(e.target.value)}
-					/>
-				</div>
-				<div className="form-group">
-					<label className="form-label" htmlFor="family-amount">
-						Tutar (TL)
-					</label>
-					<input
-						id="family-amount"
-						inputMode="decimal"
-						className="form-input"
-						value={form.amount}
-						onChange={(e) => set("amount")(e.target.value)}
-					/>
-				</div>
-				<div className="form-group">
-					<label className="form-label" htmlFor="family-category">
-						Kategori
-					</label>
-					<select
-						id="family-category"
-						className="form-input"
-						value={form.spendingCategoryId}
-						onChange={(e) =>
-							setForm((current) => ({
-								...current,
-								spendingCategoryId: e.target.value,
-								budgetCategory: "",
-							}))
-						}
-					>
-						<option value="">Seçin</option>
-						{active.map((c) => (
-							<option key={c.id} value={c.id}>
-								{c.name}
-							</option>
-						))}
-					</select>
-				</div>
-				<div className="form-group">
-					<label className="form-label" htmlFor="family-type">
-						Bütçe türü
-					</label>
-					<select
-						id="family-type"
-						className="form-input"
-						value={form.budgetCategory || fixedType || ""}
-						onChange={(e) => set("budgetCategory")(e.target.value)}
-					>
-						<option value="">Seçin</option>
-						<option value="MANDATORY_EXPENSE">Zorunlu gider</option>
-						<option value="DISCRETIONARY_SPEND">İsteğe bağlı harcama</option>
-					</select>
-				</div>
-				<div className="form-group">
-					<label className="form-label" htmlFor="family-note">
-						Açıklama (isteğe bağlı)
-					</label>
-					<input
-						id="family-note"
-						className="form-input"
-						maxLength={500}
-						value={form.description}
-						onChange={(e) => set("description")(e.target.value)}
-					/>
-				</div>
-				<div className="form-group">
-					<label className="form-label" htmlFor="family-instrument">
-						Ödeme aracı (isteğe bağlı, örn. ek kart)
-					</label>
-					<input
-						id="family-instrument"
-						className="form-input"
-						maxLength={100}
-						value={form.instrumentLabel}
-						onChange={(e) => set("instrumentLabel")(e.target.value)}
-					/>
-				</div>
-
-				{error && (
-					<div className="error-alert" role="alert">
-						{error}
+				<fieldset disabled={locked} style={{ border: 0, padding: 0 }}>
+					<h2>{editing ? "Kaydı düzelt" : "Yeni harcama"}</h2>
+					<div className="form-group">
+						<label className="form-label" htmlFor="family-date">
+							Tarih
+						</label>
+						<input
+							id="family-date"
+							type="date"
+							className="form-input"
+							max={today()}
+							value={form.purchaseDate}
+							onChange={(e) => set("purchaseDate")(e.target.value)}
+						/>
 					</div>
-				)}
-				{saved && <p role="status">Kaydedildi.</p>}
-				<button type="submit" className="btn btn-primary" disabled={busy}>
-					Kaydet
-				</button>
-				{editing && (
-					<button type="button" className="btn btn-secondary" onClick={reset}>
-						Vazgeç
+					<div className="form-group">
+						<label className="form-label" htmlFor="family-amount">
+							Tutar (TL)
+						</label>
+						<input
+							id="family-amount"
+							inputMode="decimal"
+							className="form-input"
+							value={form.amount}
+							onChange={(e) => set("amount")(e.target.value)}
+						/>
+					</div>
+					<div className="form-group">
+						<label className="form-label" htmlFor="family-category">
+							Kategori
+						</label>
+						<select
+							id="family-category"
+							className="form-input"
+							value={form.spendingCategoryId}
+							onChange={(e) =>
+								setForm((current) => ({
+									...current,
+									spendingCategoryId: e.target.value,
+									budgetCategory: "",
+								}))
+							}
+						>
+							<option value="">Seçin</option>
+							{active.map((c) => (
+								<option key={c.id} value={c.id}>
+									{c.name}
+								</option>
+							))}
+						</select>
+					</div>
+					<div className="form-group">
+						<label className="form-label" htmlFor="family-type">
+							Bütçe türü
+						</label>
+						<select
+							id="family-type"
+							className="form-input"
+							value={form.budgetCategory || fixedType || ""}
+							onChange={(e) => set("budgetCategory")(e.target.value)}
+						>
+							<option value="">Seçin</option>
+							<option value="MANDATORY_EXPENSE">Zorunlu gider</option>
+							<option value="DISCRETIONARY_SPEND">İsteğe bağlı harcama</option>
+						</select>
+					</div>
+					<div className="form-group">
+						<label className="form-label" htmlFor="family-note">
+							Açıklama (isteğe bağlı)
+						</label>
+						<input
+							id="family-note"
+							className="form-input"
+							maxLength={500}
+							value={form.description}
+							onChange={(e) => set("description")(e.target.value)}
+						/>
+					</div>
+					<div className="form-group">
+						<label className="form-label" htmlFor="family-instrument">
+							Ödeme aracı (isteğe bağlı, örn. ek kart)
+						</label>
+						<input
+							id="family-instrument"
+							className="form-input"
+							maxLength={100}
+							value={form.instrumentLabel}
+							onChange={(e) => set("instrumentLabel")(e.target.value)}
+						/>
+					</div>
+
+					<button type="submit" className="btn btn-primary">
+						Kaydet
 					</button>
-				)}
+					{editing && (
+						<button type="button" className="btn btn-secondary" onClick={reset}>
+							Vazgeç
+						</button>
+					)}
+				</fieldset>
 			</form>
+
+			{error && (
+				<div className="error-alert" role="alert">
+					{error}
+				</div>
+			)}
+			{saved && <p role="status">Kaydedildi.</p>}
+			{pending && (
+				<p>
+					<button
+						type="button"
+						className="btn btn-primary"
+						disabled={busy}
+						onClick={() => void run(pending)}
+					>
+						Tekrar dene
+					</button>{" "}
+					<button
+						type="button"
+						className="btn btn-secondary"
+						disabled={busy}
+						onClick={() => {
+							setPending(null);
+							setError(null);
+							void refresh();
+						}}
+					>
+						Listeyi kontrol et
+					</button>
+				</p>
+			)}
 
 			<h2>Kayıtlar</h2>
 			{list.isError && (
@@ -308,6 +336,7 @@ export function FamilySpendingPage() {
 								type="button"
 								className="btn btn-sm btn-secondary"
 								aria-label={`Düzelt: ${label}`}
+								disabled={locked}
 								onClick={() => edit(record)}
 							>
 								Düzelt
@@ -316,25 +345,24 @@ export function FamilySpendingPage() {
 								<button
 									type="button"
 									className="btn btn-sm btn-danger"
-									disabled={busy}
-									onClick={() =>
-										void run(
-											() =>
-												voidWith((key) =>
-													voidFamilySpending(
-														record.consumptionId,
-														record.revisionNo,
-														key,
-													),
+									disabled={locked}
+									onClick={() => {
+										const key = crypto.randomUUID();
+										void run({
+											send: () =>
+												voidFamilySpending(
+													record.consumptionId,
+													record.revisionNo,
+													key,
 												),
-											() => {
+											done: () => {
 												setCancelling(null);
 												if (editing?.consumptionId === record.consumptionId) {
 													reset();
 												}
 											},
-										)
-									}
+										});
+									}}
 								>
 									Evet, iptal et
 								</button>
@@ -343,6 +371,7 @@ export function FamilySpendingPage() {
 									type="button"
 									className="btn btn-sm btn-secondary"
 									aria-label={`İptal et: ${label}`}
+									disabled={locked}
 									onClick={() => setCancelling(record.consumptionId)}
 								>
 									İptal et

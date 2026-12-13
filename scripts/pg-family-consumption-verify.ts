@@ -97,6 +97,11 @@ const UNTOUCHED = [
 	"ledger_accounts",
 	"credit_card_liability_events",
 	"spending_category_assignments",
+	"monthly_budget_plans",
+	"monthly_budget_plan_revisions",
+	"budget_v2_checkpoint_requests",
+	"budget_v2_checkpoint_snapshots",
+	"month_closes",
 ];
 const fingerprint = async () => {
 	const out: string[] = [];
@@ -258,26 +263,50 @@ check(
 	"a void record leaves the list",
 );
 
+// A record keeps its category after the category is archived.
+const open = (await listFamilyConsumption(db, USER)).records[0];
+const openId = open?.consumptionId as string;
+await pg.query(
+	"update spending_categories set status='ARCHIVED' where id=$1",
+	[MARKET],
+);
+const corrected = await codeOf(() =>
+	updateFamilyConsumption(db, USER, openId, {
+		...fields,
+		purchaseDate: "2026-05-02",
+		amount: "11.00",
+		expectedRevisionNo: 1,
+		idempotencyKey: key(),
+	}),
+);
+check(corrected === "OK", "correct a record under its archived category", corrected);
+check(
+	(await codeOf(() => create())) === "FAMILY_CONSUMPTION_INVALID_INPUT",
+	"an archived category takes no new record",
+);
+
 check((await fingerprint()) === before, "no ledger, liability or V2 effect");
 
-for (const [name, sql] of [
-	["update", "update family_funded_consumption_revisions set amount = 1"],
-	["delete", "delete from family_funded_consumption_revisions"],
-	[
-		"a revision after VOID",
-		`insert into family_funded_consumption_revisions (consumption_id,user_id,revision_no,operation,purchase_date,amount,spending_category_id,budget_category,beneficiary,idempotency_key,revision_fingerprint)
-		 select consumption_id,user_id,4,'UPDATE',purchase_date,amount,spending_category_id,budget_category,beneficiary,'raw-1',revision_fingerprint
-		 from family_funded_consumption_revisions where operation='VOID'`,
-	],
+const copy = (revisionNo: number, key: string, where: string) =>
+	`insert into family_funded_consumption_revisions (consumption_id,user_id,revision_no,operation,purchase_date,amount,spending_category_id,budget_category,beneficiary,idempotency_key,revision_fingerprint)
+	 select consumption_id,user_id,${revisionNo},'UPDATE',purchase_date,amount,spending_category_id,budget_category,beneficiary,'${key}',revision_fingerprint
+	 from family_funded_consumption_revisions where ${where}`;
+for (const [name, sql, reason] of [
+	["update", "update family_funded_consumption_revisions set amount = 1", "immutable"],
+	["delete", "delete from family_funded_consumption_revisions", "immutable"],
+	["a revision after VOID", copy(4, "raw-1", "operation='VOID'"), "invalid family consumption revision 4"],
 	[
 		"a skipped revision number",
-		`insert into family_funded_consumption_revisions (consumption_id,user_id,revision_no,operation,purchase_date,amount,spending_category_id,budget_category,beneficiary,idempotency_key,revision_fingerprint)
-		 select consumption_id,user_id,9,'UPDATE',purchase_date,amount,spending_category_id,budget_category,beneficiary,'raw-2',revision_fingerprint
-		 from family_funded_consumption_revisions where operation='CREATE' limit 1`,
+		copy(9, "raw-2", `consumption_id='${openId}' and revision_no=2`),
+		"invalid family consumption revision 9 after 2",
 	],
 ] as const) {
-	const got = await codeOf(() => pg.query(sql));
-	check(got !== "OK", `the database refuses ${name}`);
+	// The message, so that a refusal for another reason does not count.
+	const got = await pg.query(sql).then(
+		() => "OK",
+		(e: Error) => e.message,
+	);
+	check(got.includes(reason), `the database refuses ${name}`, got);
 }
 
 setServerClockForTest(null);

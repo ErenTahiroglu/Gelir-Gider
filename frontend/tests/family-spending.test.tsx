@@ -88,8 +88,6 @@ describe("family-paid spending page", () => {
 			budgetCategory: "MANDATORY_EXPENSE",
 			beneficiary: "SELF",
 		});
-		// OPEN-3: no purchase for another person can be entered.
-		expect(screen.queryByText(/başkası için/i)).toBeNull();
 	});
 
 	it("asks for the budget type when the category does not fix it", async () => {
@@ -100,27 +98,59 @@ describe("family-paid spending page", () => {
 		expect(calls()).toHaveLength(0);
 	});
 
-	it("reuses the key after an unknown outcome, not after a rejection", async () => {
+	it("after an unknown outcome only the identical write can be sent", async () => {
 		vi.mocked(familyApi.createFamilySpending)
 			.mockRejectedValueOnce(new TypeError("network"))
+			.mockResolvedValueOnce({} as never);
+		open([record]);
+		await fill("10");
+		save();
+		const retry = await screen.findByRole("button", { name: "Tekrar dene" });
+		expect(screen.getByLabelText("Tutar (TL)")).toBeDisabled();
+		expect(screen.getByRole("button", { name: /Düzelt/ })).toBeDisabled();
+		expect(screen.getByRole("button", { name: /İptal et/ })).toBeDisabled();
+		fireEvent.click(retry);
+		await waitFor(() => expect(calls()).toHaveLength(2));
+		expect(calls()[1]).toEqual(calls()[0]);
+		await waitFor(() =>
+			expect(screen.getByLabelText("Tutar (TL)")).not.toBeDisabled(),
+		);
+	});
+
+	it("a rejection leaves the form open and the next write is new", async () => {
+		vi.mocked(familyApi.createFamilySpending)
 			.mockRejectedValueOnce(
-				new ApiError({ status: 400, code: "X", message: "Reddedildi" }),
+				new ApiError({ status: 409, code: "X", message: "Reddedildi" }),
 			)
 			.mockResolvedValueOnce({} as never);
 		open();
 		await fill("10");
-		for (let attempt = 1; attempt <= 3; attempt++) {
-			save();
-			await waitFor(() => expect(calls()).toHaveLength(attempt));
-			await waitFor(() =>
-				expect(
-					screen.getByRole("button", { name: "Kaydet" }),
-				).not.toBeDisabled(),
-			);
-		}
-		const [first, second, third] = calls().map((call) => call[1]);
-		expect(second).toBe(first);
-		expect(third).not.toBe(first);
+		save();
+		await screen.findByRole("alert");
+		expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+		// The list is read again, for a revision that changed elsewhere.
+		await waitFor(() =>
+			expect(familyApi.fetchFamilySpending).toHaveBeenCalledTimes(2),
+		);
+		save();
+		await waitFor(() => expect(calls()).toHaveLength(2));
+		expect(calls()[1]?.[1]).not.toBe(calls()[0]?.[1]);
+	});
+
+	it("an unknown outcome can be left after reading the list again", async () => {
+		vi.mocked(familyApi.createFamilySpending).mockRejectedValueOnce(
+			new TypeError("network"),
+		);
+		open();
+		await fill("10");
+		save();
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Listeyi kontrol et" }),
+		);
+		await waitFor(() =>
+			expect(screen.getByLabelText("Tutar (TL)")).not.toBeDisabled(),
+		);
+		expect(familyApi.fetchFamilySpending).toHaveBeenCalledTimes(2);
 	});
 
 	it("corrects a record with its revision number", async () => {

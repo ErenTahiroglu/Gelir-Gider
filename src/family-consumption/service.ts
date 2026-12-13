@@ -184,6 +184,7 @@ async function assertWritable(
 	tx: DatabaseTransaction,
 	userId: string,
 	fields: Fields,
+	keptCategoryId?: string,
 ) {
 	if (fields.purchaseDate > formatIstanbulPurchaseDate(getServerNow())) {
 		throw new FamilyConsumptionError("FAMILY_CONSUMPTION_FUTURE_DATE", 400);
@@ -197,7 +198,13 @@ async function assertWritable(
 				eq(spendingCategories.userId, userId),
 			),
 		);
-	if (category?.status !== "ACTIVE") throw invalid();
+	// A correction may keep a category that was archived since.
+	if (
+		category?.status !== "ACTIVE" &&
+		fields.spendingCategoryId !== keptCategoryId
+	) {
+		throw invalid();
+	}
 }
 
 async function insert(
@@ -310,7 +317,7 @@ export async function updateFamilyConsumption(
 			consumptionId,
 			input.expectedRevisionNo,
 		);
-		await assertWritable(tx, userId, fields);
+		await assertWritable(tx, userId, fields, row.spendingCategoryId);
 		return insert(tx, {
 			...fields,
 			consumptionId,
