@@ -1,6 +1,17 @@
 import { registerDomainErrorMessages } from "./errors";
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
+	// Enrolment and device codes. Only the server sends them, so they need not
+	// be in the startup bundle: apiFetch loads this module before any ApiError.
+	BOOTSTRAP_ALREADY_COMPLETED: "İlk kurulum zaten daha önce tamamlanmış.",
+	ENROLLMENT_GRANT_INVALID:
+		"Kayıt izni geçersiz. Lütfen işlemi baştan başlatın.",
+	ENROLLMENT_GRANT_EXPIRED:
+		"Kayıt izninin süresi doldu. Lütfen işlemi baştan başlatın.",
+	CREDENTIAL_ALREADY_REGISTERED: "Bu Passkey zaten kayıtlı.",
+	INVALID_DEVICE_NAME: "Geçersiz cihaz adı. Lütfen geçerli bir ad girin.",
+	INVALID_DISPLAY_NAME: "Geçersiz kullanıcı adı. Lütfen geçerli bir ad girin.",
+
 	PEOPLE_INVALID_INPUT:
 		"Girilen bilgiler geçersiz. Lütfen alanları kontrol edin.",
 	PEOPLE_LEDGER_ACCOUNT_INVALID:

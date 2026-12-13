@@ -70,4 +70,30 @@ describe("Domain Error Mapping Lazy Loading (Targeted Blocker C)", () => {
 			vi.restoreAllMocks();
 		}
 	});
+
+	it("gives Turkish text for enrolment and device codes that only the server sends", async () => {
+		const expected = {
+			BOOTSTRAP_ALREADY_COMPLETED: "İlk kurulum zaten daha önce tamamlanmış.",
+			ENROLLMENT_GRANT_INVALID:
+				"Kayıt izni geçersiz. Lütfen işlemi baştan başlatın.",
+			ENROLLMENT_GRANT_EXPIRED:
+				"Kayıt izninin süresi doldu. Lütfen işlemi baştan başlatın.",
+			CREDENTIAL_ALREADY_REGISTERED: "Bu Passkey zaten kayıtlı.",
+			INVALID_DEVICE_NAME: "Geçersiz cihaz adı. Lütfen geçerli bir ad girin.",
+			INVALID_DISPLAY_NAME:
+				"Geçersiz kullanıcı adı. Lütfen geçerli bir ad girin.",
+		};
+		for (const [code, text] of Object.entries(expected)) {
+			vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+				new Response(JSON.stringify({ error: { code, message: "server" } }), {
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+			await expect(apiFetch("/auth/x")).rejects.toMatchObject({
+				userMessage: text,
+			});
+		}
+		vi.restoreAllMocks();
+	});
 });

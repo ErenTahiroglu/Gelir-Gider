@@ -59,14 +59,6 @@ const CORE_ERROR_MESSAGES: Record<string, string> = {
 	RECOVERY_CODE_INVALID:
 		"Girilen kurtarma kodu geçersiz veya daha önce kullanılmış.",
 	BOOTSTRAP_INVALID: "Girilen kurulum anahtarı (bootstrap token) geçersiz.",
-	BOOTSTRAP_ALREADY_COMPLETED: "İlk kurulum zaten daha önce tamamlanmış.",
-	ENROLLMENT_GRANT_INVALID:
-		"Kayıt izni geçersiz. Lütfen işlemi baştan başlatın.",
-	ENROLLMENT_GRANT_EXPIRED:
-		"Kayıt izninin süresi doldu. Lütfen işlemi baştan başlatın.",
-	CREDENTIAL_ALREADY_REGISTERED: "Bu Passkey zaten kayıtlı.",
-	INVALID_DEVICE_NAME: "Geçersiz cihaz adı. Lütfen geçerli bir ad girin.",
-	INVALID_DISPLAY_NAME: "Geçersiz kullanıcı adı. Lütfen geçerli bir ad girin.",
 	NETWORK_ERROR: "Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.",
 	UNPARSEABLE_RESPONSE: "Sunucudan beklenmeyen bir yanıt alındı.",
 	WEBAUTHN_NOT_SUPPORTED:
