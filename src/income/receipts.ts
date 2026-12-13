@@ -7,6 +7,7 @@ import {
 	incomeSources,
 } from "../db/schema/income";
 import { ledgerAccounts } from "../db/schema/ledger";
+import { lockedIncomeEnd } from "../financial-context/income-end";
 import {
 	formatCentsToMoney,
 	type ParsedMoney,
@@ -235,13 +236,14 @@ export async function createIncomeReceiptInTransaction(
 
 		// Check active window in Europe/Istanbul
 		const receivedDay = getIstanbulCalendarDate(receivedAt);
+		const activeUntil = await lockedIncomeEnd(tx, userId, source);
 		if (
 			receivedDay < source.activeFrom ||
-			(source.activeUntil !== null && receivedDay > source.activeUntil)
+			(activeUntil !== null && receivedDay > activeUntil)
 		) {
 			throw new IncomeError(
 				"INCOME_INVALID_INPUT",
-				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${source.activeUntil ?? "unbounded"})`,
+				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
 			);
 		}
 
@@ -617,13 +619,14 @@ export async function reviseIncomeReceipt(
 
 		// Check active window in Europe/Istanbul
 		const receivedDay = getIstanbulCalendarDate(receivedAt);
+		const activeUntil = await lockedIncomeEnd(tx, userId, source);
 		if (
 			receivedDay < source.activeFrom ||
-			(source.activeUntil !== null && receivedDay > source.activeUntil)
+			(activeUntil !== null && receivedDay > activeUntil)
 		) {
 			throw new IncomeError(
 				"INCOME_INVALID_INPUT",
-				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${source.activeUntil ?? "unbounded"})`,
+				`Received date ${receivedDay} is outside income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
 			);
 		}
 

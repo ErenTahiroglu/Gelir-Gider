@@ -11,6 +11,7 @@ import {
 	incomeSettlementAllocationRows,
 	incomeSettlementBatchRevisions,
 } from "../db/schema/income-entitlements";
+import { withConfirmedIncomeEnds } from "../financial-context/income-end";
 import { formatCentsToMoney, parseMoneyString } from "../ledger/money";
 import {
 	getIstanbulCalendarDate,
@@ -106,7 +107,10 @@ export async function listBoundedIncomeSources({
 	const hasNextPage = rows.length > boundedLimit;
 	const pageRows = hasNextPage ? rows.slice(0, boundedLimit) : rows;
 
-	const items: ProductIncomeSourceItem[] = pageRows.map((s) => ({
+	// The end date shown is the one that applies.
+	const effective = await withConfirmedIncomeEnds(db, userId, pageRows);
+
+	const items: ProductIncomeSourceItem[] = effective.map((s) => ({
 		sourceId: s.id,
 		code: s.code,
 		name: s.name,

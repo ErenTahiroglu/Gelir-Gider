@@ -1,0 +1,465 @@
+import { and, asc, eq, sql } from "drizzle-orm";
+import type { Database, DatabaseTransaction } from "../db/client";
+import { financialContextRevisions as revisions } from "../db/schema/financial-context";
+import {
+	incomeReceiptRevisions,
+	incomeReceipts,
+	incomeSources,
+} from "../db/schema/income";
+import {
+	incomeEntitlementRevisions,
+	incomeEntitlements,
+} from "../db/schema/income-entitlements";
+import { getIstanbulCalendarDate } from "../income/calendar";
+import { parsePositiveMoneyString } from "../ledger/money";
+import { applies, type ContextRow, currentFacts } from "./income-end";
+
+export type FinancialContextErrorCode =
+	| "CONTEXT_INVALID_INPUT"
+	| "CONTEXT_NOT_FOUND"
+	| "CONTEXT_ALREADY_EXISTS"
+	| "CONTEXT_ALREADY_VOID"
+	| "CONTEXT_REVISION_CONFLICT"
+	| "CONTEXT_IDEMPOTENCY_CONFLICT"
+	| "CONTEXT_CONFLICTS_WITH_INCOME";
+
+export class FinancialContextError extends Error {
+	constructor(
+		readonly code: FinancialContextErrorCode,
+		readonly status: 400 | 404 | 409,
+	) {
+		super(code);
+		this.name = "FinancialContextError";
+	}
+}
+
+const invalid = () => new FinancialContextError("CONTEXT_INVALID_INPUT", 400);
+const conflict = (code: FinancialContextErrorCode) =>
+	new FinancialContextError(code, 409);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const CONTEXT_DIMENSIONS = [
+	"INCOME_END",
+	"SUPPORT_CEILING",
+	"TRANSITION",
+	"EDUCATION",
+	"EMPLOYMENT",
+	"HOUSING",
+] as const;
+const STATES = ["PLANNED", "ACTIVE", "ENDED", "UNCERTAIN"] as const;
+const CERTAINTIES = ["CONFIRMED", "FORECAST"] as const;
+
+export interface ContextFactFields {
+	dimension: unknown;
+	incomeSourceId?: unknown;
+	state: unknown;
+	certainty: unknown;
+	effectiveDate: unknown;
+	untilDate?: unknown;
+	amount?: unknown;
+	note?: unknown;
+	idempotencyKey: string;
+}
+
+const toFact = (row: ContextRow) => ({
+	contextId: row.contextId,
+	revisionNo: row.revisionNo,
+	operation: row.operation,
+	dimension: row.dimension,
+	incomeSourceId: row.incomeSourceId,
+	state: row.state,
+	certainty: row.certainty,
+	effectiveDate: row.effectiveDate,
+	untilDate: row.untilDate,
+	amount: row.amount,
+	note: row.note,
+});
+
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T => {
+	if (!allowed.includes(value as T)) throw invalid();
+	return value as T;
+};
+
+function calendarDate(value: unknown): string {
+	if (
+		typeof value !== "string" ||
+		!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+		// Rejects dates the calendar does not have, such as 30 February.
+		new Date(`${value}T00:00:00Z`).toJSON()?.slice(0, 10) !== value
+	) {
+		throw invalid();
+	}
+	return value;
+}
+
+const missing = (value: unknown) =>
+	value === undefined || value === null || value === "";
+
+function normalize(input: ContextFactFields) {
+	const dimension = oneOf(input.dimension, CONTEXT_DIMENSIONS);
+	const effectiveDate = calendarDate(input.effectiveDate);
+	const untilDate = missing(input.untilDate)
+		? null
+		: calendarDate(input.untilDate);
+	if (untilDate && (dimension === "INCOME_END" || untilDate < effectiveDate)) {
+		throw invalid();
+	}
+	let incomeSourceId: string | null = null;
+	if (dimension === "INCOME_END") {
+		if (
+			typeof input.incomeSourceId !== "string" ||
+			!UUID.test(input.incomeSourceId)
+		) {
+			throw invalid();
+		}
+		incomeSourceId = input.incomeSourceId.toLowerCase();
+	} else if (!missing(input.incomeSourceId)) {
+		throw invalid();
+	}
+	let amount: string | null = null;
+	if (dimension === "SUPPORT_CEILING") {
+		try {
+			amount = parsePositiveMoneyString(input.amount).normalized;
+		} catch {
+			throw invalid();
+		}
+	} else if (!missing(input.amount)) {
+		throw invalid();
+	}
+	if (
+		!missing(input.note) &&
+		(typeof input.note !== "string" || input.note.trim().length > 500)
+	) {
+		throw invalid();
+	}
+	const note = (input.note as string | undefined)?.trim() || null;
+	if (!note && dimension !== "INCOME_END" && dimension !== "SUPPORT_CEILING") {
+		throw invalid();
+	}
+	return {
+		dimension,
+		incomeSourceId,
+		state: oneOf(input.state, STATES),
+		certainty: oneOf(input.certainty, CERTAINTIES),
+		effectiveDate,
+		untilDate,
+		amount,
+		note,
+	};
+}
+
+async function hash(value: unknown): Promise<string> {
+	const bytes = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(JSON.stringify(value)),
+	);
+	return Array.from(new Uint8Array(bytes), (b) =>
+		b.toString(16).padStart(2, "0"),
+	).join("");
+}
+
+/** One writer per user, so replay and revision checks cannot race. */
+function locked<T>(
+	db: Database,
+	userId: string,
+	work: (tx: DatabaseTransaction) => Promise<T>,
+): Promise<T> {
+	return db.transaction(async (tx) => {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtextextended(${`financial-context:${userId}`}, 0))`,
+		);
+		return work(tx);
+	});
+}
+
+async function replayOf(
+	tx: DatabaseTransaction,
+	userId: string,
+	idempotencyKey: string,
+	fingerprint: string,
+) {
+	const [row] = await tx
+		.select()
+		.from(revisions)
+		.where(
+			and(
+				eq(revisions.userId, userId),
+				eq(revisions.idempotencyKey, idempotencyKey),
+			),
+		);
+	if (!row) return null;
+	if (row.revisionFingerprint !== fingerprint) {
+		throw conflict("CONTEXT_IDEMPOTENCY_CONFLICT");
+	}
+	return { ...toFact(row), idempotentReplay: true };
+}
+
+/**
+ * The income must stay inside the window that results from this write: no money
+ * received and no income expected after the end. The source row stays locked,
+ * so a receipt cannot slip in between the check and the write.
+ */
+async function assertIncomeEnd(
+	tx: DatabaseTransaction,
+	userId: string,
+	incomeSourceId: string,
+	confirmedEnd: string | null,
+) {
+	const [source] = await tx
+		.select()
+		.from(incomeSources)
+		.where(
+			and(
+				eq(incomeSources.id, incomeSourceId),
+				eq(incomeSources.userId, userId),
+			),
+		)
+		.for("update");
+	if (!source) throw new FinancialContextError("CONTEXT_NOT_FOUND", 404);
+	const end = confirmedEnd ?? source.activeUntil;
+	if (!end) return;
+	if (end < source.activeFrom) throw invalid();
+
+	const receipts = await tx
+		.select({ revision: incomeReceiptRevisions })
+		.from(incomeReceiptRevisions)
+		.innerJoin(
+			incomeReceipts,
+			eq(incomeReceipts.id, incomeReceiptRevisions.incomeReceiptId),
+		)
+		.where(eq(incomeReceipts.sourceId, incomeSourceId))
+		.orderBy(asc(incomeReceiptRevisions.revisionNo));
+	const entitlements = await tx
+		.select({
+			periodMonth: incomeEntitlements.periodMonth,
+			revision: incomeEntitlementRevisions,
+		})
+		.from(incomeEntitlementRevisions)
+		.innerJoin(
+			incomeEntitlements,
+			eq(incomeEntitlements.id, incomeEntitlementRevisions.entitlementId),
+		)
+		.where(eq(incomeEntitlements.sourceId, incomeSourceId))
+		.orderBy(asc(incomeEntitlementRevisions.revisionNo));
+
+	const lastReceipts = new Map(
+		receipts.map((r) => [r.revision.incomeReceiptId, r.revision]),
+	);
+	const lastEntitlements = new Map(
+		entitlements.map((e) => [e.revision.entitlementId, e]),
+	);
+	if (
+		[...lastReceipts.values()].some(
+			(r) =>
+				r.operation !== "VOID" && getIstanbulCalendarDate(r.occurredAt) > end,
+		) ||
+		[...lastEntitlements.values()].some(
+			(e) => e.revision.operation !== "VOID" && e.periodMonth > end,
+		)
+	) {
+		throw conflict("CONTEXT_CONFLICTS_WITH_INCOME");
+	}
+}
+
+async function write(
+	tx: DatabaseTransaction,
+	values: typeof revisions.$inferInsert,
+) {
+	if (values.incomeSourceId) {
+		const row = { ...values, createdAt: new Date() } as ContextRow;
+		await assertIncomeEnd(
+			tx,
+			values.userId,
+			values.incomeSourceId,
+			values.operation !== "VOID" && applies(row) ? row.effectiveDate : null,
+		);
+	}
+	const [row] = await tx.insert(revisions).values(values).returning();
+	if (!row) throw new Error("financial context insert returned no row");
+	return { ...toFact(row), idempotentReplay: false };
+}
+
+function assertKey(key: string) {
+	if (!key.trim() || key.length > 128) throw invalid();
+}
+
+export async function createContextFact(
+	db: Database,
+	userId: string,
+	input: ContextFactFields,
+) {
+	assertKey(input.idempotencyKey);
+	const fields = normalize(input);
+	const revisionFingerprint = await hash(["CREATE", fields]);
+	return locked(db, userId, async (tx) => {
+		const replay = await replayOf(
+			tx,
+			userId,
+			input.idempotencyKey,
+			revisionFingerprint,
+		);
+		if (replay) return replay;
+		if (fields.incomeSourceId) {
+			const rows = await tx
+				.select()
+				.from(revisions)
+				.where(
+					and(
+						eq(revisions.userId, userId),
+						eq(revisions.incomeSourceId, fields.incomeSourceId),
+					),
+				);
+			if (currentFacts(rows).length > 0) {
+				throw conflict("CONTEXT_ALREADY_EXISTS");
+			}
+		}
+		return write(tx, {
+			...fields,
+			contextId: crypto.randomUUID(),
+			userId,
+			revisionNo: 1,
+			operation: "CREATE",
+			idempotencyKey: input.idempotencyKey,
+			revisionFingerprint,
+		});
+	});
+}
+
+/** The current revision, when it may still change. */
+async function current(
+	tx: DatabaseTransaction,
+	userId: string,
+	contextId: string,
+	expectedRevisionNo: number,
+): Promise<ContextRow> {
+	const rows = await tx
+		.select()
+		.from(revisions)
+		.where(
+			and(eq(revisions.userId, userId), eq(revisions.contextId, contextId)),
+		)
+		.orderBy(asc(revisions.revisionNo));
+	const row = rows.at(-1);
+	if (!row) throw new FinancialContextError("CONTEXT_NOT_FOUND", 404);
+	if (row.operation === "VOID") throw conflict("CONTEXT_ALREADY_VOID");
+	if (row.revisionNo !== expectedRevisionNo) {
+		throw conflict("CONTEXT_REVISION_CONFLICT");
+	}
+	return row;
+}
+
+function assertTarget(contextId: string, expectedRevisionNo: number) {
+	if (!UUID.test(contextId) || !Number.isInteger(expectedRevisionNo)) {
+		throw invalid();
+	}
+}
+
+export async function updateContextFact(
+	db: Database,
+	userId: string,
+	contextId: string,
+	input: ContextFactFields & { expectedRevisionNo: number },
+) {
+	assertKey(input.idempotencyKey);
+	assertTarget(contextId, input.expectedRevisionNo);
+	const fields = normalize(input);
+	const revisionFingerprint = await hash([
+		"UPDATE",
+		contextId,
+		input.expectedRevisionNo,
+		fields,
+	]);
+	return locked(db, userId, async (tx) => {
+		const replay = await replayOf(
+			tx,
+			userId,
+			input.idempotencyKey,
+			revisionFingerprint,
+		);
+		if (replay) return replay;
+		const row = await current(tx, userId, contextId, input.expectedRevisionNo);
+		// A correction stays the same fact about the same income.
+		if (
+			row.dimension !== fields.dimension ||
+			row.incomeSourceId !== fields.incomeSourceId
+		) {
+			throw invalid();
+		}
+		return write(tx, {
+			...fields,
+			contextId,
+			userId,
+			revisionNo: row.revisionNo + 1,
+			operation: "UPDATE",
+			idempotencyKey: input.idempotencyKey,
+			revisionFingerprint,
+		});
+	});
+}
+
+export async function voidContextFact(
+	db: Database,
+	userId: string,
+	contextId: string,
+	input: { expectedRevisionNo: number; idempotencyKey: string },
+) {
+	assertKey(input.idempotencyKey);
+	assertTarget(contextId, input.expectedRevisionNo);
+	const revisionFingerprint = await hash([
+		"VOID",
+		contextId,
+		input.expectedRevisionNo,
+	]);
+	return locked(db, userId, async (tx) => {
+		const replay = await replayOf(
+			tx,
+			userId,
+			input.idempotencyKey,
+			revisionFingerprint,
+		);
+		if (replay) return replay;
+		const row = await current(tx, userId, contextId, input.expectedRevisionNo);
+		const { id: _id, createdAt: _createdAt, ...copied } = row;
+		return write(tx, {
+			...copied,
+			revisionNo: row.revisionNo + 1,
+			operation: "VOID",
+			idempotencyKey: input.idempotencyKey,
+			revisionFingerprint,
+		});
+	});
+}
+
+async function factsOf(db: Database, userId: string) {
+	const rows = await db
+		.select()
+		.from(revisions)
+		.where(eq(revisions.userId, userId))
+		.orderBy(asc(revisions.revisionNo));
+	return currentFacts(rows).sort(
+		(a, b) =>
+			b.effectiveDate.localeCompare(a.effectiveDate) ||
+			b.createdAt.getTime() - a.createdAt.getTime(),
+	);
+}
+
+export async function listContextFacts(db: Database, userId: string) {
+	return { facts: (await factsOf(db, userId)).map(toFact) };
+}
+
+/** The confirmed family support ceiling on a day; null when none is stated. */
+export async function supportCeilingAsOf(
+	db: Database,
+	userId: string,
+	day: string,
+): Promise<string | null> {
+	const fact = (await factsOf(db, userId)).find(
+		(row) =>
+			row.dimension === "SUPPORT_CEILING" &&
+			applies(row) &&
+			row.effectiveDate <= day &&
+			(row.untilDate === null || row.untilDate >= day),
+	);
+	return fact?.amount ?? null;
+}

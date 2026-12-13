@@ -6,6 +6,7 @@ import {
 	incomeReceipts,
 	incomeSources,
 } from "../db/schema/income";
+import { withConfirmedIncomeEnds } from "../financial-context/income-end";
 import { formatCentsToMoney, parseMoneyString } from "../ledger/money";
 import { validateIsoCalendarDate } from "./calendar";
 import { IncomeError } from "./errors";
@@ -130,12 +131,16 @@ export async function getMonthlyReferenceIncome(
 		throw new IncomeError("INCOME_INVALID_INPUT", "User not found");
 	}
 
-	// Fetch all income sources
-	const allSources = await db
-		.select()
-		.from(incomeSources)
-		.where(eq(incomeSources.userId, userId))
-		.orderBy(incomeSources.code);
+	// Fetch all income sources, each with its confirmed end date
+	const allSources = await withConfirmedIncomeEnds(
+		db,
+		userId,
+		await db
+			.select()
+			.from(incomeSources)
+			.where(eq(incomeSources.userId, userId))
+			.orderBy(incomeSources.code),
+	);
 
 	// Filter sources active as of given date/time
 	const eligibleSources = allSources.filter((source) => {

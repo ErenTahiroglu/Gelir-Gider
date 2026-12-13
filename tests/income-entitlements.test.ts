@@ -17,6 +17,21 @@ import * as canonicalService from "../src/transactions/service";
 const SOURCE_UUID = "a0000000-0000-0000-0000-000000000001";
 const ENT_UUID = "b0000000-0000-0000-0000-000000000001";
 
+// The fake database does not model context facts; the PGlite verification
+// scripts/pg-financial-context-verify.ts covers them.
+vi.mock("../src/financial-context/income-end", () => ({
+	lockedIncomeEnd: async (
+		_tx: unknown,
+		_userId: string,
+		source: { activeUntil: string | null },
+	) => source.activeUntil,
+	withConfirmedIncomeEnds: async (
+		_db: unknown,
+		_userId: string,
+		sources: unknown[],
+	) => sources,
+}));
+
 describe("Income Entitlements Service", () => {
 	it("creates an income entitlement in exactly 1 outer transaction without nested transactions", async () => {
 		let outerTxCount = 0;

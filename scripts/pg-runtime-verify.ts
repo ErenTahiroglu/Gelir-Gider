@@ -248,7 +248,9 @@ async function applyChain(db: PGlite, upTo: number) {
 		readFileSync(path.join(migDir, "meta/_journal.json"), "utf8"),
 	) as { entries: { idx: number; tag: string }[] };
 	for (const entry of journal.entries) {
-		if (entry.idx > upTo) break;
+		// The income services read the context table (0083) at any phase.
+		const needed = entry.tag === "0083_financial_context" && upTo >= 14;
+		if (entry.idx > upTo && !needed) continue;
 		const raw = readFileSync(path.join(migDir, `${entry.tag}.sql`), "utf8");
 		for (const chunk of raw.split(/-->\s*statement-breakpoint/)) {
 			const stmt = chunk.trim();

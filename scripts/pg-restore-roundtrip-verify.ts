@@ -25,6 +25,10 @@ import {
 	updateFamilyConsumption,
 } from "../src/family-consumption/service.ts";
 import {
+	createContextFact,
+	updateContextFact,
+} from "../src/financial-context/service.ts";
+import {
 	computeRestoreOrderFromSchema,
 	insertSnapshotRows,
 } from "./restore-backup.ts";
@@ -98,6 +102,24 @@ await updateFamilyConsumption(source.db, USER, family.consumptionId, {
 	amount: "260.00",
 	expectedRevisionNo: 1,
 	idempotencyKey: "r-2",
+});
+
+const fact = {
+	dimension: "TRANSITION",
+	state: "PLANNED",
+	certainty: "FORECAST",
+	effectiveDate: "2026-09-01",
+	note: "B",
+};
+const context = await createContextFact(source.db, USER, {
+	...fact,
+	idempotencyKey: "r-c1",
+});
+await updateContextFact(source.db, USER, context.contextId, {
+	...fact,
+	note: "A",
+	expectedRevisionNo: 1,
+	idempotencyKey: "r-c2",
 });
 
 const card = await createCreditCard({

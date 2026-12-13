@@ -8,6 +8,7 @@ import {
 	incomeSettlementBatchRevisions,
 	type SettlementAllocationItem,
 } from "../db/schema/income-entitlements";
+import { lockedIncomeEnd } from "../financial-context/income-end";
 import {
 	formatCentsToMoney,
 	type ParsedMoney,
@@ -234,16 +235,11 @@ export async function createIncomeEntitlement(
 		}
 
 		// Check active window overlap
-		if (
-			!doesMonthOverlapWindow(
-				validPeriod,
-				source.activeFrom,
-				source.activeUntil,
-			)
-		) {
+		const activeUntil = await lockedIncomeEnd(tx, userId, source);
+		if (!doesMonthOverlapWindow(validPeriod, source.activeFrom, activeUntil)) {
 			throw new IncomeError(
 				"INCOME_INVALID_INPUT",
-				`Period month ${validPeriod} does not overlap income source active window (${source.activeFrom} to ${source.activeUntil ?? "unbounded"})`,
+				`Period month ${validPeriod} does not overlap income source active window (${source.activeFrom} to ${activeUntil ?? "unbounded"})`,
 			);
 		}
 
