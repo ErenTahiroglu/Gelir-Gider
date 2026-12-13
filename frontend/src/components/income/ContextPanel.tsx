@@ -54,7 +54,7 @@ export function ContextPanel() {
 	});
 	const sources = useQuery({
 		queryKey: ["income-sources", "context"],
-		queryFn: () => fetchIncomeSources({ limit: 100 }),
+		queryFn: () => fetchIncomeSources({ limit: 100, includeArchived: true }),
 	});
 
 	const [form, setForm] = useState(emptyForm);
@@ -70,7 +70,9 @@ export function ContextPanel() {
 	const refresh = () =>
 		queryClient.invalidateQueries({
 			predicate: (query) =>
-				/^(financial-context|income|reference)/.test(String(query.queryKey[0])),
+				/income|reference|budget|financial-context/.test(
+					String(query.queryKey[0]),
+				),
 		});
 	const write = useExclusiveWrite({
 		refresh,
@@ -339,7 +341,11 @@ export function ContextPanel() {
 										void run({
 											send: () =>
 												voidContextFact(fact.contextId, fact.revisionNo, key),
-											done: reset,
+											done: () => {
+												// An unrelated draft stays.
+												if (editing?.contextId === fact.contextId) reset();
+												else setCancelling(null);
+											},
 										});
 									}}
 								>

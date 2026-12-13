@@ -347,6 +347,20 @@ eq(
 	"a new receipt after the end is still refused",
 );
 
+// An id in upper case is the same fact.
+eq(
+	await codeOf(() =>
+		updateContextFact(db, USER, forecast.contextId.toUpperCase(), {
+			...confirmed,
+			effectiveDate: "2027-09-30",
+			expectedRevisionNo: 3,
+			idempotencyKey: "end-upper",
+		}),
+	),
+	"OK",
+	"an upper case id corrects the same fact",
+);
+
 console.log("-- support ceiling");
 const money = await journalCount();
 const ceiling = {

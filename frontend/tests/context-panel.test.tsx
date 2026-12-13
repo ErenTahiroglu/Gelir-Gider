@@ -120,4 +120,34 @@ describe("context panel", () => {
 		await waitFor(() => expect(calls()).toHaveLength(2));
 		expect(calls()[1]).toEqual(calls()[0]);
 	});
+
+	it("names the income of an end after the income was archived", async () => {
+		vi.mocked(incomeApi.fetchIncomeSources).mockImplementation(
+			async (params) =>
+				({
+					sources: params?.includeArchived
+						? [{ sourceId: "s-9", name: "Eski burs", archivedAt: "x" }]
+						: [],
+				}) as never,
+		);
+		open([
+			{
+				...ceiling,
+				dimension: "INCOME_END",
+				incomeSourceId: "s-9",
+				amount: null,
+			},
+		]);
+		expect(await screen.findByText(/: Eski burs/)).toBeInTheDocument();
+	});
+
+	it("cancelling one record keeps an unsaved draft", async () => {
+		vi.mocked(contextApi.voidContextFact).mockResolvedValue({} as never);
+		open([ceiling]);
+		set("Not", "taslak");
+		fireEvent.click(await screen.findByRole("button", { name: /İptal et/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Evet, iptal et" }));
+		await screen.findByRole("status");
+		expect(screen.getByLabelText("Not")).toHaveValue("taslak");
+	});
 });

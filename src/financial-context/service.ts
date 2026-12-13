@@ -404,7 +404,8 @@ export async function updateContextFact(
 		}
 		return write(tx, {
 			...fields,
-			contextId,
+			// The stored id, not the caller's spelling of it.
+			contextId: row.contextId,
 			userId,
 			revisionNo: row.revisionNo + 1,
 			operation: "UPDATE",
