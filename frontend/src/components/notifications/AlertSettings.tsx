@@ -18,13 +18,23 @@ const QUERY_KEY = ["notifications", "alert-settings"];
 
 function SettingsForm({ saved }: { saved: AlertSettingsView }) {
 	const client = useQueryClient();
-	const [days, setDays] = useState<AlertWindows>({
-		statementDueDays: saved.statementDueDays,
-		incomeEndingDays: saved.incomeEndingDays,
-		deficitDays: saved.deficitDays,
-		supportRiskDays: saved.supportRiskDays,
+	const seed = () => ({
+		revisionNo: saved.revisionNo,
+		days: {
+			statementDueDays: saved.statementDueDays,
+			incomeEndingDays: saved.incomeEndingDays,
+			deficitDays: saved.deficitDays,
+			supportRiskDays: saved.supportRiskDays,
+		} as AlertWindows,
+		marked: saved.liquidAccountIds,
 	});
-	const [marked, setMarked] = useState(saved.liquidAccountIds);
+	const [form, setForm] = useState(seed);
+	// A newer revision replaces what is typed: nothing older may be sent with
+	// its number. The result messages stay.
+	if (form.revisionNo !== saved.revisionNo) setForm(seed());
+	const { days, marked } = form;
+	const setDays = (next: AlertWindows) => setForm({ ...form, days: next });
+	const setMarked = (next: string[]) => setForm({ ...form, marked: next });
 	// One key for one set of values, so a retry cannot write twice.
 	const attempt = useRef({ body: "", key: "" });
 	const save = useMutation({

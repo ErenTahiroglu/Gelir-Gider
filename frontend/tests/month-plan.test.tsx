@@ -114,4 +114,42 @@ describe("month plan card", () => {
 		).not.toBeInTheDocument();
 		expect(screen.getByText(/değiştirilemez/)).toBeInTheDocument();
 	});
+
+	it("shows the newer plan after a refused save and sends nothing old", async () => {
+		vi.mocked(api.fetchMonthPlan)
+			.mockResolvedValueOnce(planned)
+			.mockResolvedValue({ ...empty, revisionNo: 3 });
+		vi.mocked(api.saveMonthPlan).mockRejectedValue(new Error("conflict"));
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+		await screen.findByRole("alert");
+		await waitFor(async () => expect(await mandatory()).toHaveValue(""));
+		expect(discretionary()).toHaveValue("");
+		expect(screen.getByRole("alert")).toHaveTextContent("Kaydedilemedi");
+	});
+
+	it("reads thousands written with dots", async () => {
+		vi.mocked(api.saveMonthPlan).mockResolvedValue(undefined);
+		open();
+		fireEvent.change(await mandatory(), { target: { value: "10.000" } });
+		fireEvent.change(discretionary(), { target: { value: "1.250.000,5" } });
+		fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+		await waitFor(() => expect(api.saveMonthPlan).toHaveBeenCalled());
+		expect(vi.mocked(api.saveMonthPlan).mock.calls[0]?.[0]).toMatchObject({
+			mandatoryCeiling: "10000",
+			discretionaryCeiling: "1250000.5",
+		});
+	});
+
+	it("stops saying saved once a number is edited", async () => {
+		vi.mocked(api.saveMonthPlan).mockResolvedValue(undefined);
+		vi.mocked(api.fetchMonthPlan).mockResolvedValue(planned);
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+		await screen.findByText("Kaydedildi.");
+		fireEvent.change(await mandatory(), { target: { value: "5" } });
+		await waitFor(() =>
+			expect(screen.queryByText("Kaydedildi.")).not.toBeInTheDocument(),
+		);
+	});
 });

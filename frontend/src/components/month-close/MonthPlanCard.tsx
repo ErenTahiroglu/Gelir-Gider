@@ -11,22 +11,30 @@ const QUERY_KEY = ["month-plan"];
 
 const shown = (amount: string) => amount.replace(".", ",");
 
-/** "1.000,50" and "1000.50" both mean the same; the server checks the rest. */
+/**
+ * "1.000,50", "1000,50" and "1000.50" mean the same, and "10.000" is ten
+ * thousand (money has at most two decimals). The server checks the rest.
+ */
 const sent = (text: string) => {
 	const value = text.trim();
-	return value.includes(",")
-		? value.replaceAll(".", "").replace(",", ".")
-		: value;
+	if (value.includes(",")) {
+		return value.replaceAll(".", "").replace(",", ".");
+	}
+	return /^\d{1,3}(\.\d{3})+$/.test(value) ? value.replaceAll(".", "") : value;
 };
 
 function PlanForm({ view }: { view: MonthPlanView }) {
 	const client = useQueryClient();
-	const [mandatory, setMandatory] = useState(
-		view.plan ? shown(view.plan.mandatoryCeiling) : "",
-	);
-	const [discretionary, setDiscretionary] = useState(
-		view.plan ? shown(view.plan.discretionaryCeiling) : "",
-	);
+	const seed = () => ({
+		revisionNo: view.revisionNo,
+		mandatory: view.plan ? shown(view.plan.mandatoryCeiling) : "",
+		discretionary: view.plan ? shown(view.plan.discretionaryCeiling) : "",
+	});
+	const [form, setForm] = useState(seed);
+	// A newer revision replaces what is typed: nothing older may be sent with
+	// its number. The result messages stay.
+	if (form.revisionNo !== view.revisionNo) setForm(seed());
+	const { mandatory, discretionary } = form;
 	// One key for one request, so a retry cannot write twice.
 	const attempt = useRef({ body: "", key: "" });
 	const keyFor = (body: unknown) => {
@@ -54,10 +62,6 @@ function PlanForm({ view }: { view: MonthPlanView }) {
 		mutationFn: async () => {
 			await removeMonthPlan(target, keyFor(target));
 		},
-		onSuccess: () => {
-			setMandatory("");
-			setDiscretionary("");
-		},
 		onSettled: refresh,
 	});
 	const busy = save.isPending || remove.isPending;
@@ -68,7 +72,7 @@ function PlanForm({ view }: { view: MonthPlanView }) {
 		save.mutate();
 	};
 
-	const field = (label: string, value: string, set: (next: string) => void) => (
+	const field = (label: string, name: "mandatory" | "discretionary") => (
 		<label className="form-label">
 			{label}
 			<input
@@ -77,20 +81,20 @@ function PlanForm({ view }: { view: MonthPlanView }) {
 				className="form-input"
 				required
 				disabled={!view.editable}
-				value={value}
-				onChange={(e) => set(e.target.value)}
+				value={form[name]}
+				onChange={(e) => {
+					save.reset();
+					remove.reset();
+					setForm({ ...form, [name]: e.target.value });
+				}}
 			/>
 		</label>
 	);
 
 	return (
 		<form onSubmit={submit}>
-			{field("Zorunlu harcama sınırı (TL)", mandatory, setMandatory)}
-			{field(
-				"İsteğe bağlı harcama sınırı (TL)",
-				discretionary,
-				setDiscretionary,
-			)}
+			{field("Zorunlu harcama sınırı (TL)", "mandatory")}
+			{field("İsteğe bağlı harcama sınırı (TL)", "discretionary")}
 			{!view.editable && <p>Bu ayın planı değiştirilemez.</p>}
 			{view.editable && (
 				<button type="submit" className="btn btn-secondary" disabled={busy}>
@@ -110,7 +114,9 @@ function PlanForm({ view }: { view: MonthPlanView }) {
 					Planı kaldır
 				</button>
 			)}
-			{save.isError && <p role="alert">Kaydedilemedi. Yeniden dene.</p>}
+			{save.isError && (
+				<p role="alert">Kaydedilemedi. Güncel değerlere bakıp yeniden dene.</p>
+			)}
 			{remove.isError && <p role="alert">Kaldırılamadı. Yeniden dene.</p>}
 			{save.isSuccess && <p>Kaydedildi.</p>}
 			{remove.isSuccess && <p>Plan kaldırıldı.</p>}

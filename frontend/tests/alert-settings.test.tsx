@@ -87,4 +87,17 @@ describe("alert settings", () => {
 		).toBe(3);
 		expect(await screen.findByText("Kaydedildi.")).toBeInTheDocument();
 	});
+
+	it("shows the newer values after a refused save", async () => {
+		vi.mocked(api.saveAlertSettings).mockRejectedValue(new Error("conflict"));
+		vi.mocked(api.fetchAlertSettings)
+			.mockResolvedValueOnce(settings)
+			.mockResolvedValue({ ...settings, revisionNo: 3, deficitDays: 60 });
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+		await screen.findByRole("alert");
+		await waitFor(() =>
+			expect(screen.getByLabelText(/Nakit açığı/)).toHaveValue(60),
+		);
+	});
 });
