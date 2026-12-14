@@ -18,6 +18,7 @@ import {
 import { createDatabase } from "./db/client";
 import { authRouter } from "./http/auth-routes";
 import { budgetV2Router } from "./http/budget-v2-routes";
+import { budgetV3Router } from "./http/budget-v3-routes";
 import { campaignsRouter } from "./http/campaign-routes";
 import { cashFlowRouter } from "./http/cash-flow-routes";
 import { creditCardRouter } from "./http/credit-card-routes";
@@ -115,6 +116,7 @@ app.get("/ready", async (c) => {
 
 app.route("/auth", authRouter);
 app.route("/budget-v2", budgetV2Router);
+app.route("/budget-v3", budgetV3Router);
 app.route("/transactions", transactionsRouter);
 app.route("/ledger", ledgerRouter);
 app.route("/income", incomeRouter);

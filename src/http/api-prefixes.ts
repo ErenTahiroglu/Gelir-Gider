@@ -20,6 +20,7 @@ export const AUTH_API_PREFIXES = ["/auth"] as const;
 
 export const FINANCIAL_API_PREFIXES = [
 	"/budget-v2",
+	"/budget-v3",
 	"/credit-cards",
 	"/transactions",
 	"/manual-expenses",

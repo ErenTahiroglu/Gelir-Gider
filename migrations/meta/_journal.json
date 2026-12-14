@@ -624,6 +624,13 @@
       "when": 1797204288093,
       "tag": "0088_support_ceiling_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797208186381,
+      "tag": "0089_budget_v3_plan",
+      "breakpoints": true
     }
   ]
 }

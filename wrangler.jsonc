@@ -14,6 +14,8 @@
 			"/auth/*",
 			"/budget-v2",
 			"/budget-v2/*",
+			"/budget-v3",
+			"/budget-v3/*",
 			"/credit-cards",
 			"/credit-cards/*",
 			"/transactions",

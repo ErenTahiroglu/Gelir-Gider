@@ -8,6 +8,7 @@ export * from "./budget-v2-recommendation-feedback";
 export * from "./budget-v2-semantics";
 export * from "./budget-v2-spending-food";
 export * from "./budget-v2-surplus-use";
+export * from "./budget-v3";
 export * from "./campaigns";
 export * from "./credit-card-ledger";
 export * from "./credit-card-splits";

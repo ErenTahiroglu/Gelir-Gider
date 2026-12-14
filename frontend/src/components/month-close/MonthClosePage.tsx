@@ -9,6 +9,7 @@ import {
 	formatPeriodMonthTurkish,
 } from "../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../lib/money";
+import { MonthPlanCard } from "./MonthPlanCard";
 
 export function formatDecisionLabel(
 	decision: MonthCloseProductDto["decision"],
@@ -101,6 +102,8 @@ export function MonthClosePage() {
 					</Link>
 				</div>
 			</div>
+
+			<MonthPlanCard />
 
 			{isLoading ? (
 				<div
