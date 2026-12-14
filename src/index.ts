@@ -46,6 +46,7 @@ import { shortTermGoalsRouter } from "./http/short-term-goal-routes";
 import { isSpaDocumentNavigation } from "./http/spa-router";
 import { spendingCategoryRouter } from "./http/spending-category-routes";
 import { transactionsRouter } from "./http/transactions-routes";
+import { processMonthReports } from "./month-report/service";
 import { runNotificationScheduler } from "./notifications/scheduler";
 import { WebPushTransport } from "./notifications/web-push";
 import {
@@ -266,6 +267,30 @@ export default {
 							component: "scheduled",
 						});
 						throw new Error("Scheduled Budget V2 checkpoint processing failed");
+					}
+				})(),
+			);
+
+			// Version 3 period reports: their own error boundary, so neither
+			// version can stop the other.
+			ctx.waitUntil(
+				(async () => {
+					try {
+						const db = createDatabase(getDatabaseUrl(env));
+						const counts = await processMonthReports({ db });
+						logOperationalEvent({
+							level: counts.failed ? "warn" : "info",
+							eventCode: "MONTH_REPORT_PROCESSOR_COMPLETED",
+							component: "scheduled",
+							counts,
+						});
+					} catch {
+						logOperationalEvent({
+							level: "error",
+							eventCode: "MONTH_REPORT_PROCESSOR_FAILED",
+							component: "scheduled",
+						});
+						throw new Error("Scheduled month report processing failed");
 					}
 				})(),
 			);

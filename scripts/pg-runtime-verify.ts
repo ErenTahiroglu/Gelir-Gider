@@ -249,7 +249,10 @@ async function applyChain(db: PGlite, upTo: number) {
 	) as { entries: { idx: number; tag: string }[] };
 	for (const entry of journal.entries) {
 		// The income services read the context table (0083) at any phase.
-		const needed = entry.tag === "0083_financial_context" && upTo >= 14;
+		// A statement payment reads the report marks (0090) at any late phase.
+		const needed =
+			(entry.tag === "0083_financial_context" && upTo >= 14) ||
+			(entry.tag === "0090_budget_v3_reports" && upTo >= 76);
 		if (entry.idx > upTo && !needed) continue;
 		const raw = readFileSync(path.join(migDir, `${entry.tag}.sql`), "utf8");
 		for (const chunk of raw.split(/-->\s*statement-breakpoint/)) {

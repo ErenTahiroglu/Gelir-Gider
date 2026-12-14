@@ -25,6 +25,7 @@ import {
 	getMidasLiquidityStateInTransaction,
 	lockMidasAllocationStateInTransaction,
 } from "../midas/service";
+import { maybeEnqueueMonthReport } from "../month-report/enqueue";
 import {
 	createCanonicalTransactionWithLedgerInTransaction,
 	voidCanonicalTransactionWithLedgerInTransaction,
@@ -632,6 +633,16 @@ export async function payCreditCardStatementInTransaction({
 		paymentEventId,
 		payRevisionId: newRevisionId,
 		occurredAt: validOccurredAt,
+	});
+
+	// The version 3 period report has its own marks and its own requests.
+	await maybeEnqueueMonthReport(tx, {
+		userId: validUserId,
+		creditCardId: statement.creditCardId,
+		statementId: validStatementId,
+		paymentEventId,
+		payRevisionId: newRevisionId,
+		paidAt: validOccurredAt,
 	});
 
 	return {

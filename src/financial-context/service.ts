@@ -471,6 +471,15 @@ export async function supportCeilingAsOf(
 	userId: string,
 	day: string,
 ): Promise<string | null> {
+	return (await supportCeilingFactAsOf(db, userId, day))?.amount ?? null;
+}
+
+/** The ceiling in force on a day, with the revision a report can point to. */
+export async function supportCeilingFactAsOf(
+	db: Database,
+	userId: string,
+	day: string,
+) {
 	const fact = (await factsOf(db, userId)).find(
 		(row) =>
 			row.dimension === "SUPPORT_CEILING" &&
@@ -479,5 +488,7 @@ export async function supportCeilingAsOf(
 			(row.untilDate === null || row.untilDate >= day),
 	);
 	// An arrangement that was ended is not a ceiling of its old amount.
-	return fact && fact.state !== "ENDED" ? fact.amount : null;
+	return fact && fact.state !== "ENDED" && fact.amount !== null
+		? { id: fact.id, amount: fact.amount }
+		: null;
 }

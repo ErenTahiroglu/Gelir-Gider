@@ -10,6 +10,12 @@ import {
 	voidMonthPlan,
 } from "../month-plan/service";
 import {
+	getReportCards,
+	listMonthReports,
+	ReportCardError,
+	setReportCard,
+} from "../month-report/service";
+import {
 	type AuthVariables,
 	requireAuthenticatedSession,
 } from "./auth-middleware";
@@ -25,7 +31,7 @@ const fail = (c: Context<Env>, code: string, status: number) =>
 	c.json(errorEnvelope(code), status as 400);
 
 const mapError = (c: Context<Env>, err: unknown) =>
-	err instanceof MonthPlanError
+	err instanceof MonthPlanError || err instanceof ReportCardError
 		? fail(c, err.code, err.status)
 		: fail(c, "INTERNAL_ERROR", 500);
 
@@ -98,6 +104,44 @@ budgetV3Router.post("/plans/void", async (c) => {
 			await voidMonthPlan(db, c.get("auth").userId, input as never),
 			200,
 		);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+budgetV3Router.get("/report-cards", async (c) => {
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		return c.json(await getReportCards(db, c.get("auth").userId), 200);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+budgetV3Router.post("/report-cards", async (c) => {
+	const input = await readWrite(c, [
+		"creditCardId",
+		"enabled",
+		"expectedRevisionNo",
+	]);
+	if (!input) return fail(c, INVALID, 400);
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		const result = await setReportCard(
+			db,
+			c.get("auth").userId,
+			input as never,
+		);
+		return c.json(result, result.idempotentReplay ? 200 : 201);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+budgetV3Router.get("/reports", async (c) => {
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		return c.json(await listMonthReports(db, c.get("auth").userId), 200);
 	} catch (err) {
 		return mapError(c, err);
 	}

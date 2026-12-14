@@ -7,16 +7,11 @@ import { getEffectiveBasicLivingTarget } from "../budget/basic-living-config-v2"
 import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
 import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
 import { getServerNow } from "../credit-cards/clock";
-import { resolveAuthoritativePurchaseSplitAsOf } from "../credit-cards/purchase-split-read";
 import type { Database, DatabaseTransaction } from "../db/client";
 import {
-	canonicalTransactions,
 	creditCardLedgerLinks,
-	creditCardLiabilityEventRevisions,
-	creditCardLiabilityEvents,
 	creditCardStatementRevisions,
 	creditCardStatements,
-	familyFundedConsumptionRevisions,
 	financialContextRevisions,
 	incomeSources,
 	journalEntries,
@@ -27,7 +22,6 @@ import {
 	personObligations,
 	personSettlementRevisions,
 	personSettlements,
-	transactionRevisions,
 } from "../db/schema";
 import { listIncomeEntitlements } from "../income/entitlements";
 import { listIncomeReceipts } from "../income/receipts";
@@ -45,6 +39,7 @@ import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { currentRevisions } from "../lib/current-revisions";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 import { alertSettingsOf } from "../notifications/settings";
+import { consumptionBetween } from "../spending/consumption";
 import { previousMonth, supportMonth, supportOutlook } from "./support-ceiling";
 
 export const CASH_FLOW_MODEL_VERSION = "cash-flow-1";
@@ -603,7 +598,6 @@ async function monthFigures(
 	tx: DatabaseTransaction,
 	userId: string,
 	month: string,
-	payables: Awaited<ReturnType<typeof payablesOf>>,
 ) {
 	const [year, number] = month.split("-").map(Number) as [number, number];
 	// Istanbul is UTC+3 all year.
@@ -613,101 +607,14 @@ async function monthFigures(
 	const reasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
 	let outflow = 0n;
 
-	const purchases = currentRevisions(
-		await tx
-			.select({
-				id: creditCardLiabilityEventRevisions.eventId,
-				revisionNo: creditCardLiabilityEventRevisions.revisionNo,
-				operation: creditCardLiabilityEventRevisions.operation,
-				amount: creditCardLiabilityEventRevisions.amount,
-				budgetCategory: creditCardLiabilityEventRevisions.budgetCategory,
-				occurredAt: creditCardLiabilityEventRevisions.occurredAt,
-			})
-			.from(creditCardLiabilityEventRevisions)
-			.innerJoin(
-				creditCardLiabilityEvents,
-				eq(
-					creditCardLiabilityEvents.id,
-					creditCardLiabilityEventRevisions.eventId,
-				),
-			)
-			.where(
-				and(
-					eq(creditCardLiabilityEvents.userId, userId),
-					eq(creditCardLiabilityEvents.eventType, "PURCHASE"),
-				),
-			),
-		(row) => row.id,
-	).filter((p) => inMonth(p.occurredAt));
-	for (const p of purchases) {
-		if (p.budgetCategory === "UNCLASSIFIED") {
+	for (const line of await consumptionBetween(tx, userId, from, to)) {
+		if (line.category === "UNCLASSIFIED") {
 			reasons.add("UNCLASSIFIED_SPENDING");
 		}
-		if (!p.budgetCategory?.startsWith("MANDATORY")) continue;
-		const gross = cents(p.amount);
-		const split = await resolveAuthoritativePurchaseSplitAsOf({
-			db: tx,
-			userId,
-			purchaseEventId: p.id,
-			asOf: getServerNow(),
-			expectedPurchaseCents: gross,
-		});
-		if (split.kind === "UNRESOLVED") reasons.add("SPLIT_UNRESOLVED");
-		outflow += split.kind === "ACTIVE" ? split.userShareCents : gross;
+		if (!line.category.startsWith("MANDATORY")) continue;
+		if (line.splitUnresolved) reasons.add("SPLIT_UNRESOLVED");
+		outflow += line.cents;
 	}
-
-	const manual = currentRevisions(
-		await tx
-			.select({
-				id: transactionRevisions.transactionId,
-				revisionNo: transactionRevisions.revisionNo,
-				operation: transactionRevisions.operation,
-				payload: transactionRevisions.payload,
-				occurredAt: transactionRevisions.occurredAt,
-			})
-			.from(transactionRevisions)
-			.innerJoin(
-				canonicalTransactions,
-				eq(canonicalTransactions.id, transactionRevisions.transactionId),
-			)
-			.where(
-				and(
-					eq(canonicalTransactions.userId, userId),
-					eq(canonicalTransactions.kind, "MANUAL_EXPENSE"),
-				),
-			),
-		(row) => row.id,
-	).filter((m) => inMonth(m.occurredAt));
-	for (const m of manual) {
-		const payload = m.payload as { amount?: string; budgetCategory?: string };
-		if (payload.budgetCategory?.startsWith("MANDATORY")) {
-			outflow += cents(payload.amount);
-		}
-	}
-
-	const family = currentRevisions(
-		await tx
-			.select()
-			.from(familyFundedConsumptionRevisions)
-			.where(eq(familyFundedConsumptionRevisions.userId, userId)),
-		(row) => row.consumptionId,
-	).filter(
-		(f) =>
-			f.purchaseDate.slice(0, 7) === month &&
-			f.beneficiary === "SELF" &&
-			f.budgetCategory === "MANDATORY_EXPENSE",
-	);
-	outflow += sum(family.map((f) => cents(f.amount)));
-
-	const debts = payables.filter((p) => inMonth(p.occurredAt));
-	if (debts.some((p) => p.budgetCategory === "UNCLASSIFIED")) {
-		reasons.add("UNCLASSIFIED_SPENDING");
-	}
-	outflow += sum(
-		debts
-			.filter((p) => p.budgetCategory === "MANDATORY_EXPENSE")
-			.map((p) => cents(p.principal)),
-	);
 
 	const natures = new Map(
 		(
@@ -914,7 +821,7 @@ export async function getCashFlow(
 						),
 					};
 				}),
-				window: await monthFigures(tx, userId, month, payables),
+				window: await monthFigures(tx, userId, month),
 				shortWindow: await shortWindowOf(tx, userId, today),
 				incomeEndsSoon: await incomeEndsSoonOf(tx, userId, today),
 				support: await supportOf(tx, userId, today),
@@ -922,4 +829,17 @@ export async function getCashFlow(
 		},
 		{ isolationLevel: "repeatable read" },
 	);
+}
+
+/** All card debt the ledger holds now, billed and not yet billed. */
+export async function cardDebtTotal(tx: DatabaseTransaction, userId: string) {
+	const links = await tx
+		.select({ accountId: creditCardLedgerLinks.liabilityAccountId })
+		.from(creditCardLedgerLinks)
+		.where(eq(creditCardLedgerLinks.userId, userId));
+	let total = 0n;
+	for (const link of links) {
+		total += await accountBalance(tx, link.accountId);
+	}
+	return total;
 }

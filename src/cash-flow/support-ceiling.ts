@@ -3,8 +3,10 @@
  * month's ceiling was used, and whether the coming days need more than is left.
  * An unused ceiling is never counted as money.
  */
+
 import { eq } from "drizzle-orm";
 import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
+import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
 import type { Database, DatabaseTransaction } from "../db/client";
 import { familyFundedConsumptionRevisions, incomeSources } from "../db/schema";
 import { supportCeilingAsOf } from "../financial-context/service";
@@ -44,7 +46,10 @@ export async function supportMonth(
 	userId: string,
 	month: string,
 	today: string,
+	/** Count only what is dated up to this day; the whole month without it. */
+	through?: string,
 ) {
+	const counted = (day: string) => !through || day <= through;
 	const db = tx as unknown as Database;
 	const reasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
 	const supportSources = new Set(
@@ -68,7 +73,8 @@ export async function supportMonth(
 		if (
 			receipt.status !== "ACTIVE" ||
 			!supportSources.has(receipt.sourceId) ||
-			istanbulMonth(receipt.receivedAt) !== month
+			istanbulMonth(receipt.receivedAt) !== month ||
+			!counted(formatIstanbulPurchaseDate(receipt.receivedAt))
 		) {
 			continue;
 		}
@@ -84,7 +90,11 @@ export async function supportMonth(
 		(row) => row.consumptionId,
 	);
 	for (const f of paid) {
-		if (f.beneficiary === "SELF" && f.purchaseDate.slice(0, 7) === month) {
+		if (
+			f.beneficiary === "SELF" &&
+			f.purchaseDate.slice(0, 7) === month &&
+			counted(f.purchaseDate)
+		) {
 			used += cents(f.amount);
 		}
 	}
