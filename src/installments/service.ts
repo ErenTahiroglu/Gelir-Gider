@@ -235,6 +235,9 @@ const SAME_BILL_DAYS = 7;
 const daysApart = (a: string, b: string) =>
 	Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 
+const istanbulDay = (at: Date) =>
+	new Date(at.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
+
 /** A statement that is not void has billed what is due at about its date. */
 async function billedCheck(tx: DatabaseTransaction, userId: string) {
 	const statements = currentRevisions(
@@ -328,6 +331,7 @@ export async function upcomingInstallments(
 				amount: purchaseRevisions.amount,
 				purchaseDate: purchaseRevisions.purchaseDate,
 				installmentCount: purchaseRevisions.installmentCount,
+				occurredAt: purchaseRevisions.occurredAt,
 			})
 			.from(purchaseRevisions)
 			.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
@@ -373,7 +377,12 @@ export async function upcomingInstallments(
 	/** Debt of a card from after a day that no future row accounts for. */
 	const newerThan = (cardId: string, day: string) =>
 		events
-			.filter((e) => e.cardId === cardId && (e.purchaseDate ?? "") > day)
+			// An opening balance has no purchase date: the day it was stated.
+			.filter(
+				(e) =>
+					e.cardId === cardId &&
+					(e.purchaseDate ?? istanbulDay(e.occurredAt)) > day,
+			)
 			.reduce(
 				(total, e) =>
 					total +

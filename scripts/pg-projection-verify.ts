@@ -13,7 +13,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { getCashFlow } from "../src/cash-flow/service.ts";
 import { setServerClockForTest } from "../src/credit-cards/clock.ts";
-import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
+import {
+	recordCreditCardOpeningBalance,
+	recordCreditCardPurchase,
+} from "../src/credit-cards/purchases.ts";
 import {
 	createCreditCard,
 	createCreditCardStatement,
@@ -388,6 +391,33 @@ eq(
 	overdue - (await end()),
 	0,
 	"bought after the closing day: due next month, not today",
+);
+
+const fourth = await createCreditCard({
+	db,
+	userId: USER,
+	code: "FOURTH",
+	displayName: "Fourth",
+	issuer: "Bank",
+	statementDay: 1,
+	dueDay: 10,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+const beforeOpening = await end();
+await recordCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	cardId: fourth.cardId,
+	amount: "900.00",
+	occurredAt: at("2027-07-12"),
+	idempotencyKey: key(),
+});
+eq(
+	beforeOpening - (await end()),
+	0,
+	"a balance entered after the closing day is not overdue",
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);
