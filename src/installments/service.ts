@@ -265,17 +265,18 @@ async function billedCheck(tx: DatabaseTransaction, userId: string) {
 		);
 }
 
+type PassedCycle = { close: string; due: string };
+
 /**
  * Estimates, from each card's statement and due days, when debt that is on no
  * statement falls due: the first due date from today on that no statement
- * covers, and the closing day of a cycle whose due date already passed without
- * one.
+ * covers, and the latest cycle whose due date already passed without one.
  */
 export async function nextUnbilledDueDates(
 	tx: DatabaseTransaction,
 	userId: string,
 	today: string,
-): Promise<Map<string, { due: string; passedClose: string | null }>> {
+): Promise<Map<string, { due: string; passed: PassedCycle | null }>> {
 	const billed = await billedCheck(tx, userId);
 	const days = new Map<string, { statementDay: number; dueDay: number }>();
 	for (const row of await tx
@@ -286,9 +287,9 @@ export async function nextUnbilledDueDates(
 		days.set(row.creditCardId, row);
 	}
 	const [year, month] = today.split("-").map(Number) as [number, number];
-	const next = new Map<string, { due: string; passedClose: string | null }>();
+	const next = new Map<string, { due: string; passed: PassedCycle | null }>();
 	for (const [cardId, card] of days) {
-		let passedClose: string | null = null;
+		let passed: PassedCycle | null = null;
 		// Earlier cycles first: one of them may have passed its due date.
 		for (let step = -2; step < 12 && !next.has(cardId); step++) {
 			const cycle = new Date(Date.UTC(year, month - 1 + step, 1));
@@ -299,9 +300,9 @@ export async function nextUnbilledDueDates(
 			);
 			const due = computeDueDate(close, card.dueDay);
 			if (due < today) {
-				passedClose = billed(cardId, due) ? null : close;
+				passed = billed(cardId, due) ? null : { close, due };
 			} else if (!billed(cardId, due)) {
-				next.set(cardId, { due, passedClose });
+				next.set(cardId, { due, passed });
 			}
 		}
 	}
@@ -378,14 +379,17 @@ export async function upcomingInstallments(
 		);
 	}
 
-	/** Debt of a card from after a day that no future row accounts for. */
-	const newerThan = (cardId: string, day: string) =>
+	/** Debt of a card, in no future row, that a passed cycle cannot contain. */
+	const newerThan = (cardId: string, passed: PassedCycle) =>
 		events
-			// An opening balance has no purchase date: the day it was stated.
+			// A purchase after the closing day is billed next time. An opening
+			// balance stated up to the due date includes the closed bill.
 			.filter(
 				(e) =>
 					e.cardId === cardId &&
-					(e.purchaseDate ?? firstStated.get(e.eventId) ?? "") > day,
+					(e.purchaseDate
+						? e.purchaseDate > passed.close
+						: (firstStated.get(e.eventId) ?? "") > passed.due),
 			)
 			.reduce(
 				(total, e) =>

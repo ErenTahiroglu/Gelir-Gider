@@ -345,9 +345,9 @@ export async function projectShortWindow(
 		const amount = debt - (inRows.get(cardId) ?? 0n);
 		const next = nextDue.get(cardId);
 		if (amount <= 0n || !next) continue;
-		// Bought after a closing day that passed: not overdue, due next time.
-		const newer = next.passedClose
-			? max(0n, min(amount, installments.newerThan(cardId, next.passedClose)))
+		// What a passed cycle cannot contain is not overdue: due next time.
+		const newer = next.passed
+			? max(0n, min(amount, installments.newerThan(cardId, next.passed)))
 			: amount;
 		for (const part of [
 			{ day: today, amount: amount - newer },

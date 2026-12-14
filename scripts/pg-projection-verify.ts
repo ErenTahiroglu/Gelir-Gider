@@ -457,5 +457,32 @@ eq(
 	"correcting an old balance does not move it out of today",
 );
 
+const sixth = await createCreditCard({
+	db,
+	userId: USER,
+	code: "SIXTH",
+	displayName: "Sixth",
+	issuer: "Bank",
+	statementDay: 1,
+	dueDay: 10,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+const beforeBetween = await end();
+await recordCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	cardId: sixth.cardId,
+	amount: "200.00",
+	occurredAt: at("2027-07-05"),
+	idempotencyKey: key(),
+});
+eq(
+	beforeBetween - (await end()),
+	200,
+	"a balance stated before the due date that passed stays overdue",
+);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
