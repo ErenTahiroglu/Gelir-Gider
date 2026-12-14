@@ -26,12 +26,20 @@ import {
 import { createIncomeReceipt } from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
-import { createMidasAccount } from "../src/midas/service.ts";
+import {
+	createMidasAccount,
+	createMidasAllocationTransfer,
+	ensureCoreEmergencyFundBucket,
+} from "../src/midas/service.ts";
 import { runNotificationScheduler } from "../src/notifications/scheduler.ts";
 import { registerPushSubscription } from "../src/notifications/subscriptions.ts";
 import type { PushTransport } from "../src/notifications/web-push.ts";
-import { recordPersonPayableExpense } from "../src/people/obligations.ts";
+import {
+	recordPersonPayableExpense,
+	recordPersonReceivable,
+} from "../src/people/obligations.ts";
 import { createPerson } from "../src/people/people.ts";
+import { recordPersonReceivableSettlement } from "../src/people/settlements.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migDir = path.join(root, "migrations");
@@ -182,7 +190,11 @@ const account = (code: string, accountType: "INCOME" | "ASSET") =>
 	createLedgerAccount({ db, userId: USER, code, name: code, accountType });
 const bank = await account("BANK", "ASSET");
 const incomeAccount = await account("INC", "INCOME");
-await createMidasAccount({ db, userId: USER, ledgerAccountId: bank.id });
+const midas = await createMidasAccount({
+	db,
+	userId: USER,
+	ledgerAccountId: bank.id,
+});
 const family = await createIncomeSource({
 	db,
 	userId: USER,
@@ -256,6 +268,16 @@ const forward = async () => {
 const supportAlerts = async (local: string) =>
 	(await run(local)).filter((t) => t.startsWith("SUPPORT_") || t === "ERROR");
 
+const friend = (
+	await createPerson({
+		db,
+		userId: USER,
+		displayName: "Friend",
+		relationship: "FRIEND",
+		occurredAt: at("2027-06-01"),
+		idempotencyKey: key(),
+	})
+).person;
 console.log("-- what was used in the month");
 now = at("2027-06-10");
 await receive("2027-06-05", "600.00", "PLANNED_FAMILY_GIFT");
@@ -277,6 +299,25 @@ eq(
 	"an outside gift is not support; a gift without a kind is pointed out",
 );
 eq(await supportAlerts("2027-06-11T11:00"), [], "below says nothing");
+const lent = await recordPersonReceivable({
+	db,
+	userId: USER,
+	personId: friend.personId,
+	amount: "50.00",
+	fundingAssetAccountId: bank.id,
+	occurredAt: at("2027-06-10"),
+	idempotencyKey: key(),
+});
+await recordPersonReceivableSettlement({
+	db,
+	userId: USER,
+	obligationId: lent.obligation.obligationId,
+	cashAmount: "50.00",
+	destinationAssetAccountId: bank.id,
+	occurredAt: at("2027-06-11"),
+	idempotencyKey: key(),
+});
+eq((await months())[0]?.[1], "600.00", "a repayment to me is not support");
 
 console.log("-- reaching and exceeding are said once each");
 now = at("2027-06-12");
@@ -313,16 +354,6 @@ eq(await supportAlerts("2027-06-15T11:00"), [], "once");
 
 console.log("-- the coming days need more than is left");
 now = at("2027-06-28");
-const friend = (
-	await createPerson({
-		db,
-		userId: USER,
-		displayName: "Friend",
-		relationship: "FRIEND",
-		occurredAt: at("2027-06-01"),
-		idempotencyKey: key(),
-	})
-).person;
 const owe = (amount: string, dueDate: string) =>
 	recordPersonPayableExpense({
 		db,
@@ -336,12 +367,26 @@ const owe = (amount: string, dueDate: string) =>
 	});
 await owe("1500.00", "2027-06-29");
 await owe("500.00", "2027-07-02");
+const emergency = await ensureCoreEmergencyFundBucket({
+	db,
+	userId: USER,
+	midasAccountId: midas.id,
+});
+await createMidasAllocationTransfer({
+	db,
+	userId: USER,
+	midasAccountId: midas.id,
+	toBucketId: emergency.id,
+	amount: "200.00",
+	occurredAt: at("2027-06-28"),
+	idempotencyKey: key(),
+});
 eq(
 	await forward(),
 	[
 		"EXCEEDS",
 		[
-			["2027-06", "300.00", "0.00", "EXCEEDS"],
+			["2027-06", "500.00", "0.00", "EXCEEDS"],
 			["2027-07", "500.00", "1000.00", "WITHIN"],
 		],
 	],
@@ -405,6 +450,50 @@ eq(
 console.log("-- an ended arrangement is no ceiling");
 await ceiling("2027-09-01", "1000.00", "ENDED");
 eq(await supportCeilingAsOf(db, USER, "2027-09-15"), null, "no ceiling");
+
+console.log("-- two schedulers at once");
+await ceiling("2027-10-01", "1000.00");
+now = at("2027-10-05");
+await paidByFamily("2027-10-05", "1500.00");
+const twice = async (local: string) => {
+	now = new Date(`${local}:00+03:00`);
+	sent.length = 0;
+	const runs = await Promise.allSettled(
+		[0, 1].map(() =>
+			runNotificationScheduler({ db, scheduledAt: now, transport }),
+		),
+	);
+	return [
+		runs.map((r) => r.status),
+		sent
+			.map((m) => m.data.type)
+			.filter((t) => t.startsWith("SUPPORT_"))
+			.sort(),
+	];
+};
+eq(
+	await twice("2027-10-05T11:00"),
+	[
+		["fulfilled", "fulfilled"],
+		["SUPPORT_CEILING_RISK", "SUPPORT_CEILING_USED"],
+	],
+	"each support alert is pushed once",
+);
+await ceiling("2027-10-06", "100000.00");
+eq(
+	await twice("2027-10-06T11:00"),
+	[["fulfilled", "fulfilled"], []],
+	"neither run fails when the condition stops",
+);
+eq(
+	(
+		await pg.query<{ n: number }>(
+			"select count(*)::int as n from notification_condition_resets where base = 'SUPPORT_RISK' and reset_on = '2027-10-06'",
+		)
+	).rows[0]?.n,
+	1,
+	"and it is recorded once",
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

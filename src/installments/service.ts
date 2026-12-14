@@ -319,24 +319,28 @@ export async function upcomingInstallments(
 	today: string,
 	unbilledByCard: Map<string, bigint>,
 ) {
-	const events = currentRevisions(
-		await tx
-			.select({
-				eventId: purchases.id,
-				cardId: purchases.creditCardId,
-				type: purchases.eventType,
-				revisionNo: purchaseRevisions.revisionNo,
-				id: purchaseRevisions.id,
-				operation: purchaseRevisions.operation,
-				amount: purchaseRevisions.amount,
-				purchaseDate: purchaseRevisions.purchaseDate,
-				installmentCount: purchaseRevisions.installmentCount,
-				occurredAt: purchaseRevisions.occurredAt,
-			})
-			.from(purchaseRevisions)
-			.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
-			.where(eq(purchases.userId, userId)),
-		(row) => row.eventId,
+	const history = await tx
+		.select({
+			eventId: purchases.id,
+			cardId: purchases.creditCardId,
+			type: purchases.eventType,
+			revisionNo: purchaseRevisions.revisionNo,
+			id: purchaseRevisions.id,
+			operation: purchaseRevisions.operation,
+			amount: purchaseRevisions.amount,
+			purchaseDate: purchaseRevisions.purchaseDate,
+			installmentCount: purchaseRevisions.installmentCount,
+			occurredAt: purchaseRevisions.occurredAt,
+		})
+		.from(purchaseRevisions)
+		.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
+		.where(eq(purchases.userId, userId));
+	const events = currentRevisions(history, (row) => row.eventId);
+	// Correcting a record later does not move the day it was first stated.
+	const firstStated = new Map(
+		history
+			.filter((r) => r.revisionNo === 1)
+			.map((r) => [r.eventId, istanbulDay(r.occurredAt)]),
 	);
 	const latest = new Map<string, Schedule>();
 	for (const row of await tx
@@ -381,7 +385,7 @@ export async function upcomingInstallments(
 			.filter(
 				(e) =>
 					e.cardId === cardId &&
-					(e.purchaseDate ?? istanbulDay(e.occurredAt)) > day,
+					(e.purchaseDate ?? firstStated.get(e.eventId) ?? "") > day,
 			)
 			.reduce(
 				(total, e) =>

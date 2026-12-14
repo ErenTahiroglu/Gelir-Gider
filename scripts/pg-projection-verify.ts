@@ -16,6 +16,7 @@ import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import {
 	recordCreditCardOpeningBalance,
 	recordCreditCardPurchase,
+	updateCreditCardOpeningBalance,
 } from "../src/credit-cards/purchases.ts";
 import {
 	createCreditCard,
@@ -418,6 +419,42 @@ eq(
 	beforeOpening - (await end()),
 	0,
 	"a balance entered after the closing day is not overdue",
+);
+
+const fifth = await createCreditCard({
+	db,
+	userId: USER,
+	code: "FIFTH",
+	displayName: "Fifth",
+	issuer: "Bank",
+	statementDay: 1,
+	dueDay: 10,
+	creditLimit: "50000.00",
+	occurredAt: at("2027-01-01"),
+	idempotencyKey: key(),
+});
+const beforeEdit = await end();
+const stated = await recordCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	cardId: fifth.cardId,
+	amount: "400.00",
+	occurredAt: at("2027-06-20"),
+	idempotencyKey: key(),
+});
+await updateCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	eventId: stated.eventId,
+	expectedRevisionNo: 1,
+	amount: "450.00",
+	occurredAt: at("2027-07-12"),
+	idempotencyKey: key(),
+});
+eq(
+	beforeEdit - (await end()),
+	450,
+	"correcting an old balance does not move it out of today",
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);
