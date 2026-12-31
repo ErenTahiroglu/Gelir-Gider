@@ -293,3 +293,18 @@ export async function settlePersonPayable(
 		},
 	);
 }
+
+/** Undoes one repayment, and the extra income that came with it. */
+export async function voidPersonSettlement(
+	personId: string,
+	obligationId: string,
+	settlementId: string,
+	payload: { expectedRevisionNo: number; reason: string },
+	idempotencyKey: string,
+): Promise<SettlementResponse> {
+	return apiPost<SettlementResponse>(
+		`/people/${personId}/obligations/${obligationId}/settlements/${settlementId}/void`,
+		payload,
+		{ headers: { "Idempotency-Key": idempotencyKey } },
+	);
+}

@@ -13,6 +13,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useEffect, useRef } from "react";
+import { onWrite } from "../api/client";
 import { useAuth } from "../auth/auth-context";
 import type { AuthState } from "../auth/auth-types";
 
@@ -49,6 +50,22 @@ export function QuerySecurityBoundary({
 			void queryClient.cancelQueries();
 		}
 	}, [state.status, queryClient]);
+
+	// Each screen refreshes its own lists. The figures use all records, so every
+	// change makes them old, and the ones on the screen are read again.
+	useEffect(
+		() =>
+			onWrite(() => {
+				void queryClient.invalidateQueries({ refetchType: "none" });
+				if (prevStateRef.current === "UNLOCKED") {
+					void queryClient.refetchQueries({
+						queryKey: ["dashboard"],
+						type: "active",
+					});
+				}
+			}),
+		[queryClient],
+	);
 
 	return <>{children}</>;
 }

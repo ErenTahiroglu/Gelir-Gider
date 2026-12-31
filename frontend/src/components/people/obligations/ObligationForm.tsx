@@ -21,6 +21,7 @@ import { normalizeTurkishMoneyInput } from "../../../lib/money";
 import { isMoneyAccount } from "../../../lib/money-account";
 import { MoneyInput } from "../../common/MoneyInput";
 import { NewMoneyAccount } from "../../common/NewMoneyAccount";
+import { useOccurredAt } from "../../common/OccurredAtField";
 
 interface ObligationFormProps {
 	mode: "create" | "edit";
@@ -229,6 +230,8 @@ export function ObligationForm({
 		},
 	});
 
+	const when = useOccurredAt(mutation.isPending || isNetworkUncertain);
+
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
 		if (isNetworkUncertain) return;
@@ -263,8 +266,12 @@ export function ObligationForm({
 			return;
 		}
 
+		const occurredAt = when.read();
+		if (!occurredAt) {
+			setValidationError("Geçerli bir tarih ve saat girin.");
+			return;
+		}
 		const key = crypto.randomUUID();
-		const occurredAt = new Date().toISOString();
 		const trimmedDueDate = dueDate.trim() !== "" ? dueDate.trim() : undefined;
 		const trimmedDesc =
 			description.trim() !== "" ? description.trim() : undefined;
@@ -601,6 +608,8 @@ export function ObligationForm({
 					</div>
 				</div>
 			)}
+
+			{mode === "create" && when.field}
 
 			{/* Vade Tarihi */}
 			<div className="form-group">

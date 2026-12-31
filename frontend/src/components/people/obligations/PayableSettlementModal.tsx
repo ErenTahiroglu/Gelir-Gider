@@ -15,6 +15,7 @@ import { isMoneyAccount } from "../../../lib/money-account";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { MoneyInput } from "../../common/MoneyInput";
 import { NewMoneyAccount } from "../../common/NewMoneyAccount";
+import { useOccurredAt } from "../../common/OccurredAtField";
 
 interface PayableSettlementModalProps {
 	isOpen: boolean;
@@ -134,6 +135,8 @@ export function PayableSettlementModal({
 		},
 	});
 
+	const when = useOccurredAt(mutation.isPending || isNetworkUncertain);
+
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
 		if (isNetworkUncertain) return;
@@ -163,13 +166,19 @@ export function PayableSettlementModal({
 			return;
 		}
 
+		const occurredAt = when.read();
+		if (!occurredAt) {
+			setError("Geçerli bir tarih ve saat girin.");
+			return;
+		}
+
 		const attempt: FrozenPayableSettlementAttempt = {
 			key: crypto.randomUUID(),
 			payload: {
 				amount: norm.canonical,
 				sourceAssetAccountId: activeAccountId,
 				note: note.trim() !== "" ? note.trim() : undefined,
-				occurredAt: new Date().toISOString(),
+				occurredAt,
 			},
 		};
 		frozenAttemptRef.current = attempt;
@@ -286,6 +295,8 @@ export function PayableSettlementModal({
 						<NewMoneyAccount onCreated={setSourceAssetAccountId} />
 					)}
 				</div>
+
+				{when.field}
 
 				<div className="form-group">
 					<label htmlFor="payable-note" className="form-label">

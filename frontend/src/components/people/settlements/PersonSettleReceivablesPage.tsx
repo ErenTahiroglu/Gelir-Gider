@@ -31,6 +31,7 @@ import {
 import { isMoneyAccount } from "../../../lib/money-account";
 import { MoneyInput } from "../../common/MoneyInput";
 import { NewMoneyAccount } from "../../common/NewMoneyAccount";
+import { useOccurredAt } from "../../common/OccurredAtField";
 
 interface PersonSettleReceivablesPageProps {
 	personId: string;
@@ -192,6 +193,8 @@ export function PersonSettleReceivablesPage({
 		},
 	});
 
+	const when = useOccurredAt(mutation.isPending || isNetworkUncertain);
+
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
 		setValidationError(null);
@@ -232,11 +235,17 @@ export function PersonSettleReceivablesPage({
 			targetAccountId = midasLiquidity.ledgerAccountId;
 		}
 
+		const occurredAt = when.read();
+		if (!occurredAt) {
+			setValidationError("Geçerli bir tarih ve saat girin.");
+			return;
+		}
+
 		const payload: SettlePersonReceivablesPayload = {
 			cashAmount: norm.canonical,
 			destinationAssetAccountId: targetAccountId,
 			isCash,
-			occurredAt: new Date().toISOString(),
+			occurredAt,
 		};
 
 		lastSubmittedPayloadRef.current = payload;
@@ -542,6 +551,8 @@ export function PersonSettleReceivablesPage({
 							required
 						/>
 					</div>
+
+					{when.field}
 
 					{/* Nasıl Aldın? Radio options */}
 					<div className="form-group">

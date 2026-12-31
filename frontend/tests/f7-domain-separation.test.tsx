@@ -195,7 +195,7 @@ describe("Phase F7 — Domain Separation & Anti-Bypass Invariants", () => {
 		});
 	});
 
-	it("Section 18 & 22: MidasPage exposes manual allocate/release ONLY for CREDIT_CARD_RESERVE, not Goal or Long-Term buckets", async () => {
+	it("Section 18 & 22: MidasPage exposes manual allocate/release for card and other reserves, not Goal or Long-Term buckets", async () => {
 		vi.spyOn(f7Api, "fetchMidasLiquidity").mockResolvedValue({
 			liquidity: {
 				midasAccountId: "midas-1",
@@ -226,6 +226,13 @@ describe("Phase F7 — Domain Separation & Anti-Bypass Invariants", () => {
 						bucketType: "PENDING_LONG_TERM",
 						balance: "1000.00",
 					},
+					{
+						bucketId: "b-emergency",
+						code: "CORE_EMERGENCY_FUND",
+						name: "Acil Durum Fonu",
+						bucketType: "CORE_EMERGENCY_FUND",
+						balance: "0.00",
+					},
 				],
 			},
 		});
@@ -244,6 +251,13 @@ describe("Phase F7 — Domain Separation & Anti-Bypass Invariants", () => {
 			await screen.findByTestId("btn-allocate-b-card"),
 		).toBeInTheDocument();
 		expect(screen.getByTestId("btn-release-b-card")).toBeInTheDocument();
+
+		// The emergency fund is filled and emptied the same way
+		expect(screen.getByTestId("btn-release-b-emergency")).toBeInTheDocument();
+		fireEvent.click(screen.getByTestId("btn-allocate-b-emergency"));
+		expect(
+			screen.getByRole("dialog", { name: "Acil Durum Fonu: para ekle" }),
+		).toBeInTheDocument();
 
 		// Goal and Long-term buckets do NOT expose generic transfer buttons
 		expect(screen.queryByTestId("btn-allocate-b-goal")).toBeNull();

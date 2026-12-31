@@ -46,9 +46,12 @@ export function ReserveTransferModal({
 	} | null>(null);
 
 	const isAllocate = mode === "allocate";
-	const title = isAllocate
-		? "Kart Rezervini Artır"
-		: "Rezervden Serbeste Aktar";
+	const isCard = reserveBucket.bucketType === "CREDIT_CARD_RESERVE";
+	const title = isCard
+		? isAllocate
+			? "Kart Rezervini Artır"
+			: "Rezervden Serbeste Aktar"
+		: `${reserveBucket.name}: ${isAllocate ? "para ekle" : "para çek"}`;
 
 	const maxAllowedCents = isAllocate
 		? parseMoneyToCents(unallocatedBalance)
@@ -65,11 +68,8 @@ export function ReserveTransferModal({
 			frozenAttemptRef.current = null;
 			setIsNetworkUncertain(false);
 			setErrorMessage(null);
-			// Section 24 & 64: Invalidate statements, cards, and midas queries
-			void queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] });
-			void queryClient.invalidateQueries({ queryKey: ["midas-transfers"] });
-			void queryClient.invalidateQueries({ queryKey: ["active-credit-cards"] });
-			void queryClient.invalidateQueries({ queryKey: ["card-statements"] });
+			// Cards, statements, cash flow and suggestions all read the reserves.
+			void queryClient.invalidateQueries();
 			onClose();
 		},
 		onError: (err: unknown) => {
@@ -165,7 +165,7 @@ export function ReserveTransferModal({
 			>
 				<div className="transfer-summary-banner">
 					<div className="summary-item">
-						<span className="summary-label">Mevcut Rezerv:</span>
+						<span className="summary-label">Ayrılmış tutar:</span>
 						<span
 							className="summary-value"
 							data-testid="reserve-current-balance"

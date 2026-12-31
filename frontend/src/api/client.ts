@@ -6,6 +6,15 @@ import {
 
 type SessionLossListener = () => void;
 const sessionLossListeners = new Set<SessionLossListener>();
+const writeListeners = new Set<() => void>();
+
+/** Called after each request that changed, or may have changed, the records. */
+export function onWrite(listener: () => void): () => void {
+	writeListeners.add(listener);
+	return () => {
+		writeListeners.delete(listener);
+	};
+}
 
 export function onSessionLost(listener: SessionLossListener): () => void {
 	sessionLossListeners.add(listener);
@@ -63,10 +72,16 @@ export async function apiFetch<T>(
 		fetchInit.body = body;
 	}
 
+	const wrote = () => {
+		if ((restOptions.method ?? "GET") === "GET") return;
+		for (const listener of writeListeners) listener();
+	};
+
 	let response: Response;
 	try {
 		response = await fetch(path, fetchInit);
 	} catch (networkErr) {
+		wrote();
 		throw new ApiError({
 			status: 0,
 			code: "NETWORK_ERROR",
@@ -119,6 +134,8 @@ export async function apiFetch<T>(
 			retryAfter: Number.isNaN(retryAfter) ? null : retryAfter,
 		});
 	}
+
+	wrote();
 
 	// 204 No Content
 	if (response.status === 204) {

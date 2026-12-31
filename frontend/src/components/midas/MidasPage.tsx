@@ -26,6 +26,41 @@ import { MidasTransferHistory } from "./MidasTransferHistory";
 import { OwnMoneyCard } from "./OwnMoneyCard";
 import { ReserveTransferModal } from "./ReserveTransferModal";
 
+function BucketTransferButtons({
+	bucket,
+	onAllocate,
+	onRelease,
+}: {
+	bucket: MidasBucketProductDto;
+	onAllocate: (bucket: MidasBucketProductDto) => void;
+	onRelease: (bucket: MidasBucketProductDto) => void;
+}) {
+	return (
+		<div className="btn-group">
+			<button
+				type="button"
+				className="btn btn-sm btn-secondary"
+				onClick={() => onAllocate(bucket)}
+				aria-label={`${bucket.name}: artır`}
+				data-testid={`btn-allocate-${bucket.bucketId}`}
+			>
+				<PlusCircle size={14} aria-hidden="true" />
+				<span>Artır</span>
+			</button>
+			<button
+				type="button"
+				className="btn btn-sm btn-secondary"
+				onClick={() => onRelease(bucket)}
+				aria-label={`${bucket.name}: çek`}
+				data-testid={`btn-release-${bucket.bucketId}`}
+			>
+				<MinusCircle size={14} aria-hidden="true" />
+				<span>Çek</span>
+			</button>
+		</div>
+	);
+}
+
 export function MidasPage() {
 	const [activeModalBucket, setActiveModalBucket] =
 		useState<MidasBucketProductDto | null>(null);
@@ -301,30 +336,11 @@ export function MidasPage() {
 											<span className="bucket-balance font-mono font-semibold">
 												{formatMoneyToTry(bucket.balance)}
 											</span>
-											<div className="btn-group">
-												<button
-													type="button"
-													className="btn btn-sm btn-secondary"
-													onClick={() => handleOpenAllocate(bucket)}
-													title="Rezervi Artır"
-													aria-label={`${bucket.name} rezervini artır`}
-													data-testid={`btn-allocate-${bucket.bucketId}`}
-												>
-													<PlusCircle size={14} aria-hidden="true" />
-													<span>Artır</span>
-												</button>
-												<button
-													type="button"
-													className="btn btn-sm btn-secondary"
-													onClick={() => handleOpenRelease(bucket)}
-													title="Rezervden Serbeste Aktar"
-													aria-label={`${bucket.name} rezervinden serbeste aktar`}
-													data-testid={`btn-release-${bucket.bucketId}`}
-												>
-													<MinusCircle size={14} aria-hidden="true" />
-													<span>Çek</span>
-												</button>
-											</div>
+											<BucketTransferButtons
+												bucket={bucket}
+												onAllocate={handleOpenAllocate}
+												onRelease={handleOpenRelease}
+											/>
 										</div>
 									</div>
 								))}
@@ -502,9 +518,16 @@ export function MidasPage() {
 														: "Orta Vadeli Rezerv"}
 											</span>
 										</div>
-										<span className="bucket-balance font-mono font-semibold">
-											{formatMoneyToTry(bucket.balance)}
-										</span>
+										<div className="bucket-balance-actions flex items-center gap-3">
+											<span className="bucket-balance font-mono font-semibold">
+												{formatMoneyToTry(bucket.balance)}
+											</span>
+											<BucketTransferButtons
+												bucket={bucket}
+												onAllocate={handleOpenAllocate}
+												onRelease={handleOpenRelease}
+											/>
+										</div>
 									</div>
 								))}
 							</div>

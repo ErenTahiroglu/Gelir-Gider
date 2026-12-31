@@ -1,10 +1,14 @@
 import { lazy, Suspense } from "react";
 import { useAuth } from "../../auth/auth-context";
 import { CreditCardSummary } from "./CreditCardSummary";
-import { HeroAvailableSpend } from "./HeroAvailableSpend";
 import { QuickTemplatesStrip } from "./QuickTemplatesStrip";
 import { SummaryMetrics } from "./SummaryMetrics";
 
+const HeroAvailableSpend = lazy(() =>
+	import("./HeroAvailableSpend").then((m) => ({
+		default: m.HeroAvailableSpend,
+	})),
+);
 const CashFlowCard = lazy(() =>
 	import("./CashFlowCard").then((m) => ({ default: m.CashFlowCard })),
 );
@@ -15,8 +19,14 @@ export function DashboardPage() {
 
 	return (
 		<div className="dashboard-page" data-testid="dashboard-page">
-			{/* 1. Budget V2 Authoritative Hero */}
-			<HeroAvailableSpend isUnlocked={isUnlocked} />
+			{/* 1. Money after the claims of the next days */}
+			{isUnlocked && (
+				<Suspense
+					fallback={<section className="dashboard-hero hero-card" aria-busy />}
+				>
+					<HeroAvailableSpend />
+				</Suspense>
+			)}
 
 			{/* 2. Secondary Metrics (Bu Ay Harcanan, Kartlar, Yaklaşan Ödeme) */}
 			<SummaryMetrics isUnlocked={isUnlocked} />

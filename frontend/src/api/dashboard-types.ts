@@ -8,69 +8,6 @@
  *   src/http/quick-entry-template-routes.ts
  */
 
-// --- Budget V2 Checkpoint Timeline ---
-
-export interface BudgetV2CheckpointTimelineEntry {
-	paymentEventId: string;
-	checkpointAt: string;
-	periodMonth: string;
-}
-
-export interface BudgetV2CheckpointTimeline {
-	apiVersion: string;
-	limit: number;
-	sharedMaxCheckpointAt: boolean;
-	checkpoints: BudgetV2CheckpointTimelineEntry[];
-}
-
-// --- Budget V2 Decision Center ---
-
-export interface BudgetV2DecisionCenterTarget {
-	paymentEventId: string;
-	checkpointAt: string;
-	periodMonth: string;
-}
-
-export interface BudgetV2DecisionCenterView {
-	apiVersion: string;
-	target: BudgetV2DecisionCenterTarget;
-	checkpoint: {
-		temporalScope: "FROZEN_AT_CHECKPOINT";
-		report: unknown;
-	};
-	behavior?: unknown;
-	recommendations?: unknown;
-}
-
-export interface AvailableToAllocateNowAvailable {
-	available: true;
-	amount: string;
-	trueSurplus: string;
-	totalAttributedCurrentSurplusUse?: string;
-	oversubscribedBy?: string;
-	[key: string]: unknown;
-}
-
-export interface AvailableToAllocateNowUnavailable {
-	available: false;
-	reason:
-		| "SURPLUS_USE_ATTRIBUTION_INCOMPLETE"
-		| "SURPLUS_USE_ATTRIBUTION_OVERLAP_UNRESOLVED";
-	trueSurplus: string;
-	candidateCount: number;
-	attributedCount: number;
-	unattributedSubjectIds: string[];
-	staleSubjectIds: string[];
-	overlapUnresolvedSubjectIds: string[];
-	knownAttributedCurrentSurplusUse: string;
-	unresolvedPotentialUseAmount: string | null;
-	[key: string]: unknown;
-}
-
-export type AvailableToAllocateNowSection =
-	| AvailableToAllocateNowAvailable
-	| AvailableToAllocateNowUnavailable;
-
 // --- Spending Summary ---
 
 export interface SpendingCategorySummaryItem {

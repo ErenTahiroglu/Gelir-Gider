@@ -23,6 +23,7 @@ import {
 } from "../../../api/people-api";
 import { formatIstanbulDateTimeTurkish } from "../../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../../lib/money";
+import { SettlementUndo } from "../settlements/SettlementUndo";
 import { PayableSettlementModal } from "./PayableSettlementModal";
 
 interface ObligationDetailPageProps {
@@ -412,6 +413,9 @@ export function ObligationDetailPage({
 											>
 												{s.status === "ACTIVE" ? "Aktif" : "İptal"}
 											</span>
+											{s.status === "ACTIVE" && (
+												<SettlementUndo settlement={s} />
+											)}
 										</td>
 									</tr>
 								))}

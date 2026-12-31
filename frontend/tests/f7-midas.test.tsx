@@ -361,19 +361,8 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 			);
 		});
 
-		// Verify card statements, active credit cards, liquidity and transfers were invalidated
-		expect(invalidateSpy).toHaveBeenCalledWith({
-			queryKey: ["card-statements"],
-		});
-		expect(invalidateSpy).toHaveBeenCalledWith({
-			queryKey: ["active-credit-cards"],
-		});
-		expect(invalidateSpy).toHaveBeenCalledWith({
-			queryKey: ["midas-liquidity"],
-		});
-		expect(invalidateSpy).toHaveBeenCalledWith({
-			queryKey: ["midas-transfers"],
-		});
+		// Cards, statements, cash flow and suggestions all read the reserves
+		expect(invalidateSpy).toHaveBeenCalledWith();
 
 		// Test Release mode
 		rerender(
