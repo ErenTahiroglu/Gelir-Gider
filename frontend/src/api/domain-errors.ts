@@ -31,6 +31,12 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_FUTURE_DATE: "Harcama tarihi gelecekte olamaz.",
 	FAMILY_CONSUMPTION_HAS_REPAYMENTS:
 		"Bu harcama için geri ödeme kaydı var. Önce onu geri alın.",
+	MONTH_CLOSE_V3_INVALID_INPUT: "Kapanış bilgileri geçersiz.",
+	MONTH_CLOSE_V3_NOT_ENDED: "Bu ay henüz bitmedi.",
+	MONTH_CLOSE_V3_REVISION_CONFLICT:
+		"Bu ay başka bir yerde yeniden kapatılmış. Güncel hali okundu; yeniden deneyin.",
+	MONTH_CLOSE_V3_IDEMPOTENCY_CONFLICT:
+		"Bu istek farklı bilgilerle daha önce gönderildi. Sayfayı yenileyin.",
 	OWN_MONEY_INVALID_INPUT: "Hesap kaydı bilgileri geçersiz.",
 	OWN_MONEY_NOT_FOUND: "Kayıt bulunamadı.",
 	OWN_MONEY_ALREADY_OPENED:

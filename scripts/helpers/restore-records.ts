@@ -28,6 +28,7 @@ import {
 import { saveInstallmentSchedule } from "../../src/installments/service.ts";
 import { createLedgerAccount } from "../../src/ledger/accounts.ts";
 import { createProductLedgerAccount } from "../../src/ledger/product-accounts.ts";
+import { closeMonth } from "../../src/month-close-v3/service.ts";
 
 export const RESTORE_USER = "11111111-aaaa-4aaa-8aaa-555555555555";
 
@@ -203,5 +204,16 @@ export async function seedCorrectedRecords(
 		expectedRevisionNo: 2,
 		idempotencyKey: "r-p3",
 	});
+
+	// Two closes of one month: the second one needs the first.
+	for (const no of [0, 1]) {
+		await closeMonth(db, USER, {
+			month: "2026-06",
+			expectedRevisionNo: no,
+			recordsConfirmed: no === 1,
+			familyRecordsConfirmed: false,
+			idempotencyKey: `r-close-${no}`,
+		});
+	}
 	return { category, cardId: card.cardId };
 }

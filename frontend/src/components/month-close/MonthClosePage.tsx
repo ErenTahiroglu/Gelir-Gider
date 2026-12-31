@@ -9,6 +9,7 @@ import {
 	formatPeriodMonthTurkish,
 } from "../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../lib/money";
+import { MonthCloseV3Card } from "./MonthCloseV3Card";
 import { MonthPlanCard } from "./MonthPlanCard";
 import { MonthReportsCard } from "./MonthReportsCard";
 import { ReportCardsCard } from "./ReportCardsCard";
@@ -106,6 +107,7 @@ export function MonthClosePage() {
 			</div>
 
 			<MonthPlanCard />
+			<MonthCloseV3Card />
 			<ReportCardsCard />
 			<MonthReportsCard />
 

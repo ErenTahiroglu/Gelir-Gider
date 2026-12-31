@@ -4,6 +4,12 @@ import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, getDatabaseUrl } from "../config/env";
 import { createDatabase } from "../db/client";
 import {
+	closeMonth,
+	getMonthClose,
+	listMonthCloses,
+	MonthCloseV3Error,
+} from "../month-close-v3/service";
+import {
 	getMonthPlan,
 	MonthPlanError,
 	saveMonthPlan,
@@ -31,7 +37,9 @@ const fail = (c: Context<Env>, code: string, status: number) =>
 	c.json(errorEnvelope(code), status as 400);
 
 const mapError = (c: Context<Env>, err: unknown) =>
-	err instanceof MonthPlanError || err instanceof ReportCardError
+	err instanceof MonthPlanError ||
+	err instanceof ReportCardError ||
+	err instanceof MonthCloseV3Error
 		? fail(c, err.code, err.status)
 		: fail(c, "INTERNAL_ERROR", 500);
 
@@ -142,6 +150,44 @@ budgetV3Router.get("/reports", async (c) => {
 	const db = createDatabase(getDatabaseUrl(c.env));
 	try {
 		return c.json(await listMonthReports(db, c.get("auth").userId), 200);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+budgetV3Router.get("/month-closes", async (c) => {
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		return c.json(await listMonthCloses(db, c.get("auth").userId), 200);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+budgetV3Router.get("/month-close", async (c) => {
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		return c.json(
+			await getMonthClose(db, c.get("auth").userId, c.req.query("month")),
+			200,
+		);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+budgetV3Router.post("/month-closes", async (c) => {
+	const input = await readWrite(c, [
+		"month",
+		"expectedRevisionNo",
+		"recordsConfirmed",
+		"familyRecordsConfirmed",
+	]);
+	if (!input) return fail(c, "MONTH_CLOSE_V3_INVALID_INPUT", 400);
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		const result = await closeMonth(db, c.get("auth").userId, input as never);
+		return c.json(result, result.idempotentReplay ? 200 : 201);
 	} catch (err) {
 		return mapError(c, err);
 	}

@@ -544,6 +544,28 @@ export async function contextInForce(
 	);
 }
 
+/**
+ * Confirmed reserves that hold today or start by the last day, also the
+ * planned ones: that money is spoken for before the next income comes.
+ */
+export async function reservesUntil(
+	db: DatabaseOrTransaction,
+	userId: string,
+	today: string,
+	lastDay: string,
+) {
+	return (await factsOf(db, userId)).flatMap((row) =>
+		row.dimension === "RESERVE" &&
+		row.amount !== null &&
+		applies(row) &&
+		row.state !== "ENDED" &&
+		row.effectiveDate <= lastDay &&
+		(row.untilDate === null || row.untilDate >= today)
+			? [{ id: row.id, amount: row.amount, midasBucketId: row.midasBucketId }]
+			: [],
+	);
+}
+
 /** The confirmed family support ceiling on a day; null when none is stated. */
 export async function supportCeilingAsOf(
 	db: Database,

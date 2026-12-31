@@ -211,6 +211,11 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_FUTURE_DATE: "The purchase date is in the future",
 	FAMILY_CONSUMPTION_HAS_REPAYMENTS:
 		"The purchase must cover what was already repaid",
+	MONTH_CLOSE_V3_INVALID_INPUT: "Invalid month close request",
+	MONTH_CLOSE_V3_NOT_ENDED: "The month has not ended",
+	MONTH_CLOSE_V3_REVISION_CONFLICT: "The month was closed again meanwhile",
+	MONTH_CLOSE_V3_IDEMPOTENCY_CONFLICT:
+		"Idempotency key was used with other data",
 	OWN_MONEY_INVALID_INPUT: "Invalid own money request",
 	OWN_MONEY_NOT_FOUND: "Entry not found",
 	OWN_MONEY_ALREADY_OPENED: "The account already has an opening balance",

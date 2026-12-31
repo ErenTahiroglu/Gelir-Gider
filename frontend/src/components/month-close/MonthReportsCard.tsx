@@ -5,31 +5,7 @@ import {
 	type MonthReportList,
 	type MonthReportVersion,
 } from "../../api/month-report-api";
-import { formatMoneyToTry } from "../../lib/money";
-
-const CATEGORY: Record<string, string> = {
-	MANDATORY_EXPENSE: "Zorunlu",
-	DISCRETIONARY_SPEND: "İsteğe bağlı",
-	UNCLASSIFIED: "Sınıflanmamış",
-	SHORT_TERM_PURCHASE: "Kısa vadeli hedef",
-};
-
-const REASON: Record<string, string> = {
-	RECORDS_MAY_BE_INCOMPLETE: "Rakamlar yalnız girilen kayıtlardandır.",
-	NO_PLAN: "Bu ay için ay planı yoktu.",
-	PLAN_REMOVED: "Ay planı kaldırılmıştı.",
-	PLAN_RAISED_IN_MONTH: "Sınır ay içinde yükseltildi.",
-	UNCLASSIFIED_SPENDING: "Sınıflanmamış harcama var.",
-	SPLIT_UNRESOLVED: "Bir paylaşım okunamadı; tutarın tamamı sana yazıldı.",
-	FAMILY_RECORDS_START_LATER:
-		"Aile ödemesi kayıtları dönemin başını kapsamıyor; önceki günler bilinmiyor.",
-	FAMILY_RECORDS_NOT_CONFIRMED:
-		"Aile ödemesi kayıtlarının tam olduğu doğrulanmadı.",
-	PAYMENT_REOPENED_LATER: "Bu gün yapılan bir ödeme sonradan geri alındı.",
-	CONTEXT_CURRENCY_NOT_TRY:
-		"Günlük hayatın başka bir para biriminde; rakamlar yalnız TL kayıtlardandır.",
-	SUPPORT_ROLE_MISSING: "Bir aile desteğinin türü belirtilmemiş.",
-};
+import { CATEGORY, date, moment, money, REASON } from "./report-text";
 
 const REPLACED: Record<string, string> = {
 	RECORDS_CHANGED: "Kayıtlar sonradan değişti; bu yeni sürüm hazırlandı.",
@@ -39,15 +15,6 @@ const REPLACED: Record<string, string> = {
 		"Önceki sürüm bozulmuştu; bu yeni sürüm kayıtlardan hazırlandı.",
 };
 
-const money = (value: string | null) =>
-	value === null ? "—" : formatMoneyToTry(value);
-const date = (day: string) => day.split("-").reverse().join(".");
-const moment = (instant: string) =>
-	new Date(instant).toLocaleString("tr-TR", {
-		timeZone: "Europe/Istanbul",
-		dateStyle: "short",
-		timeStyle: "short",
-	});
 const title = (kind: string, day: string) =>
 	kind === "MONTH_END"
 		? `Ay sonu raporu: ${date(day).slice(3)}`

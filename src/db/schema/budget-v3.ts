@@ -243,3 +243,56 @@ export const budgetV3ReportAttempts = pgTable(
 		),
 	],
 );
+
+/**
+ * The owner's close of a month that ended (S10): four separate figures, sealed.
+ * A later close of the same month is a new revision; the old one stays. The
+ * trigger of migration 0095 guards the chain and the cutoff. It moves no money.
+ */
+export const budgetV3MonthCloses = pgTable(
+	"budget_v3_month_closes",
+	{
+		id: id(),
+		userId: userId(),
+		periodMonth: date("period_month").notNull(),
+		revisionNo: integer("revision_no").notNull(),
+		/** Records from this instant on are not in the close. */
+		knownUntil: timestamp("known_until", {
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		/** The owner says that all own records of the month are in. */
+		recordsConfirmed: boolean("records_confirmed").notNull(),
+		/** The owner says that all purchases the family paid are in. */
+		familyRecordsConfirmed: boolean("family_records_confirmed").notNull(),
+		policyVersion: varchar("policy_version", { length: 64 })
+			.notNull()
+			.default("PERSONAL_BUDGET_V3"),
+		closeJson: jsonb("close_json").notNull(),
+		closeFingerprint: varchar("close_fingerprint", { length: 64 }).notNull(),
+		idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
+		requestFingerprint: varchar("request_fingerprint", {
+			length: 64,
+		}).notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		uniqueIndex("budget_v3_month_close_chain_idx").on(
+			table.userId,
+			table.periodMonth,
+			table.revisionNo,
+		),
+		uniqueIndex("budget_v3_month_close_key_idx").on(
+			table.userId,
+			table.idempotencyKey,
+		),
+		check(
+			"budget_v3_month_close_month_check",
+			sql`EXTRACT(DAY FROM ${table.periodMonth}) = 1`,
+		),
+		check(
+			"budget_v3_month_close_policy_check",
+			sql`${table.policyVersion} = 'PERSONAL_BUDGET_V3'`,
+		),
+	],
+);

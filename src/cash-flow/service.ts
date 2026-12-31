@@ -80,20 +80,20 @@ const notApplicable = <T>(): Figure<T> => ({
 	reasons: [],
 });
 
-const cents = (value: string | null | undefined) =>
+export const cents = (value: string | null | undefined) =>
 	parseSignedAggregateMoneyString(value ?? "0.00").cents;
 const money = formatCentsToMoney;
-const max = (a: bigint, b: bigint) => (a > b ? a : b);
+export const max = (a: bigint, b: bigint) => (a > b ? a : b);
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
-const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
+export const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
 
-const addDays = (day: string, days: number) =>
+export const addDays = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000)
 		.toISOString()
 		.slice(0, 10);
 
 /** What an asset account holds: debits less credits. */
-async function assetBalance(tx: DatabaseTransaction, accountId: string) {
+export async function assetBalance(tx: DatabaseTransaction, accountId: string) {
 	return -(await accountBalance(tx, accountId));
 }
 
@@ -124,7 +124,7 @@ async function accountBalance(
 }
 
 /** Money the owner owes people: what is still open, and what was recorded. */
-async function payablesOf(tx: DatabaseTransaction, userId: string) {
+export async function payablesOf(tx: DatabaseTransaction, userId: string) {
 	const obligations = currentRevisions(
 		await tx
 			.select({
@@ -231,7 +231,7 @@ async function unbilledByCardOf(
 }
 
 /** Money on the account that is set aside for something other than a card. */
-function earmarksOf(
+export function earmarksOf(
 	buckets: Array<{ bucketId: string; bucketType: string; balance: string }>,
 ) {
 	const of = (keep: (type: string) => boolean) =>
@@ -460,6 +460,47 @@ async function incomeEndFacts(tx: DatabaseTransaction, userId: string) {
 	).filter((f) => f.state !== "UNCERTAIN");
 }
 
+/**
+ * All card debt, so billing it cannot free cash. A reserve covers its
+ * statement; it is not a second claim. A reserve without one stays set aside.
+ */
+export async function cardClaimsOf(
+	tx: DatabaseTransaction,
+	userId: string,
+	buckets: Parameters<typeof earmarksOf>[0],
+) {
+	const reasons: string[] = [];
+	const open = await openStatementsOf(tx, userId);
+	const { byCard, exceeds } = await unbilledByCardOf(tx, userId, open);
+	if (exceeds) reasons.push("STATEMENT_EXCEEDS_RECORDED_DEBT");
+	if (open.length > 0) reasons.push("STATEMENTS_ENTERED_BY_HAND");
+	const { bucketBalance } = earmarksOf(buckets);
+	const openBuckets = new Set(open.map((s) => s.bucketId));
+	const statements =
+		sum(
+			buckets
+				.filter(
+					(b) =>
+						b.bucketType === "CREDIT_CARD_RESERVE" &&
+						!openBuckets.has(b.bucketId),
+				)
+				.map((b) => cents(b.balance)),
+		) +
+		sum(
+			open.map((s) =>
+				max(cents(s.amount), bucketBalance.get(s.bucketId) ?? 0n),
+			),
+		);
+	const unbilled = sum([...byCard.values()]);
+	return {
+		statements,
+		unbilled,
+		total: statements + unbilled,
+		reasons,
+		statementIds: open.map((s) => s.id).sort(),
+	};
+}
+
 async function spendableNow(
 	tx: DatabaseTransaction,
 	userId: string,
@@ -482,23 +523,13 @@ async function spendableNow(
 	});
 
 	const reasons = new Set(["ONLY_MIDAS_COUNTED"]);
-	const open = await openStatementsOf(tx, userId);
-	const { byCard, exceeds } = await unbilledByCardOf(tx, userId, open);
-	if (exceeds) reasons.add("STATEMENT_EXCEEDS_RECORDED_DEBT");
-	const unbilled = sum([...byCard.values()]);
-	if (open.length > 0) reasons.add("STATEMENTS_ENTERED_BY_HAND");
-
-	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);
-	const openBuckets = new Set(open.map((s) => s.bucketId));
-	const orphanReserves = sum(
-		state.buckets
-			.filter(
-				(b) =>
-					b.bucketType === "CREDIT_CARD_RESERVE" &&
-					!openBuckets.has(b.bucketId),
-			)
-			.map((b) => cents(b.balance)),
+	const { statements, unbilled, ...card } = await cardClaimsOf(
+		tx,
+		userId,
+		state.buckets,
 	);
+	for (const reason of card.reasons) reasons.add(reason);
+	const { emergency, otherEarmarks } = earmarksOf(state.buckets);
 	const liquidity = cents(state.physicalBalance);
 	const familyMoney = await familyMoneyIn(
 		tx,
@@ -506,15 +537,6 @@ async function spendableNow(
 		new Set([midas.ledgerAccountId]),
 	);
 	if (familyMoney > 0n) reasons.add("FAMILY_MONEY_HELD");
-	// All card debt counts in each horizon, so billing it cannot free cash. A
-	// reserve covers its statement; it is not a second claim.
-	const statements =
-		orphanReserves +
-		sum(
-			open.map((s) =>
-				max(cents(s.amount), bucketBalance.get(s.bucketId) ?? 0n),
-			),
-		);
 
 	return (days: number) => {
 		const end = addDays(today, days);
