@@ -46,7 +46,7 @@ describe("Database Null-Semantics & Migration 0059 Effective Function Audit", ()
 		}
 	}
 
-	it("audited all database functions and confirmed total count is 193", () => {
+	it("audited all database functions and confirmed total count is 194", () => {
 		// 147 through migration 0060; +3 in migration 0061 (PERSONAL_BUDGET_V2
 		// foundation: two immutability guards + one revision insert guard);
 		// +1 in migration 0062 (the V2 anchor BEFORE INSERT guard);
@@ -83,8 +83,10 @@ describe("Database Null-Semantics & Migration 0059 Effective Function Audit", ()
 		// +2 in migration 0092 (family money: one BEFORE INSERT chain guard + one
 		// guard that keeps a repaid family purchase; sums are coalesced to 0);
 		// +1 in migration 0095 (month close V3: one BEFORE INSERT chain and cutoff
-		// guard; the comparison with the last close is NULL, so passes, for the first).
-		expect(effectiveFunctions.size).toBe(193);
+		// guard; the comparison with the last close is NULL, so passes, for the first);
+		// +1 in migration 0096 (recommendation answers: one BEFORE INSERT chain
+		// guard; no earlier answer is coalesced to 0).
+		expect(effectiveFunctions.size).toBe(194);
 	});
 
 	it("migration 0071 contributes exactly four recommendation feedback guard functions", () => {

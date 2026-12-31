@@ -296,3 +296,50 @@ export const budgetV3MonthCloses = pgTable(
 		),
 	],
 );
+
+/**
+ * The owner's answer to a recommendation (S11), with the evidence of that
+ * moment sealed. One chain for an item in its circumstances: after a change of
+ * circumstances the same item is a new question. An answer changes what is
+ * shown, never a figure. The trigger of migration 0096 guards the chain.
+ */
+export const budgetV3RecommendationAnswers = pgTable(
+	"budget_v3_recommendation_answers",
+	{
+		id: id(),
+		userId: userId(),
+		kind: varchar("kind", { length: 40 }).notNull(),
+		subjectKey: varchar("subject_key", { length: 500 }).notNull(),
+		contextSignature: varchar("context_signature", { length: 64 }).notNull(),
+		period: varchar("period", { length: 7 }).notNull(),
+		revisionNo: integer("revision_no").notNull(),
+		decision: varchar("decision", { length: 16 }).notNull(),
+		recommendationJson: jsonb("recommendation_json").notNull(),
+		recommendationFingerprint: varchar("recommendation_fingerprint", {
+			length: 64,
+		}).notNull(),
+		modelVersion: varchar("model_version", { length: 40 }).notNull(),
+		idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
+		requestFingerprint: varchar("request_fingerprint", {
+			length: 64,
+		}).notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		uniqueIndex("budget_v3_recommendation_answer_chain_idx").on(
+			table.userId,
+			table.kind,
+			table.subjectKey,
+			table.contextSignature,
+			table.revisionNo,
+		),
+		uniqueIndex("budget_v3_recommendation_answer_key_idx").on(
+			table.userId,
+			table.idempotencyKey,
+		),
+		check(
+			"budget_v3_recommendation_answer_decision_check",
+			sql`${table.decision} IN ('WILL_DO', 'LATER', 'NOT_FOR_ME', 'SHOW_AGAIN')`,
+		),
+	],
+);

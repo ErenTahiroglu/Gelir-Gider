@@ -535,11 +535,9 @@ export async function listContextFacts(db: Database, userId: string) {
  * not come true by itself, and an ended one held until its last day. Daily life
  * has one currency at a time: a later one replaces the earlier one.
  */
-export async function contextBetween(
+export async function contextReader(
 	db: DatabaseOrTransaction,
 	userId: string,
-	from: string,
-	to: string,
 	knownUntil?: Date,
 ) {
 	const facts = (await factsOf(db, userId, knownUntil)).filter(
@@ -551,17 +549,26 @@ export async function contextBetween(
 				(row.state === "ENDED" && row.untilDate !== null)),
 	);
 	const currencies = facts.filter((row) => row.dimension === "CURRENCY");
-	return facts.filter((row) => {
-		// Newest first, so the one before it in the list replaced it.
-		const next = currencies[currencies.indexOf(row) - 1];
-		return (
-			row.effectiveDate <= to &&
-			(row.untilDate === null || row.untilDate >= from) &&
-			(!next ||
-				(next.effectiveDate > from && next.effectiveDate > row.effectiveDate))
-		);
-	});
+	return (from: string, to = from) =>
+		facts.filter((row) => {
+			// Newest first, so the one before it in the list replaced it.
+			const next = currencies[currencies.indexOf(row) - 1];
+			return (
+				row.effectiveDate <= to &&
+				(row.untilDate === null || row.untilDate >= from) &&
+				(!next ||
+					(next.effectiveDate > from && next.effectiveDate > row.effectiveDate))
+			);
+		});
 }
+
+export const contextBetween = async (
+	db: DatabaseOrTransaction,
+	userId: string,
+	from: string,
+	to: string,
+	knownUntil?: Date,
+) => (await contextReader(db, userId, knownUntil))(from, to);
 
 export const contextInForce = (
 	db: DatabaseOrTransaction,
@@ -569,6 +576,22 @@ export const contextInForce = (
 	day: string,
 	knownUntil?: Date,
 ) => contextBetween(db, userId, day, day, knownUntil);
+
+/** Planned facts whose day has come: only the owner knows if they came true. */
+export async function dueFacts(
+	db: DatabaseOrTransaction,
+	userId: string,
+	today: string,
+) {
+	return (await factsOf(db, userId)).filter(
+		(row) =>
+			row.state === "PLANNED" &&
+			row.effectiveDate <= today &&
+			row.dimension !== "INCOME_END" &&
+			row.dimension !== "SUPPORT_CEILING" &&
+			row.dimension !== "RESERVE",
+	);
+}
 
 /**
  * Confirmed reserves that hold today or start by the last day, also the

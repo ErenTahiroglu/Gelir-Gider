@@ -6,6 +6,7 @@ import {
 	Download,
 	FileSpreadsheet,
 	HandHeart,
+	Lightbulb,
 	PieChart,
 	Sliders,
 	Smartphone,
@@ -35,6 +36,7 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 	const isIncomeActive = currentPath.startsWith("/income");
 	const isMonthCloseActive = currentPath.startsWith("/month-close");
 	const isImportsActive = currentPath.startsWith("/imports");
+	const isSuggestionsActive = currentPath.startsWith("/suggestions");
 	const isFamilyActive = currentPath.startsWith("/family-spending");
 	const isNotificationsActive = currentPath.startsWith("/notifications");
 	const isDevicesActive = currentPath.startsWith("/settings/devices");
@@ -51,6 +53,25 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 				<div className="more-hub-section">
 					<h3 className="more-hub-section-title">Hizmetler & Yönetim</h3>
 					<ul className="more-hub-list">
+						<li className="more-hub-item">
+							<Link
+								to="/suggestions"
+								className={`more-hub-link ${isSuggestionsActive ? "active" : ""}`}
+								onClick={onClose}
+								aria-current={isSuggestionsActive ? "page" : undefined}
+								data-testid="more-hub-link-suggestions"
+							>
+								<div className="more-hub-icon-wrapper">
+									<Lightbulb size={20} aria-hidden="true" />
+								</div>
+								<div className="more-hub-item-info">
+									<span className="more-hub-item-name">Öneriler</span>
+									<span className="more-hub-item-desc">
+										Kayıtlarından çıkan öneriler ve harcama davranışın
+									</span>
+								</div>
+							</Link>
+						</li>
 						<li className="more-hub-item">
 							<Link
 								to="/family-spending"

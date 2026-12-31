@@ -194,13 +194,7 @@ export async function figures(
 
 	const firstDay = `${month}-01`;
 	const start = since && since < firstDay ? since : firstDay;
-	const family = await familyRecords(
-		tx,
-		userId,
-		start,
-		lastDay,
-		knownUntil,
-	);
+	const family = await familyRecords(tx, userId, start, lastDay, knownUntil);
 	for (const reason of family.reasons) reasons.add(reason);
 
 	const independent = new Set(

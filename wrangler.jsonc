@@ -16,6 +16,8 @@
 			"/budget-v2/*",
 			"/budget-v3",
 			"/budget-v3/*",
+			"/recommendations",
+			"/recommendations/*",
 			"/credit-cards",
 			"/credit-cards/*",
 			"/transactions",

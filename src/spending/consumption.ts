@@ -29,7 +29,18 @@ import { currentRevisions, recordedBefore } from "../lib/current-revisions";
 export interface ConsumptionLine {
 	source: "CARD" | "MANUAL" | "DEBT" | "FAMILY";
 	category: string;
+	/** The user's share. */
 	cents: bigint;
+	/** The whole amount of the purchase, also when it was shared. */
+	grossCents: bigint;
+	/** Istanbul day. */
+	occurredOn: string;
+	/** The shop, or what was written; null when nothing was. */
+	label: string | null;
+	/** The purchase or expense that a spending category is assigned to. */
+	subjectId: string;
+	/** Only a family purchase stores it itself; null is "not here", not "none". */
+	spendingCategoryId: string | null;
 	/** Revision ids of the records this amount comes from. */
 	inputIds: string[];
 	/** The split could not be read: the gross amount is counted. */
@@ -80,6 +91,8 @@ export async function consumptionBetween(
 				operation: creditCardLiabilityEventRevisions.operation,
 				amount: creditCardLiabilityEventRevisions.amount,
 				budgetCategory: creditCardLiabilityEventRevisions.budgetCategory,
+				merchant: creditCardLiabilityEventRevisions.merchant,
+				description: creditCardLiabilityEventRevisions.description,
 				occurredAt: creditCardLiabilityEventRevisions.occurredAt,
 				createdAt: creditCardLiabilityEventRevisions.createdAt,
 			})
@@ -115,6 +128,11 @@ export async function consumptionBetween(
 			source: "CARD",
 			category: p.budgetCategory ?? "UNCLASSIFIED",
 			cents: share.kind === "ACTIVE" ? share.userShareCents : gross,
+			grossCents: gross,
+			occurredOn: getIstanbulCalendarDate(p.occurredAt),
+			label: p.merchant ?? p.description,
+			subjectId: p.id,
+			spendingCategoryId: null,
 			inputIds:
 				share.kind === "ACTIVE"
 					? [p.revisionId, share.splitRevisionId]
@@ -148,11 +166,21 @@ export async function consumptionBetween(
 		(row) => row.id,
 	).filter((m) => within(m.occurredAt));
 	for (const m of manual) {
-		const payload = m.payload as { amount?: string; budgetCategory?: string };
+		const payload = m.payload as {
+			amount?: string;
+			budgetCategory?: string;
+			merchant?: string;
+			description?: string;
+		};
 		lines.push({
 			source: "MANUAL",
 			category: payload.budgetCategory ?? "UNCLASSIFIED",
 			cents: cents(payload.amount),
+			grossCents: cents(payload.amount),
+			occurredOn: getIstanbulCalendarDate(m.occurredAt),
+			label: payload.merchant ?? payload.description ?? null,
+			subjectId: m.id,
+			spendingCategoryId: null,
 			inputIds: [m.revisionId],
 			splitUnresolved: false,
 		});
@@ -190,6 +218,11 @@ export async function consumptionBetween(
 			source: "DEBT",
 			category: d.budgetCategory,
 			cents: cents(d.amount),
+			grossCents: cents(d.amount),
+			occurredOn: getIstanbulCalendarDate(d.occurredAt),
+			label: null,
+			subjectId: d.id,
+			spendingCategoryId: null,
 			inputIds: [d.revisionId],
 			splitUnresolved: false,
 		});
@@ -215,6 +248,11 @@ export async function consumptionBetween(
 			source: "FAMILY",
 			category: f.budgetCategory,
 			cents: cents(f.amount),
+			grossCents: cents(f.amount),
+			occurredOn: f.purchaseDate,
+			label: f.description,
+			subjectId: f.consumptionId,
+			spendingCategoryId: f.spendingCategoryId,
 			inputIds: [f.id],
 			splitUnresolved: false,
 		});

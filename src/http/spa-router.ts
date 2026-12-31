@@ -41,6 +41,7 @@ export const STATIC_SPA_ROUTES = new Set([
 	"/month-close/wizard",
 	"/imports",
 	"/family-spending",
+	"/suggestions",
 	"/notifications",
 ]);
 

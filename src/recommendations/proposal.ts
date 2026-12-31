@@ -1,0 +1,97 @@
+/**
+ * A plan the owner could write for a month. It is only data: the owner writes
+ * a plan through the plan route. The last plan stays the default; the records
+ * can offer less, never more, so overspending does not become the target.
+ */
+import { MIN_MONTHS, median } from "../behavior/compare";
+import { formatSignedCentsToMoney as money } from "../ledger/money";
+import { cents } from "../month-report/figures";
+
+interface Limits {
+	mandatoryCeiling: string;
+	discretionaryCeiling: string;
+}
+
+export interface ProposalInput {
+	month: string;
+	expectedRevisionNo: number;
+	/** The owner took the plan of this month away. */
+	removed: boolean;
+	latest: (Limits & { month: string }) | null;
+	/** Comparable months of the same context. */
+	months: Array<{ mandatory: string; discretionary: string; income: string }>;
+}
+
+const spread = (values: string[]) => {
+	const list = values.map(cents).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+	return {
+		median: money(median(list)),
+		lowest: money(list[0] ?? 0n),
+		highest: money(list.at(-1) ?? 0n),
+	};
+};
+const min = (a: bigint, b: bigint) => (a < b ? a : b);
+
+export function proposePlan(input: ProposalInput) {
+	const { latest, months } = input;
+	const enough = months.length >= MIN_MONTHS;
+	if (input.removed || (!latest && !enough)) return null;
+	const usual = enough
+		? {
+				months: months.length,
+				mandatory: spread(months.map((m) => m.mandatory)),
+				discretionary: spread(months.map((m) => m.discretionary)),
+				income: spread(months.map((m) => m.income)),
+			}
+		: null;
+	const options: Array<Limits & { id: "FIRST" | "SAME" | "LOWER" }> = [];
+	const reasons: string[] = [];
+	let gap: string | null = null;
+	if (latest) {
+		const { mandatoryCeiling, discretionaryCeiling } = latest;
+		options.push({ id: "SAME", mandatoryCeiling, discretionaryCeiling });
+		if (usual) {
+			const lower = {
+				mandatoryCeiling: money(
+					min(cents(usual.mandatory.median), cents(mandatoryCeiling)),
+				),
+				discretionaryCeiling: money(
+					min(cents(usual.discretionary.median), cents(discretionaryCeiling)),
+				),
+			};
+			if (
+				lower.mandatoryCeiling !== mandatoryCeiling ||
+				lower.discretionaryCeiling !== discretionaryCeiling
+			) {
+				options.push({ id: "LOWER", ...lower });
+			}
+			if (cents(usual.mandatory.median) > cents(mandatoryCeiling)) {
+				reasons.push("MANDATORY_USUALLY_ABOVE_LIMIT");
+			}
+		}
+	} else if (usual) {
+		const free = cents(usual.income.median) - cents(usual.mandatory.median);
+		const discretionary = min(cents(usual.discretionary.median), free);
+		if (discretionary < cents(usual.discretionary.lowest)) {
+			// A number below every month is not a plan the owner can keep.
+			reasons.push("OWN_INCOME_DOES_NOT_COVER");
+			gap = money(cents(usual.discretionary.median) - free);
+		} else {
+			options.push({
+				id: "FIRST",
+				mandatoryCeiling: usual.mandatory.median,
+				discretionaryCeiling: money(discretionary),
+			});
+		}
+	}
+	return {
+		month: input.month,
+		expectedRevisionNo: input.expectedRevisionNo,
+		latestMonth: latest?.month ?? null,
+		options,
+		usual,
+		gap,
+		reasons,
+	};
+}
+export type Proposal = NonNullable<ReturnType<typeof proposePlan>>;

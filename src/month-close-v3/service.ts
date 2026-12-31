@@ -263,6 +263,7 @@ export async function composeMonthClose(
 						[...consumption, ...causes.plan],
 					),
 		categories: body.categories,
+		familySupport: body.familySupport,
 		independentBalance: figure(
 			income - all.own - all.family,
 			{

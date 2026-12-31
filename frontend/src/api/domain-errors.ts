@@ -37,6 +37,13 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"Bu ay başka bir yerde yeniden kapatılmış. Güncel hali okundu; yeniden deneyin.",
 	MONTH_CLOSE_V3_IDEMPOTENCY_CONFLICT:
 		"Bu istek farklı bilgilerle daha önce gönderildi. Sayfayı yenileyin.",
+	RECOMMENDATION_INVALID_INPUT: "Yanıt geçersiz.",
+	RECOMMENDATION_CHANGED:
+		"Bu öneri artık geçerli değil; kayıtlar değişti. Liste yenilendi.",
+	RECOMMENDATION_REVISION_CONFLICT:
+		"Bu öneriye başka bir yerde yanıt verildi. Liste yenilendi.",
+	RECOMMENDATION_IDEMPOTENCY_CONFLICT:
+		"Aynı işlem başka bilgilerle gönderildi. Yeniden deneyin.",
 	OWN_MONEY_INVALID_INPUT: "Hesap kaydı bilgileri geçersiz.",
 	OWN_MONEY_NOT_FOUND: "Kayıt bulunamadı.",
 	OWN_MONEY_ALREADY_OPENED:

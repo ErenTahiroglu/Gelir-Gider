@@ -21,6 +21,8 @@ const EXACT_TITLES: Record<string, string> = {
 	"/income/receipts/new": "Yeni Gelir Tahsilatı",
 	"/month-close": "Ayı Tamamla",
 	"/month-close/wizard": "Ay Kapanış Sihirbazı",
+	"/suggestions": "Öneriler",
+	"/family-spending": "Aile Ödemeleri",
 	"/imports": "İçe Aktar",
 	"/notifications": "Bildirimler",
 	"/settings/quick-templates": "Hızlı Kayıt Şablonları",

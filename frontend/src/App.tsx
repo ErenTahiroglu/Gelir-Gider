@@ -272,6 +272,13 @@ const MonthCloseDetailPage = lazyDomainRoute(() =>
 	})),
 );
 
+// Recommendations
+const SuggestionsPage = lazyDomainRoute(() =>
+	import("./components/suggestions/SuggestionsPage").then((m) => ({
+		default: m.SuggestionsPage,
+	})),
+);
+
 // Family-paid spending
 const FamilySpendingPage = lazyDomainRoute(() =>
 	import("./components/family/FamilySpendingPage").then((m) => ({
@@ -585,6 +592,13 @@ const monthCloseDetailRoute = createRoute({
 	component: MonthCloseDetailPage,
 });
 
+const suggestionsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	// The API has "/recommendations".
+	path: "/suggestions",
+	component: SuggestionsPage,
+});
+
 const familySpendingRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/family-spending",
@@ -665,6 +679,7 @@ const routeTree = rootRoute.addChildren([
 	monthCloseWizardRoute,
 	monthCloseDetailRoute,
 	// F9: Imports & Notifications routes
+	suggestionsRoute,
 	familySpendingRoute,
 	importsRoute,
 	importBatchRoute,

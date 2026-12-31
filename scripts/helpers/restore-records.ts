@@ -29,6 +29,10 @@ import { saveInstallmentSchedule } from "../../src/installments/service.ts";
 import { createLedgerAccount } from "../../src/ledger/accounts.ts";
 import { createProductLedgerAccount } from "../../src/ledger/product-accounts.ts";
 import { closeMonth } from "../../src/month-close-v3/service.ts";
+import {
+	answerRecommendation,
+	listRecommendations,
+} from "../../src/recommendations/service.ts";
 
 export const RESTORE_USER = "11111111-aaaa-4aaa-8aaa-555555555555";
 
@@ -213,6 +217,22 @@ export async function seedCorrectedRecords(
 			recordsConfirmed: no === 1,
 			familyRecordsConfirmed: false,
 			idempotencyKey: `r-close-${no}`,
+		});
+	}
+	// An answer and its change, with the sealed evidence.
+	const item = (await listRecommendations(db, USER)).items.find(
+		(i) => !i.safety,
+	);
+	if (!item) throw new Error("no recommendation to answer");
+	for (const [no, decision] of ["LATER", "SHOW_AGAIN"].entries()) {
+		await answerRecommendation(db, USER, {
+			kind: item.kind,
+			subject: item.subject,
+			period: item.period,
+			model: item.model,
+			decision,
+			expectedRevisionNo: no,
+			idempotencyKey: `r-answer-${no}`,
 		});
 	}
 	return { category, cardId: card.cardId };

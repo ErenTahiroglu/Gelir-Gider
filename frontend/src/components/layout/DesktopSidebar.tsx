@@ -8,6 +8,7 @@ import {
 	FileSpreadsheet,
 	HandHeart,
 	Home,
+	Lightbulb,
 	PieChart,
 	Repeat,
 	Smartphone,
@@ -42,6 +43,7 @@ export function DesktopSidebar({
 	const isLongTermActive = currentPath.startsWith("/long-term");
 	const isMonthCloseActive = currentPath.startsWith("/month-close");
 	const isImportsActive = currentPath.startsWith("/imports");
+	const isSuggestionsActive = currentPath.startsWith("/suggestions");
 	const isFamilyActive = currentPath.startsWith("/family-spending");
 	const isNotificationsActive = currentPath.startsWith("/notifications");
 	const isDevicesActive = currentPath.startsWith("/settings/devices");
@@ -215,6 +217,19 @@ export function DesktopSidebar({
 						>
 							<CalendarCheck size={20} aria-hidden="true" />
 							{!collapsed && <span className="nav-label">Ayı Tamamla</span>}
+						</Link>
+					</li>
+
+					<li className="nav-item">
+						<Link
+							to="/suggestions"
+							className={`nav-link ${isSuggestionsActive ? "active" : ""}`}
+							aria-current={isSuggestionsActive ? "page" : undefined}
+							title={collapsed ? "Öneriler" : undefined}
+							data-testid="nav-link-suggestions"
+						>
+							<Lightbulb size={20} aria-hidden="true" />
+							{!collapsed && <span className="nav-label">Öneriler</span>}
 						</Link>
 					</li>
 

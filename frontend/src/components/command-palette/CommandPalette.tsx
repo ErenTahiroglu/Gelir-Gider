@@ -6,6 +6,7 @@ import {
 	DollarSign,
 	FileSpreadsheet,
 	Home,
+	Lightbulb,
 	Lock,
 	PieChart,
 	Search,
@@ -121,6 +122,14 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 				icon: <Calendar size={18} aria-hidden="true" />,
 				keywords: ["kapanış", "dönem sonu", "ay sonu", "mutabakat"],
 				action: () => void navigate({ to: "/month-close" }),
+			},
+			{
+				id: "suggestions",
+				title: "Öneriler",
+				category: "Gezinme",
+				icon: <Lightbulb size={18} aria-hidden="true" />,
+				keywords: ["davranış", "harcama analizi", "bütçe önerisi"],
+				action: () => void navigate({ to: "/suggestions" }),
 			},
 			{
 				id: "imports",

@@ -14,30 +14,7 @@ import {
 } from "../../api/month-close-v3-api";
 import { useExclusiveWrite } from "../../lib/use-exclusive-write";
 import { WriteStatus } from "../common/WriteStatus";
-import { date, moment, money, REASON } from "./report-text";
-
-const WHY: Record<string, string> = {
-	...REASON,
-	FORECAST: "Gelir tarihi ve yaşam gideri tahmindir.",
-	NO_MONEY_ACCOUNT: "Kayıtlı bir para hesabı yok.",
-	NO_LIQUIDITY_ACCOUNT: "Midas hesabı bağlı değil.",
-	NO_LIVING_TARGET: "Aylık temel yaşam gideri girilmemiş.",
-	NO_RELIABLE_INCOME_DATE:
-		"Önümüzde tarihi belli bir gelir yok; paranın ne kadar süre yeteceği bilinmiyor.",
-	UNMARKED_ACCOUNTS_HAVE_MONEY:
-		"Kullanılabilir para olarak işaretlenmemiş hesaplarda para var; sayılmadı.",
-	STATEMENTS_ENTERED_BY_HAND: "Ekstre tutarları elle girildi.",
-	STATEMENT_EXCEEDS_RECORDED_DEBT: "Bir ekstre, kayıtlı kart borcundan yüksek.",
-	RESERVE_MAY_BE_COUNTED_TWICE:
-		"Onaylı bir rezerv hangi havuzda durduğunu söylemiyor; aynı para iki kez düşülmüş olabilir.",
-	TRANSITION_WITHOUT_RESERVE:
-		"Bir geçiş dönemindesin ama onaylı rezerv yazılmamış.",
-	RECORDS_CHANGED_SINCE_CLOSE:
-		"Kapanıştan sonra kayıt eklendi veya değişti; onayın bu kaydı kapsamıyor.",
-	RECORDS_BEFORE_OPENING:
-		"Sayılan bir hesapta açılış bakiyesinden önceye ait kayıt var; bakiye bu kaydı zaten içeriyor olabilir.",
-	INCOME_ENDS_SOON: "Bir gelir kaynağın yakında bitiyor.",
-};
+import { date, moment, money, WHY } from "./report-text";
 
 const STATE = {
 	EXACT: "Senin onayına dayanarak kesin",

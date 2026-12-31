@@ -216,6 +216,11 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	MONTH_CLOSE_V3_REVISION_CONFLICT: "The month was closed again meanwhile",
 	MONTH_CLOSE_V3_IDEMPOTENCY_CONFLICT:
 		"Idempotency key was used with other data",
+	RECOMMENDATION_INVALID_INPUT: "Invalid recommendation request",
+	RECOMMENDATION_CHANGED: "The recommendation is no longer there",
+	RECOMMENDATION_REVISION_CONFLICT: "The recommendation answer is stale",
+	RECOMMENDATION_IDEMPOTENCY_CONFLICT:
+		"Idempotency key was used with other data",
 	OWN_MONEY_INVALID_INPUT: "Invalid own money request",
 	OWN_MONEY_NOT_FOUND: "Entry not found",
 	OWN_MONEY_ALREADY_OPENED: "The account already has an opening balance",
