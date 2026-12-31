@@ -10,6 +10,7 @@ import pgDriver from "pg";
 import { getCashFlow } from "../src/cash-flow/service.ts";
 import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
 import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
+import { createCreditCardPurchaseSplit } from "../src/credit-cards/splits.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
 import { listFamilyConsumption } from "../src/family-consumption/service.ts";
 import { listContextFacts } from "../src/financial-context/service.ts";
@@ -26,6 +27,7 @@ import {
 import { getMonthPlan, saveMonthPlan } from "../src/month-plan/service.ts";
 import { listMonthReports } from "../src/month-report/service.ts";
 import { recordOwnMoney } from "../src/own-money/service.ts";
+import { createPerson } from "../src/people/people.ts";
 import { listRecommendations } from "../src/recommendations/service.ts";
 import { openVerifyDatabase, USER } from "./helpers/verify-db.ts";
 
@@ -109,6 +111,15 @@ const { cardId } = await createCreditCard({
 	idempotencyKey: key(),
 });
 
+const { person: friend } = await createPerson({
+	db,
+	userId: USER,
+	displayName: "Friend",
+	relationship: "FRIEND",
+	occurredAt: at(first, 1),
+	idempotencyKey: key(),
+} as never);
+
 async function addMonth(month: string) {
 	await createIncomeReceipt({
 		db,
@@ -134,7 +145,7 @@ async function addMonth(month: string) {
 				budgetCategory: i % 2 ? "DISCRETIONARY_SPEND" : "MANDATORY_EXPENSE",
 			} as never);
 		} else {
-			await recordCreditCardPurchase({
+			const { eventId } = await recordCreditCardPurchase({
 				...own,
 				db,
 				userId: USER,
@@ -143,6 +154,17 @@ async function addMonth(month: string) {
 				purchaseCategory: i % 2 ? "DISCRETIONARY_SPEND" : "MANDATORY_EXPENSE",
 				spendingCategoryId: categories[i % 2],
 			} as never);
+			if (i % 6 === 1) {
+				await createCreditCardPurchaseSplit({
+					...own,
+					idempotencyKey: key(),
+					db,
+					userId: USER,
+					purchaseEventId: eventId,
+					method: "EQUAL",
+					participants: [{ personId: friend.personId }],
+				});
+			}
 		}
 	}
 	await closeMonth(db, USER, {

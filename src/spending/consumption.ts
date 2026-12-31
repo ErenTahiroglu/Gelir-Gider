@@ -6,13 +6,15 @@
  */
 import { and, eq } from "drizzle-orm";
 import { getServerNow } from "../credit-cards/clock";
-import { resolveAuthoritativePurchaseSplitAsOf } from "../credit-cards/purchase-split-read";
+import {
+	loadPurchaseSplitRows,
+	resolveAuthoritativePurchaseSplitAsOf,
+} from "../credit-cards/purchase-split-read";
 import type { DatabaseTransaction } from "../db/client";
 import {
 	creditCardLiabilityEventRevisions,
 	creditCardLiabilityEvents,
 } from "../db/schema/credit-card-ledger";
-import { creditCardPurchaseSplits } from "../db/schema/credit-card-splits";
 import { familyFundedConsumptionRevisions } from "../db/schema/family-consumption";
 import {
 	personObligationRevisions,
@@ -66,21 +68,7 @@ export async function consumptionBetween(
 		rows: R[],
 		chain: (row: R) => string,
 	) => currentRevisions(recordedBefore(rows, knownUntil), chain);
-	const split = new Set(
-		(
-			await tx
-				.select({ eventId: creditCardPurchaseSplits.purchaseEventId })
-				.from(creditCardPurchaseSplits)
-				.innerJoin(
-					creditCardLiabilityEvents,
-					eq(
-						creditCardLiabilityEvents.id,
-						creditCardPurchaseSplits.purchaseEventId,
-					),
-				)
-				.where(eq(creditCardLiabilityEvents.userId, userId))
-		).map((row) => row.eventId),
-	);
+	const splits = await loadPurchaseSplitRows(tx, userId);
 
 	const purchases = current(
 		await tx
@@ -114,7 +102,7 @@ export async function consumptionBetween(
 	).filter((p) => within(p.occurredAt));
 	for (const p of purchases) {
 		const gross = cents(p.amount);
-		const share = split.has(p.id)
+		const share = splits.purchaseIds.has(p.id)
 			? await resolveAuthoritativePurchaseSplitAsOf({
 					db: tx,
 					userId,
@@ -122,6 +110,7 @@ export async function consumptionBetween(
 					asOf: knownUntil ?? getServerNow(),
 					expectedPurchaseCents: gross,
 					knownUntil,
+					rows: splits,
 				})
 			: ({ kind: "NO_SPLIT" } as const);
 		lines.push({

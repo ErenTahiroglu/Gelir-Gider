@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
-import type { Database, DatabaseOrTransaction } from "../db/client";
+import type { DatabaseOrTransaction } from "../db/client";
 import { effectiveRevisionAsOf } from "../db/effective-revision";
+import { creditCardLiabilityEvents } from "../db/schema/credit-card-ledger";
 import {
 	creditCardPurchaseSplitParticipants,
 	creditCardPurchaseSplitRevisionItems,
@@ -81,6 +82,214 @@ export interface ResolveAuthoritativePurchaseSplitParams {
 	expectedPurchaseCents?: bigint | undefined;
 	/** Ignore what was recorded from this instant on. */
 	knownUntil?: Date | undefined;
+	/** Rows that are already loaded, for a reader of many purchases. */
+	rows?: PurchaseSplitRows | undefined;
+}
+
+const revisionFields = {
+	id: creditCardPurchaseSplitRevisions.id,
+	revisionNo: creditCardPurchaseSplitRevisions.revisionNo,
+	operation: creditCardPurchaseSplitRevisions.operation,
+	gross: creditCardPurchaseSplitRevisions.grossAmount,
+	userShare: creditCardPurchaseSplitRevisions.userShareAmount,
+	externalShare: creditCardPurchaseSplitRevisions.externalShareAmount,
+	occurredAt: creditCardPurchaseSplitRevisions.occurredAt,
+	createdAt: creditCardPurchaseSplitRevisions.createdAt,
+};
+const itemFields = {
+	participantId: creditCardPurchaseSplitRevisionItems.participantId,
+	personId: creditCardPurchaseSplitRevisionItems.personId,
+	shareAmount: creditCardPurchaseSplitRevisionItems.shareAmount,
+};
+const participantFields = {
+	id: creditCardPurchaseSplitParticipants.id,
+	personId: creditCardPurchaseSplitParticipants.personId,
+	personObligationId: creditCardPurchaseSplitParticipants.personObligationId,
+};
+
+/** The rows of the splits; the rules are in the resolver only. */
+function rowsOneByOne(db: DatabaseOrTransaction) {
+	return {
+		splitOf: async (purchaseEventId: string) =>
+			(
+				await db
+					.select({
+						id: creditCardPurchaseSplits.id,
+						userId: creditCardPurchaseSplits.userId,
+					})
+					.from(creditCardPurchaseSplits)
+					.where(eq(creditCardPurchaseSplits.purchaseEventId, purchaseEventId))
+					.limit(1)
+			)[0],
+		revisionsOf: async (splitId: string) =>
+			db
+				.select(revisionFields)
+				.from(creditCardPurchaseSplitRevisions)
+				.where(eq(creditCardPurchaseSplitRevisions.splitId, splitId)),
+		isSealed: async (revisionId: string) =>
+			(
+				await db
+					.select({ id: creditCardPurchaseSplitRevisionSeals.splitRevisionId })
+					.from(creditCardPurchaseSplitRevisionSeals)
+					.where(
+						eq(
+							creditCardPurchaseSplitRevisionSeals.splitRevisionId,
+							revisionId,
+						),
+					)
+					.limit(1)
+			).length > 0,
+		itemsOf: async (revisionId: string) =>
+			db
+				.select(itemFields)
+				.from(creditCardPurchaseSplitRevisionItems)
+				.where(
+					eq(creditCardPurchaseSplitRevisionItems.splitRevisionId, revisionId),
+				),
+		participantsOf: async (splitId: string) =>
+			db
+				.select(participantFields)
+				.from(creditCardPurchaseSplitParticipants)
+				.where(eq(creditCardPurchaseSplitParticipants.splitId, splitId)),
+	};
+}
+export type PurchaseSplitRows = ReturnType<typeof rowsOneByOne>;
+
+function groupBy<R>(rows: R[], keyOf: (row: R) => string) {
+	const groups = new Map<string, R[]>();
+	for (const row of rows) {
+		const group = groups.get(keyOf(row));
+		if (group) group.push(row);
+		else groups.set(keyOf(row), [row]);
+	}
+	return groups;
+}
+
+/**
+ * The rows of all splits of the user's purchases, in five queries, for a
+ * reader of many purchases.
+ */
+export async function loadPurchaseSplitRows(
+	db: DatabaseOrTransaction,
+	userId: string,
+): Promise<PurchaseSplitRows & { purchaseIds: Set<string> }> {
+	const splits = await db
+		.select({
+			id: creditCardPurchaseSplits.id,
+			userId: creditCardPurchaseSplits.userId,
+			purchaseEventId: creditCardPurchaseSplits.purchaseEventId,
+		})
+		.from(creditCardPurchaseSplits)
+		.innerJoin(
+			creditCardLiabilityEvents,
+			eq(
+				creditCardLiabilityEvents.id,
+				creditCardPurchaseSplits.purchaseEventId,
+			),
+		)
+		.where(eq(creditCardLiabilityEvents.userId, userId));
+	const splitOf = new Map(splits.map((row) => [row.purchaseEventId, row]));
+	const purchaseIds = new Set(splitOf.keys());
+	const none = async () => [];
+	if (splits.length === 0) {
+		return {
+			purchaseIds,
+			splitOf: async () => undefined,
+			revisionsOf: none,
+			isSealed: async () => false,
+			itemsOf: none,
+			participantsOf: none,
+		};
+	}
+	const mine = eq(creditCardPurchaseSplits.userId, userId);
+	const revisions = groupBy(
+		await db
+			.select({
+				...revisionFields,
+				splitId: creditCardPurchaseSplitRevisions.splitId,
+			})
+			.from(creditCardPurchaseSplitRevisions)
+			.innerJoin(
+				creditCardPurchaseSplits,
+				eq(
+					creditCardPurchaseSplits.id,
+					creditCardPurchaseSplitRevisions.splitId,
+				),
+			)
+			.where(mine),
+		(row) => row.splitId,
+	);
+	const sealed = new Set(
+		(
+			await db
+				.select({ id: creditCardPurchaseSplitRevisionSeals.splitRevisionId })
+				.from(creditCardPurchaseSplitRevisionSeals)
+				.innerJoin(
+					creditCardPurchaseSplitRevisions,
+					eq(
+						creditCardPurchaseSplitRevisions.id,
+						creditCardPurchaseSplitRevisionSeals.splitRevisionId,
+					),
+				)
+				.innerJoin(
+					creditCardPurchaseSplits,
+					eq(
+						creditCardPurchaseSplits.id,
+						creditCardPurchaseSplitRevisions.splitId,
+					),
+				)
+				.where(mine)
+		).map((row) => row.id),
+	);
+	const items = groupBy(
+		await db
+			.select({
+				...itemFields,
+				revisionId: creditCardPurchaseSplitRevisionItems.splitRevisionId,
+			})
+			.from(creditCardPurchaseSplitRevisionItems)
+			.innerJoin(
+				creditCardPurchaseSplitRevisions,
+				eq(
+					creditCardPurchaseSplitRevisions.id,
+					creditCardPurchaseSplitRevisionItems.splitRevisionId,
+				),
+			)
+			.innerJoin(
+				creditCardPurchaseSplits,
+				eq(
+					creditCardPurchaseSplits.id,
+					creditCardPurchaseSplitRevisions.splitId,
+				),
+			)
+			.where(mine),
+		(row) => row.revisionId,
+	);
+	const participants = groupBy(
+		await db
+			.select({
+				...participantFields,
+				splitId: creditCardPurchaseSplitParticipants.splitId,
+			})
+			.from(creditCardPurchaseSplitParticipants)
+			.innerJoin(
+				creditCardPurchaseSplits,
+				eq(
+					creditCardPurchaseSplits.id,
+					creditCardPurchaseSplitParticipants.splitId,
+				),
+			)
+			.where(mine),
+		(row) => row.splitId,
+	);
+	return {
+		purchaseIds,
+		splitOf: async (id) => splitOf.get(id),
+		revisionsOf: async (id) => revisions.get(id) ?? [],
+		isSealed: async (id) => sealed.has(id),
+		itemsOf: async (id) => items.get(id) ?? [],
+		participantsOf: async (id) => participants.get(id) ?? [],
+	};
 }
 
 function cents(v: string): bigint {
@@ -97,17 +306,11 @@ export async function resolveAuthoritativePurchaseSplitAsOf(
 		asOf,
 		expectedPurchaseCents,
 		knownUntil,
+		rows = rowsOneByOne(db),
 	} = params;
 
 	// (1,2) anchor -- owned by the user, bound to this purchase event
-	const [split] = await db
-		.select({
-			id: creditCardPurchaseSplits.id,
-			userId: creditCardPurchaseSplits.userId,
-		})
-		.from(creditCardPurchaseSplits)
-		.where(eq(creditCardPurchaseSplits.purchaseEventId, purchaseEventId))
-		.limit(1);
+	const split = await rows.splitOf(purchaseEventId);
 	if (!split) return { kind: "NO_SPLIT" };
 	if (split.userId !== userId) {
 		return {
@@ -118,19 +321,7 @@ export async function resolveAuthoritativePurchaseSplitAsOf(
 	}
 
 	// (3) effective split revision at asOf
-	const revs = await db
-		.select({
-			id: creditCardPurchaseSplitRevisions.id,
-			revisionNo: creditCardPurchaseSplitRevisions.revisionNo,
-			operation: creditCardPurchaseSplitRevisions.operation,
-			gross: creditCardPurchaseSplitRevisions.grossAmount,
-			userShare: creditCardPurchaseSplitRevisions.userShareAmount,
-			externalShare: creditCardPurchaseSplitRevisions.externalShareAmount,
-			occurredAt: creditCardPurchaseSplitRevisions.occurredAt,
-			createdAt: creditCardPurchaseSplitRevisions.createdAt,
-		})
-		.from(creditCardPurchaseSplitRevisions)
-		.where(eq(creditCardPurchaseSplitRevisions.splitId, split.id));
+	const revs = await rows.revisionsOf(split.id);
 	const eff = effectiveRevisionAsOf(recordedBefore(revs, knownUntil), asOf);
 	if (!eff) return { kind: "NO_SPLIT" }; // no split revision was effective yet
 
@@ -145,12 +336,7 @@ export async function resolveAuthoritativePurchaseSplitAsOf(
 	}
 
 	// (5) sealed -- an unsealed non-VOID revision is UNRESOLVED, never NO_SPLIT
-	const [seal] = await db
-		.select({ id: creditCardPurchaseSplitRevisionSeals.splitRevisionId })
-		.from(creditCardPurchaseSplitRevisionSeals)
-		.where(eq(creditCardPurchaseSplitRevisionSeals.splitRevisionId, eff.id))
-		.limit(1);
-	if (!seal) {
+	if (!(await rows.isSealed(eff.id))) {
 		return {
 			kind: "UNRESOLVED",
 			reason: `split revision ${eff.id} for purchase ${purchaseEventId} is effective at ${asOf.toISOString()} but is not sealed`,
@@ -184,23 +370,8 @@ export async function resolveAuthoritativePurchaseSplitAsOf(
 	}
 
 	// (7,8,9,10) exact revision items -> participant anchors of the SAME split
-	const items = await db
-		.select({
-			participantId: creditCardPurchaseSplitRevisionItems.participantId,
-			personId: creditCardPurchaseSplitRevisionItems.personId,
-			shareAmount: creditCardPurchaseSplitRevisionItems.shareAmount,
-		})
-		.from(creditCardPurchaseSplitRevisionItems)
-		.where(eq(creditCardPurchaseSplitRevisionItems.splitRevisionId, eff.id));
-	const anchors = await db
-		.select({
-			id: creditCardPurchaseSplitParticipants.id,
-			personId: creditCardPurchaseSplitParticipants.personId,
-			personObligationId:
-				creditCardPurchaseSplitParticipants.personObligationId,
-		})
-		.from(creditCardPurchaseSplitParticipants)
-		.where(eq(creditCardPurchaseSplitParticipants.splitId, split.id));
+	const items = await rows.itemsOf(eff.id);
+	const anchors = await rows.participantsOf(split.id);
 	const anchorById = new Map(anchors.map((a) => [a.id, a]));
 
 	let itemsSum = 0n;

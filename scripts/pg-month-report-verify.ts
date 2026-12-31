@@ -53,6 +53,7 @@ import {
 	processMonthReports,
 	setReportCard,
 } from "../src/month-report/service.ts";
+import { consumptionBetween } from "../src/spending/consumption.ts";
 import { recordPersonPayableExpense } from "../src/people/obligations.ts";
 import { createPerson } from "../src/people/people.ts";
 
@@ -988,6 +989,46 @@ eq(
 	],
 	"a damaged report gets a good version",
 );
+
+console.log("-- the cost of shared purchases");
+{
+	let sent = 0;
+	// biome-ignore lint/suspicious/noExplicitAny: the logger sees every query
+	(db as any).session.logger = { logQuery: () => sent++ };
+	const read = async () => {
+		sent = 0;
+		const lines = await consumptionBetween(
+			db as never,
+			USER,
+			new Date(started.getTime() - 1000),
+			new Date(started.getTime() + 1000),
+		);
+		return { sent, shares: lines.filter((l) => l.cents !== l.grossCents) };
+	};
+	const share = async () => {
+		const { eventId } = await buy(cardB.cardId, "90.00", "MANDATORY_EXPENSE");
+		await createCreditCardPurchaseSplit({
+			db,
+			userId: USER,
+			purchaseEventId: eventId,
+			method: "EQUAL",
+			participants: [{ personId: friend.personId }],
+			occurredAt: started,
+			idempotencyKey: key(),
+		});
+	};
+	await share();
+	const one = await read();
+	await share();
+	await share();
+	const three = await read();
+	eq(
+		three.shares.length - one.shares.length,
+		2,
+		"each shared purchase counts with the own share",
+	);
+	eq(three.sent, one.sent, "more shared purchases need no more queries");
+}
 
 console.log("-- old failures do not come back");
 await pg.query(
