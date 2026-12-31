@@ -6,6 +6,7 @@ import {
 	type SupportReceiptRole,
 } from "../db/schema/budget-v2-semantics";
 import { incomeReceipts, incomeSources } from "../db/schema/income";
+import { recordedBefore } from "../lib/current-revisions";
 import { BudgetError } from "./errors";
 import { calculateSupportSemanticRevisionFingerprint } from "./semantic-fingerprint-v2";
 import {
@@ -507,6 +508,8 @@ export async function listSupportReceiptClassifications(params: {
 	db: Database;
 	userId: string;
 	incomeReceiptIds?: string[] | undefined;
+	/** Only revisions recorded before this instant; all without it. */
+	knownUntil?: Date | undefined;
 }): Promise<SupportReceiptClassificationItem[]> {
 	const userId = normalizeUuid(params.userId, "userId");
 	const conds = [eq(incomeReceiptBudgetV2SemanticRevisions.userId, userId)];
@@ -528,7 +531,7 @@ export async function listSupportReceiptClassifications(params: {
 		string,
 		typeof incomeReceiptBudgetV2SemanticRevisions.$inferSelect
 	>();
-	for (const row of rows) {
+	for (const row of recordedBefore(rows, params.knownUntil)) {
 		if (!latestByReceipt.has(row.incomeReceiptId)) {
 			latestByReceipt.set(row.incomeReceiptId, row);
 		}

@@ -12,7 +12,7 @@ import { familyFundedConsumptionRevisions, incomeSources } from "../db/schema";
 import { supportCeilingAsOf } from "../financial-context/service";
 import { listIncomeReceipts } from "../income/receipts";
 import { parseSignedAggregateMoneyString } from "../ledger/money";
-import { currentRevisions } from "../lib/current-revisions";
+import { currentRevisions, recordedBefore } from "../lib/current-revisions";
 import { alertSettingsOf } from "../notifications/settings";
 import { projectShortWindow } from "./service";
 
@@ -48,6 +48,8 @@ export async function supportMonth(
 	today: string,
 	/** Count only what is dated up to this day; the whole month without it. */
 	through?: string,
+	/** Count only what was recorded before this instant. */
+	knownUntil?: Date,
 ) {
 	const counted = (day: string) => !through || day <= through;
 	const db = tx as unknown as Database;
@@ -63,13 +65,16 @@ export async function supportMonth(
 			.map((s) => s.id),
 	);
 	const roles = new Map(
-		(await listSupportReceiptClassifications({ db, userId })).map((c) => [
-			c.incomeReceiptId,
-			c.supportRole,
-		]),
+		(await listSupportReceiptClassifications({ db, userId, knownUntil })).map(
+			(c) => [c.incomeReceiptId, c.supportRole],
+		),
 	);
 	let used = 0n;
-	for (const receipt of await listIncomeReceipts({ db, userId })) {
+	for (const receipt of await listIncomeReceipts({
+		db,
+		userId,
+		knownUntil,
+	})) {
 		if (
 			receipt.status !== "ACTIVE" ||
 			!supportSources.has(receipt.sourceId) ||
@@ -83,10 +88,13 @@ export async function supportMonth(
 		else if (role !== "OTHER_GIFT") used += cents(receipt.amount);
 	}
 	const paid = currentRevisions(
-		await tx
-			.select()
-			.from(familyFundedConsumptionRevisions)
-			.where(eq(familyFundedConsumptionRevisions.userId, userId)),
+		recordedBefore(
+			await tx
+				.select()
+				.from(familyFundedConsumptionRevisions)
+				.where(eq(familyFundedConsumptionRevisions.userId, userId)),
+			knownUntil,
+		),
 		(row) => row.consumptionId,
 	);
 	for (const f of paid) {
@@ -108,7 +116,7 @@ export async function supportMonth(
 			: month < current
 				? lastDayOf(month)
 				: `${month}-01`;
-	const amount = await supportCeilingAsOf(db, userId, day);
+	const amount = await supportCeilingAsOf(db, userId, day, knownUntil);
 	const ceiling = amount === null ? null : cents(amount);
 	const state: UsedState =
 		ceiling === null

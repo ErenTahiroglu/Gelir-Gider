@@ -12,6 +12,7 @@ import {
 	creditCardLiabilityEventRevisions,
 	creditCardLiabilityEvents,
 } from "../db/schema/credit-card-ledger";
+import { creditCardPurchaseSplits } from "../db/schema/credit-card-splits";
 import { familyFundedConsumptionRevisions } from "../db/schema/family-consumption";
 import {
 	personObligationRevisions,
@@ -23,7 +24,7 @@ import {
 } from "../db/schema/transactions";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { parseAggregateMoneyString } from "../ledger/money";
-import { currentRevisions } from "../lib/current-revisions";
+import { currentRevisions, recordedBefore } from "../lib/current-revisions";
 
 export interface ConsumptionLine {
 	source: "CARD" | "MANUAL" | "DEBT" | "FAMILY";
@@ -43,11 +44,34 @@ export async function consumptionBetween(
 	userId: string,
 	from: Date,
 	to: Date,
+	/** Only what was recorded before this instant; all records without it. */
+	knownUntil?: Date,
 ): Promise<ConsumptionLine[]> {
 	const within = (at: Date) => at >= from && at < to;
 	const lines: ConsumptionLine[] = [];
+	const current = <
+		R extends { revisionNo: number; operation: string; createdAt: Date },
+	>(
+		rows: R[],
+		chain: (row: R) => string,
+	) => currentRevisions(recordedBefore(rows, knownUntil), chain);
+	const split = new Set(
+		(
+			await tx
+				.select({ eventId: creditCardPurchaseSplits.purchaseEventId })
+				.from(creditCardPurchaseSplits)
+				.innerJoin(
+					creditCardLiabilityEvents,
+					eq(
+						creditCardLiabilityEvents.id,
+						creditCardPurchaseSplits.purchaseEventId,
+					),
+				)
+				.where(eq(creditCardLiabilityEvents.userId, userId))
+		).map((row) => row.eventId),
+	);
 
-	const purchases = currentRevisions(
+	const purchases = current(
 		await tx
 			.select({
 				id: creditCardLiabilityEventRevisions.eventId,
@@ -57,6 +81,7 @@ export async function consumptionBetween(
 				amount: creditCardLiabilityEventRevisions.amount,
 				budgetCategory: creditCardLiabilityEventRevisions.budgetCategory,
 				occurredAt: creditCardLiabilityEventRevisions.occurredAt,
+				createdAt: creditCardLiabilityEventRevisions.createdAt,
 			})
 			.from(creditCardLiabilityEventRevisions)
 			.innerJoin(
@@ -76,26 +101,29 @@ export async function consumptionBetween(
 	).filter((p) => within(p.occurredAt));
 	for (const p of purchases) {
 		const gross = cents(p.amount);
-		const split = await resolveAuthoritativePurchaseSplitAsOf({
-			db: tx,
-			userId,
-			purchaseEventId: p.id,
-			asOf: getServerNow(),
-			expectedPurchaseCents: gross,
-		});
+		const share = split.has(p.id)
+			? await resolveAuthoritativePurchaseSplitAsOf({
+					db: tx,
+					userId,
+					purchaseEventId: p.id,
+					asOf: knownUntil ?? getServerNow(),
+					expectedPurchaseCents: gross,
+					knownUntil,
+				})
+			: ({ kind: "NO_SPLIT" } as const);
 		lines.push({
 			source: "CARD",
 			category: p.budgetCategory ?? "UNCLASSIFIED",
-			cents: split.kind === "ACTIVE" ? split.userShareCents : gross,
+			cents: share.kind === "ACTIVE" ? share.userShareCents : gross,
 			inputIds:
-				split.kind === "ACTIVE"
-					? [p.revisionId, split.splitRevisionId]
+				share.kind === "ACTIVE"
+					? [p.revisionId, share.splitRevisionId]
 					: [p.revisionId],
-			splitUnresolved: split.kind === "UNRESOLVED",
+			splitUnresolved: share.kind === "UNRESOLVED",
 		});
 	}
 
-	const manual = currentRevisions(
+	const manual = current(
 		await tx
 			.select({
 				id: transactionRevisions.transactionId,
@@ -104,6 +132,7 @@ export async function consumptionBetween(
 				operation: transactionRevisions.operation,
 				payload: transactionRevisions.payload,
 				occurredAt: transactionRevisions.occurredAt,
+				createdAt: transactionRevisions.createdAt,
 			})
 			.from(transactionRevisions)
 			.innerJoin(
@@ -129,7 +158,7 @@ export async function consumptionBetween(
 		});
 	}
 
-	const debts = currentRevisions(
+	const debts = current(
 		await tx
 			.select({
 				id: personObligationRevisions.obligationId,
@@ -139,6 +168,7 @@ export async function consumptionBetween(
 				amount: personObligationRevisions.principalAmount,
 				budgetCategory: personObligationRevisions.budgetCategory,
 				occurredAt: personObligationRevisions.occurredAt,
+				createdAt: personObligationRevisions.createdAt,
 			})
 			.from(personObligationRevisions)
 			.innerJoin(
@@ -168,7 +198,7 @@ export async function consumptionBetween(
 	// A family purchase has a day, not an instant.
 	const firstDay = getIstanbulCalendarDate(from);
 	const lastDay = getIstanbulCalendarDate(new Date(to.getTime() - 1));
-	const family = currentRevisions(
+	const family = current(
 		await tx
 			.select()
 			.from(familyFundedConsumptionRevisions)

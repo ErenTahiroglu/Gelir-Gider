@@ -12,6 +12,7 @@ import {
 } from "../db/schema/income-entitlements";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { parsePositiveMoneyString } from "../ledger/money";
+import { recordedBefore } from "../lib/current-revisions";
 import { applies, type ContextRow, currentFacts } from "./income-end";
 
 export type FinancialContextErrorCode =
@@ -448,13 +449,13 @@ export async function voidContextFact(
 	});
 }
 
-async function factsOf(db: Database, userId: string) {
+async function factsOf(db: Database, userId: string, knownUntil?: Date) {
 	const rows = await db
 		.select()
 		.from(revisions)
 		.where(eq(revisions.userId, userId))
 		.orderBy(asc(revisions.revisionNo));
-	return currentFacts(rows).sort(
+	return currentFacts(recordedBefore(rows, knownUntil)).sort(
 		(a, b) =>
 			b.effectiveDate.localeCompare(a.effectiveDate) ||
 			b.createdAt.getTime() - a.createdAt.getTime(),
@@ -470,8 +471,11 @@ export async function supportCeilingAsOf(
 	db: Database,
 	userId: string,
 	day: string,
+	knownUntil?: Date,
 ): Promise<string | null> {
-	return (await supportCeilingFactAsOf(db, userId, day))?.amount ?? null;
+	return (
+		(await supportCeilingFactAsOf(db, userId, day, knownUntil))?.amount ?? null
+	);
 }
 
 /** The ceiling in force on a day, with the revision a report can point to. */
@@ -479,8 +483,9 @@ export async function supportCeilingFactAsOf(
 	db: Database,
 	userId: string,
 	day: string,
+	knownUntil?: Date,
 ) {
-	const fact = (await factsOf(db, userId)).find(
+	const fact = (await factsOf(db, userId, knownUntil)).find(
 		(row) =>
 			row.dimension === "SUPPORT_CEILING" &&
 			applies(row) &&

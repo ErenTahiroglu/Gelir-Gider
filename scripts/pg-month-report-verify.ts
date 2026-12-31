@@ -14,7 +14,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleNode } from "drizzle-orm/node-postgres";
 import { drizzle as drizzleLite } from "drizzle-orm/pglite";
 import pgDriver from "pg";
-import { classifySupportReceipt } from "../src/budget/support-classification-v2.ts";
+import { canonicalJsonStringify } from "../src/budget/checkpoint-canonical-v2.ts";
+import {
+	classifySupportReceipt,
+	reclassifySupportReceipt,
+} from "../src/budget/support-classification-v2.ts";
 import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
 import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import {
@@ -26,12 +30,16 @@ import {
 	createCreditCard,
 	createCreditCardStatement,
 } from "../src/credit-cards/service.ts";
-import { createCreditCardPurchaseSplit } from "../src/credit-cards/splits.ts";
+import {
+	createCreditCardPurchaseSplit,
+	voidCreditCardPurchaseSplit,
+} from "../src/credit-cards/splits.ts";
 import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
 import {
 	createFamilyConsumption,
 	voidFamilyConsumption,
 } from "../src/family-consumption/service.ts";
+import { createContextFact } from "../src/financial-context/service.ts";
 import { createIncomeReceipt } from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
@@ -39,6 +47,7 @@ import { createManualExpense } from "../src/manual-expenses/service.ts";
 import { createMidasAccount } from "../src/midas/service.ts";
 import { saveMonthPlan } from "../src/month-plan/service.ts";
 import {
+	composeReport,
 	getReportCards,
 	listMonthReports,
 	processMonthReports,
@@ -279,7 +288,7 @@ const buy = (cardId: string, amount: string, purchaseCategory: string) =>
 		idempotencyKey: key(),
 	});
 const shared = await buy(cardA.cardId, "400.00", "MANDATORY_EXPENSE");
-await createCreditCardPurchaseSplit({
+const { split } = await createCreditCardPurchaseSplit({
 	db,
 	userId: USER,
 	purchaseEventId: shared.eventId,
@@ -386,6 +395,51 @@ const process_ = async (at: Date) => {
 	now = started;
 	return [result.built, result.failed];
 };
+/** New versions and failures of a run at `at`. */
+const recheck = async (at: Date) => {
+	now = at;
+	const result = await processMonthReports({ db });
+	now = started;
+	return [result.superseded, result.failed];
+};
+const stampedTables = (
+	await pg.query<{ name: string }>(
+		"select c.table_name as name from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'public' and c.column_name = 'created_at' and t.table_type = 'BASE TABLE'",
+	)
+).rows.map((r) => r.name);
+/** Everything `work` writes looks as if it was recorded at `at`. */
+const asIfRecordedAt = async (at: Date, work: () => Promise<unknown>) => {
+	const clock = async () =>
+		(await pg.query<{ t: string }>("select clock_timestamp()::text as t"))
+			.rows[0]?.t;
+	const since = await clock();
+	await work();
+	const until = await clock();
+	for (const table of stampedTables) {
+		await pg.exec(`alter table "${table}" disable trigger user`);
+		await pg.query(
+			`update "${table}" set created_at = $1 where created_at between $2 and $3`,
+			[at.toISOString(), since, until],
+		);
+		await pg.exec(`alter table "${table}" enable trigger user`);
+	}
+};
+interface Stored {
+	kind: "PAYMENT" | "MONTH_END";
+	report_day: string;
+	revision_no: number;
+	known_until: string;
+	supersede_reason: string | null;
+	// biome-ignore lint/suspicious/noExplicitAny: the sealed JSON
+	report_json: any;
+}
+const stored = async () =>
+	(
+		await pg.query<Stored>(
+			"select kind, report_day::text as report_day, revision_no, to_char(known_until at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as known_until, supersede_reason, report_json from budget_v3_reports order by kind desc, report_day, revision_no",
+		)
+	).rows;
+const startOfDay = (day: string) => new Date(`${day}T00:00:00+03:00`);
 
 console.log("-- marking cards");
 const marks = async () =>
@@ -502,6 +556,7 @@ console.log("-- what the report holds");
 const list = await listMonthReports(db, USER);
 // biome-ignore lint/suspicious/noExplicitAny: the sealed JSON
 const report = list.reports[0]?.report as any;
+const sealed = (await stored())[0]?.report_json;
 eq(
 	[list.reports.length, report?.kind, report?.reportDay, report?.state],
 	[1, "PAYMENT", today, "QUALIFIED"],
@@ -557,13 +612,23 @@ eq(
 );
 eq(
 	[
-		report?.inputs.planRevisionId.length,
-		report?.inputs.records.length > 4,
-		report?.inputs.incomeReceiptIds.length,
-		report?.inputs.requestIds.length,
+		sealed?.inputs.planRevisionId.length,
+		sealed?.inputs.records.length > 4,
+		sealed?.inputs.incomeRevisionIds.length,
+		sealed?.inputs.supportRoleRevisionIds.length,
+		sealed?.inputs.requestIds.length,
+		report?.inputs,
 	],
-	[36, true, 2, 2],
-	"and what it was built from",
+	[36, true, 2, 1, 2, undefined],
+	"and, in the database only, what it was built from",
+);
+eq(
+	report?.familyCoverage,
+	{
+		state: today.endsWith("-01") ? "UNCONFIRMED" : "PARTIAL",
+		firstRecordedDay: today,
+	},
+	"a first family record never proves that all are there",
 );
 
 console.log("-- the month end");
@@ -599,6 +664,192 @@ eq(
 		["MONTH_END", `${month}-01`, false],
 	].sort((x, y) => (String(x[1]) < String(y[1]) ? 1 : -1)),
 	"newest first",
+);
+
+console.log("-- records that come later");
+// Every kind of record a report reads, dated inside its window.
+await asIfRecordedAt(nextMonth(5), async () => {
+	await buy(unmarked.cardId, "3.00", "MANDATORY_EXPENSE");
+	await createManualExpense(db, USER, {
+		amount: "4.00",
+		sourceAssetAccountId: cash.id,
+		budgetCategory: "MANDATORY_EXPENSE",
+		spendingCategoryId: category,
+		occurredAt: started,
+		idempotencyKey: key(),
+	});
+	await recordPersonPayableExpense({
+		db,
+		userId: USER,
+		personId: friend.personId,
+		amount: "5.00",
+		budgetCategory: "MANDATORY_EXPENSE",
+		occurredAt: started,
+		idempotencyKey: key(),
+	});
+	await createFamilyConsumption(db, USER, {
+		purchaseDate: today,
+		amount: "6.00",
+		spendingCategoryId: category,
+		budgetCategory: "MANDATORY_EXPENSE",
+		beneficiary: "SELF",
+		idempotencyKey: key(),
+	});
+	await voidCreditCardPurchaseSplit({
+		db,
+		userId: USER,
+		splitId: split.splitId,
+		expectedRevisionNo: 1,
+		occurredAt: started,
+		idempotencyKey: key(),
+	});
+	await receive(salary.id, "7.00");
+	await reclassifySupportReceipt({
+		db,
+		userId: USER,
+		incomeReceiptId: gift.incomeReceipt.incomeReceiptId,
+		expectedRevisionNo: 1,
+		supportRole: "OTHER_GIFT",
+		sourceKind: "USER_APPROVED",
+		idempotencyKey: key(),
+	});
+	await createContextFact(db, USER, {
+		dimension: "SUPPORT_CEILING",
+		state: "ACTIVE",
+		certainty: "CONFIRMED",
+		amount: "200.00",
+		effectiveDate: `${month}-01`,
+		idempotencyKey: key(),
+	} as never);
+});
+const again = [];
+for (const row of await stored()) {
+	const rebuilt = await db.transaction((tx: never) =>
+		composeReport(
+			tx,
+			{ userId: USER, kind: row.kind, day: row.report_day },
+			new Date(row.known_until),
+		),
+	);
+	again.push(
+		canonicalJsonStringify(rebuilt) === canonicalJsonStringify(row.report_json),
+	);
+}
+eq(again, [true, true], "each report can be built again from its cutoff");
+eq(
+	(await stored()).map((r) => [r.kind, r.known_until]),
+	[
+		["PAYMENT", startOfDay(formatIstanbulPurchaseDate(later(1)))],
+		[
+			"MONTH_END",
+			startOfDay(formatIstanbulPurchaseDate(nextMonth(4))),
+		],
+	].map(([kind, at]) => [
+		kind,
+		(at as Date).toISOString().replace(".000", ""),
+	]),
+	"the cutoff is fixed by the day, not by when the run came",
+);
+eq(
+	await recheck(new Date(startOfDay(formatIstanbulPurchaseDate(nextMonth(7))).getTime() + 60_000)),
+	[0, 0],
+	"the check waits until the day before is settled",
+);
+eq(await recheck(nextMonth(7)), [2, 0], "both reports get a new version");
+eq(await recheck(nextMonth(7)), [0, 0], "one check a day");
+eq(await recheck(nextMonth(8)), [0, 0], "and no version without a change");
+const versions = (await stored()).filter((r) => r.kind === "PAYMENT");
+eq(
+	versions.map((r) => [
+		r.revision_no,
+		r.supersede_reason,
+		r.report_json.categories[0].own,
+		r.report_json.categories[0].family,
+		r.report_json.independentIncome,
+		r.report_json.familySupport.ceiling,
+		r.report_json.familySupport.used,
+		r.report_json.cardDebt.through,
+		r.report_json.cardDebt.total,
+	]),
+	[
+		[
+			1,
+			null,
+			"280.00",
+			"70.00",
+			"5000.00",
+			null,
+			"170.00",
+			today,
+			"400.00",
+		],
+		[
+			2,
+			"RECORDS_CHANGED",
+			"492.00",
+			"76.00",
+			"5007.00",
+			"200.00",
+			"76.00",
+			today,
+			"403.00",
+		],
+	],
+	"the first one keeps its figures, the second one has the late records",
+);
+const listed = await listMonthReports(db, USER);
+eq(
+	listed.reports
+		.filter((r) => r.kind === "PAYMENT")
+		.map((r) => [
+			r.revisionNo,
+			r.supersedeReason,
+			r.earlier.map((e) => [e.revisionNo, e.damaged, e.report !== null]),
+		]),
+	[[2, "RECORDS_CHANGED", [[1, false, true]]]],
+	"the list shows the latest one and what it replaced",
+);
+const copy = (revisionNo: string, supersedes: string, cutoff: string) =>
+	codeOf(() =>
+		pg.query(
+			`insert into budget_v3_reports (user_id, kind, report_day, report_json, report_fingerprint, revision_no, supersedes_report_id, supersede_reason, known_until)
+			 select user_id, kind, report_day, report_json, report_fingerprint, ${revisionNo}, ${supersedes}, 'RECORDS_CHANGED', ${cutoff} from budget_v3_reports where kind = 'PAYMENT' and revision_no = 2`,
+		),
+	);
+const first1 =
+	"(select id from budget_v3_reports where kind = 'PAYMENT' and revision_no = 1)";
+const afterwards = "known_until + interval '1 day'";
+eq(
+	[
+		(await copy("4", "id", afterwards)) === "OK",
+		(await copy("2", first1, afterwards)) === "OK",
+		(await copy("3", first1, afterwards)) === "OK",
+		(await copy("3", "id", "known_until")) === "OK",
+	],
+	[false, false, false, false],
+	"the database refuses a gap, a fork and an older cutoff",
+);
+
+console.log("-- a payment that is reopened on a later day");
+await asIfRecordedAt(nextMonth(9), async () => {
+	await reopen(a.statementId);
+	await reopen(b.statementId);
+});
+eq(await recheck(nextMonth(10)), [1, 0], "only the payment report changes");
+const reopened = (await stored())
+	.filter((r) => r.kind === "PAYMENT")
+	.map((r) => [
+		r.report_json.payments.map((p: { stillPaid: boolean }) => p.stillPaid),
+		r.report_json.reasons.includes("PAYMENT_REOPENED_LATER"),
+	]);
+eq(
+	reopened,
+	[
+		[[true, true], false],
+		[[true, true], false],
+		[[false, false], true],
+	],
+	"the day keeps its report, and the new version says what happened",
 );
 
 console.log("-- warnings reach the totals since the previous report");
@@ -671,7 +922,8 @@ eq(
 const second = (await listMonthReports(db, USER)).reports[0]?.report as any;
 eq(
 	[
-		second?.sincePrevious.from <= formatIstanbulPurchaseDate(later(1)),
+		// The reopening above does not move this window over days already reported.
+		second?.sincePrevious.from === formatIstanbulPurchaseDate(later(1)),
 		second?.reasons.includes("UNCLASSIFIED_SPENDING"),
 		second?.reasons.includes("FAMILY_RECORDS_START_LATER"),
 	],
@@ -714,6 +966,31 @@ eq(
 	"a changed report is shown as damaged, the others still load",
 );
 
+await asIfRecordedAt(nextMonth(11), () =>
+	receive(salary.id, "1.00"),
+);
+eq(
+	await recheck(later(130)),
+	[0, 0],
+	"reports are not checked for ever",
+);
+eq(
+	[
+		(await recheck(nextMonth(12)))[1],
+		(await listMonthReports(db, USER)).reports
+			.filter((r) => r.kind === "PAYMENT")
+			.map((r) => [r.supersedeReason, r.damaged]),
+	],
+	[
+		0,
+		[
+			["STORED_REPORT_DAMAGED", false],
+			["STORED_REPORT_DAMAGED", false],
+		],
+	],
+	"a damaged report gets a good version",
+);
+
 console.log("-- old failures do not come back");
 await pg.query(
 	"insert into budget_v3_report_attempts (user_id, kind, report_day, reason_code) values ($1, 'PAYMENT', '2080-01-01', 'TEST')",
@@ -721,7 +998,7 @@ await pg.query(
 );
 for (let i = 1; i <= 24; i++) {
 	await pg.query(
-		"insert into budget_v3_reports (user_id, kind, report_day, report_json, report_fingerprint) values ($1, 'MONTH_END', $2, '{}', $3)",
+		"insert into budget_v3_reports (user_id, kind, report_day, report_json, report_fingerprint, known_until) values ($1, 'MONTH_END', $2, '{}', $3, now())",
 		[USER, `2081-${String(((i - 1) % 12) + 1).padStart(2, "0")}-${i > 12 ? "02" : "01"}`, "0".repeat(64)],
 	);
 }

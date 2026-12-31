@@ -1,11 +1,15 @@
 /**
- * The V3 period report (D-7R): a sealed record of facts and qualified figures,
- * one per day on which marked cards were paid and one per planned month that
- * ended. It moves no money, writes no plan and computes no surplus. Version 2
- * tables are neither read nor written here.
+ * The V3 period report (D-7R, D-8): a sealed record of facts and qualified
+ * figures, one per day on which marked cards were paid and one per planned
+ * month that ended. A report reads only what was recorded before its cutoff,
+ * so it can be built again from the records. Records that come later give a
+ * new version; the old one stays. It moves no money, writes no plan and
+ * computes no surplus. Version 2 tables are neither read nor written here.
  */
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, lt, not, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { canonicalJsonStringify } from "../budget/checkpoint-canonical-v2";
+import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
 import { cardDebtTotal } from "../cash-flow/service";
 import { supportMonth } from "../cash-flow/support-ceiling";
 import { getServerNow } from "../credit-cards/clock";
@@ -13,6 +17,7 @@ import type { Database, DatabaseTransaction } from "../db/client";
 import {
 	budgetV3ReportAttempts as attempts,
 	budgetV3ReportCards as cards,
+	budgetV3ReportChecks as checks,
 	budgetV3PlanRevisions as plans,
 	budgetV3Reports as reports,
 	budgetV3ReportRequests as requests,
@@ -31,7 +36,7 @@ import {
 	formatSignedCentsToMoney,
 	parseAggregateMoneyString,
 } from "../ledger/money";
-import { currentRevisions } from "../lib/current-revisions";
+import { currentRevisions, recordedBefore } from "../lib/current-revisions";
 import {
 	type ConsumptionLine,
 	consumptionBetween,
@@ -59,6 +64,10 @@ const MONTH_END_DAY = 4;
 const SETTLE_MS = 60 * 60 * 1000;
 /** After this many failures a report is tried once a day, never dropped. */
 const QUICK_ATTEMPTS = 5;
+/** How long after its first cutoff a report is compared with the records. */
+const CHECK_DAYS = 62;
+/** Changes when the same records would give another report. */
+const MODEL = "period-report-2";
 const DAY_MS = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -267,41 +276,74 @@ const lineReasons = (lines: ConsumptionLine[]) => [
 	...(lines.some((l) => l.splitUnresolved) ? ["SPLIT_UNRESOLVED"] : []),
 ];
 
-/** Family purchases before the first recorded one are unknown, not zero. */
-async function familyRecordedFrom(
+/**
+ * What the family records can say about a window. Days before the first record
+ * are unknown, not zero; after it, the records still do not prove that every
+ * purchase is there.
+ */
+async function familyCoverage(
 	tx: DatabaseTransaction,
 	userId: string,
-	day: string,
+	from: string,
+	through: string,
+	knownUntil: Date,
 ) {
-	return currentRevisions(
-		await tx
-			.select()
-			.from(familyFundedConsumptionRevisions)
-			.where(eq(familyFundedConsumptionRevisions.userId, userId)),
+	const first = currentRevisions(
+		recordedBefore(
+			await tx
+				.select()
+				.from(familyFundedConsumptionRevisions)
+				.where(eq(familyFundedConsumptionRevisions.userId, userId)),
+			knownUntil,
+		),
 		(row) => row.consumptionId,
-	).some((row) => row.purchaseDate <= day);
+	)
+		.filter((row) => row.beneficiary === "SELF")
+		.map((row) => row.purchaseDate)
+		.sort()[0];
+	const state =
+		!first || first > through
+			? ("NONE" as const)
+			: first > from
+				? ("PARTIAL" as const)
+				: ("UNCONFIRMED" as const);
+	return {
+		coverage: { state, firstRecordedDay: first ?? null },
+		reason:
+			state === "UNCONFIRMED"
+				? "FAMILY_RECORDS_NOT_CONFIRMED"
+				: "FAMILY_RECORDS_START_LATER",
+	};
 }
 
 async function figures(
 	tx: DatabaseTransaction,
 	userId: string,
 	lastDay: string,
+	knownUntil: Date,
+	/** The first day any figure of the report counts. */
+	since?: string,
 ) {
 	const month = lastDay.slice(0, 7);
 	const from = startOf(`${month}-01`);
 	const until = endOf(lastDay);
 	const reasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
 
-	const lines = await consumptionBetween(tx, userId, from, until);
+	const lines = await consumptionBetween(tx, userId, from, until, knownUntil);
 	for (const reason of lineReasons(lines)) reasons.add(reason);
 
 	const { plan, reasons: planReasons } = await planOf(tx, userId, month, until);
 	for (const reason of planReasons) reasons.add(reason);
 
-	// Family purchases before the first recorded one are unknown, not zero.
-	if (!(await familyRecordedFrom(tx, userId, `${month}-01`))) {
-		reasons.add("FAMILY_RECORDS_START_LATER");
-	}
+	const firstDay = `${month}-01`;
+	const family = await familyCoverage(
+		tx,
+		userId,
+		since && since < firstDay ? since : firstDay,
+		lastDay,
+		knownUntil,
+	);
+	reasons.add(family.reason);
 
 	const independent = new Set(
 		(
@@ -314,7 +356,11 @@ async function figures(
 			.map((s) => s.id),
 	);
 	const inWindow = (
-		await listIncomeReceipts({ db: tx as unknown as Database, userId })
+		await listIncomeReceipts({
+			db: tx as unknown as Database,
+			userId,
+			knownUntil,
+		})
 	).filter(
 		(r) =>
 			r.status === "ACTIVE" && r.receivedAt >= from && r.receivedAt < until,
@@ -323,18 +369,38 @@ async function figures(
 		.filter((r) => independent.has(r.sourceId))
 		.reduce((total, r) => total + cents(r.amount), 0n);
 
-	const support = await supportMonth(tx, userId, month, lastDay, lastDay);
+	const support = await supportMonth(
+		tx,
+		userId,
+		month,
+		lastDay,
+		lastDay,
+		knownUntil,
+	);
+	const roles = (
+		await listSupportReceiptClassifications({
+			db: tx as unknown as Database,
+			userId,
+			knownUntil,
+		})
+	).filter((role) =>
+		inWindow.some((r) => r.incomeReceiptId === role.incomeReceiptId),
+	);
 	for (const reason of support.reasons) reasons.add(reason);
 	const ceilingFact = await supportCeilingFactAsOf(
 		tx as unknown as Database,
 		userId,
 		lastDay,
+		knownUntil,
 	);
 
 	return {
 		lines,
 		reasons,
 		body: {
+			model: MODEL,
+			knownUntil: knownUntil.toISOString(),
+			familyCoverage: family.coverage,
 			window: { from: `${month}-01`, through: lastDay },
 			plan,
 			categories: categoriesOf(lines, {
@@ -350,7 +416,8 @@ async function figures(
 		},
 		inputs: {
 			planRevisionId: plan?.revisionId ?? null,
-			incomeReceiptIds: inWindow.map((r) => r.incomeReceiptId),
+			incomeRevisionIds: inWindow.map((r) => r.canonicalRevisionId).sort(),
+			supportRoleRevisionIds: roles.map((r) => r.revisionId).sort(),
 			supportCeilingFactId: ceilingFact?.id ?? null,
 		},
 	};
@@ -358,15 +425,20 @@ async function figures(
 
 type Request = typeof requests.$inferSelect;
 
-/** The request still describes the statement: not reopened since. */
-async function stillPaid(tx: DatabaseTransaction, request: Request) {
+/** Whether this payment still stood, as recorded before `at`. */
+async function paidAt(tx: DatabaseTransaction, request: Request, at: Date) {
 	const [latest] = await tx
 		.select({
 			status: creditCardStatementRevisions.status,
 			paymentEventId: creditCardStatementRevisions.paymentEventId,
 		})
 		.from(creditCardStatementRevisions)
-		.where(eq(creditCardStatementRevisions.statementId, request.statementId))
+		.where(
+			and(
+				eq(creditCardStatementRevisions.statementId, request.statementId),
+				lt(creditCardStatementRevisions.createdAt, at),
+			),
+		)
 		.orderBy(desc(creditCardStatementRevisions.revisionNo))
 		.limit(1);
 	return (
@@ -378,44 +450,71 @@ async function stillPaid(tx: DatabaseTransaction, request: Request) {
 const recordedOn = (request: Request) =>
 	getIstanbulCalendarDate(request.createdAt);
 
-/** Null when every payment of the day was reopened. */
-async function paymentReport(
-	tx: DatabaseTransaction,
-	userId: string,
-	day: string,
-) {
+/** The payments that stood at the end of the day they were recorded on. */
+async function standingPayments(tx: DatabaseTransaction, userId: string) {
 	const all = await tx
 		.select()
 		.from(requests)
 		.where(eq(requests.userId, userId))
-		.orderBy(asc(requests.createdAt));
-	const paid: Request[] = [];
+		.orderBy(asc(requests.createdAt), asc(requests.id));
+	const standing: Request[] = [];
 	for (const request of all) {
-		if (recordedOn(request) <= day && (await stillPaid(tx, request))) {
-			paid.push(request);
+		if (await paidAt(tx, request, endOf(recordedOn(request)))) {
+			standing.push(request);
 		}
 	}
-	const today = paid.filter((r) => recordedOn(r) === day);
+	return { all, standing };
+}
+
+/** Null when every payment of the day was reopened on that day. */
+async function paymentReport(
+	tx: DatabaseTransaction,
+	userId: string,
+	day: string,
+	knownUntil: Date,
+) {
+	const { all, standing } = await standingPayments(tx, userId);
+	const today = standing.filter((r) => recordedOn(r) === day);
 	if (!today.length) return null;
 
-	const { lines, reasons, body, inputs } = await figures(tx, userId, day);
-	// From dates, not from which reports exist: the build order cannot matter.
-	const previous = paid
+	// From the days, not from which reports exist or what was reopened later:
+	// the windows of two reports never overlap, in any version.
+	const previous = standing
 		.map(recordedOn)
 		.filter((d) => d < day)
 		.sort()
 		.at(-1);
 	const since = previous ? nextDay(previous) : `${day.slice(0, 7)}-01`;
+	const { lines, reasons, body, inputs } = await figures(
+		tx,
+		userId,
+		day,
+		knownUntil,
+		since,
+	);
 	const sinceLines = await consumptionBetween(
 		tx,
 		userId,
 		startOf(since),
 		endOf(day),
+		knownUntil,
 	);
 	// These totals can reach into an earlier month than the window.
 	for (const reason of lineReasons(sinceLines)) reasons.add(reason);
-	if (!(await familyRecordedFrom(tx, userId, since))) {
-		reasons.add("FAMILY_RECORDS_START_LATER");
+	const payments = [];
+	for (const r of today) {
+		const stillPaid = await paidAt(tx, r, knownUntil);
+		if (!stillPaid) reasons.add("PAYMENT_REOPENED_LATER");
+		payments.push({
+			creditCardId: r.creditCardId,
+			statementId: r.statementId,
+			paidAt: r.paidAt.toISOString(),
+			stillPaid,
+			followsReopen: all.some(
+				(other) =>
+					other.statementId === r.statementId && other.createdAt < r.createdAt,
+			),
+		});
 	}
 	const sum = (family: boolean) =>
 		money(
@@ -433,18 +532,13 @@ async function paymentReport(
 			own: sum(false),
 			family: sum(true),
 		},
-		payments: today.map((r) => ({
-			creditCardId: r.creditCardId,
-			statementId: r.statementId,
-			paidAt: r.paidAt.toISOString(),
-			followsReopen: all.some(
-				(other) =>
-					other.statementId === r.statementId && other.createdAt < r.createdAt,
-			),
-		})),
+		payments,
+		// At the end of the day, not when the report was built.
 		cardDebt: {
-			total: money(await cardDebtTotal(tx, userId)),
-			asOf: getServerNow().toISOString(),
+			total: money(
+				await cardDebtTotal(tx, userId, { until: endOf(day), knownUntil }),
+			),
+			through: day,
 		},
 		state: "QUALIFIED",
 		reasons: [...reasons].sort(),
@@ -452,7 +546,8 @@ async function paymentReport(
 			...inputs,
 			records: [...lines, ...sinceLines]
 				.flatMap((l) => l.inputIds)
-				.filter((id, i, ids) => ids.indexOf(id) === i),
+				.filter((id, i, ids) => ids.indexOf(id) === i)
+				.sort(),
 			requestIds: today.map((r) => r.id),
 			statementRevisionIds: today.map((r) => r.payRevisionId),
 		},
@@ -463,16 +558,21 @@ async function monthEndReport(
 	tx: DatabaseTransaction,
 	userId: string,
 	firstDay: string,
+	knownUntil: Date,
 ) {
-	const lastDay = lastDayOfMonth(firstDay);
-	const { lines, reasons, body, inputs } = await figures(tx, userId, lastDay);
+	const { lines, reasons, body, inputs } = await figures(
+		tx,
+		userId,
+		lastDayOfMonth(firstDay),
+		knownUntil,
+	);
 	return {
 		...body,
 		kind: "MONTH_END",
 		reportDay: firstDay,
 		state: "QUALIFIED",
 		reasons: [...reasons].sort(),
-		inputs: { ...inputs, records: lines.flatMap((l) => l.inputIds) },
+		inputs: { ...inputs, records: lines.flatMap((l) => l.inputIds).sort() },
 	};
 }
 
@@ -484,6 +584,27 @@ interface Subject {
 	kind: Kind;
 	day: string;
 }
+
+/**
+ * The report of one subject from what was recorded before the cutoff. The same
+ * cutoff gives the same report at any later time.
+ */
+export const composeReport = (
+	tx: DatabaseTransaction,
+	{ userId, kind, day }: Subject,
+	knownUntil: Date,
+) =>
+	kind === "PAYMENT"
+		? paymentReport(tx, userId, day, knownUntil)
+		: monthEndReport(tx, userId, day, knownUntil);
+
+/** Fixed by the day, so a late run gives the same first report. */
+const firstCutoff = ({ kind, day }: Subject) =>
+	kind === "PAYMENT"
+		? endOf(day)
+		: new Date(
+				endOf(lastDayOfMonth(day)).getTime() + (MONTH_END_DAY - 1) * DAY_MS,
+			);
 const keyOf = (s: { userId: string; kind: string; day: string }) =>
 	`${s.userId}|${s.kind}|${s.day}`;
 
@@ -546,38 +667,28 @@ async function mayTry(db: Database, subject: Subject, now: Date) {
 	);
 }
 
-function build(db: Database, subject: Subject): Promise<boolean> {
-	const { userId, kind, day } = subject;
-	return db.transaction(
-		async (tx) => {
-			await lock(tx, userId);
-			if (await isWritten(tx, subject)) return false;
-			const report =
-				kind === "PAYMENT"
-					? await paymentReport(tx, userId, day)
-					: await monthEndReport(tx, userId, day);
-			if (!report) return false;
-			const text = canonicalJsonStringify(report);
-			await tx.insert(reports).values({
-				userId,
-				kind,
-				reportDay: day,
-				reportJson: JSON.parse(text),
-				reportFingerprint: await hash(text),
-			});
-			return true;
-		},
-		// One view of the records for all figures of one report.
-		{ isolationLevel: "repeatable read" },
-	);
-}
+type Stored = typeof reports.$inferSelect;
 
-async function isWritten(
+const isDamaged = async (row: Stored) =>
+	(await hash(canonicalJsonStringify(row.reportJson))) !==
+	row.reportFingerprint;
+
+/** What a reader sees: another record behind an equal figure is no change. */
+const seen = (report: unknown) => {
+	const {
+		inputs: _,
+		knownUntil: __,
+		...rest
+	} = report as Record<string, unknown>;
+	return canonicalJsonStringify(rest);
+};
+
+async function latestReport(
 	db: Database | DatabaseTransaction,
 	{ userId, kind, day }: Subject,
 ) {
 	const [row] = await db
-		.select({ id: reports.id })
+		.select()
 		.from(reports)
 		.where(
 			and(
@@ -585,8 +696,47 @@ async function isWritten(
 				eq(reports.kind, kind),
 				eq(reports.reportDay, day),
 			),
-		);
-	return row !== undefined;
+		)
+		.orderBy(desc(reports.revisionNo))
+		.limit(1);
+	return row;
+}
+
+/** Writes the first report, or a new version when the records say otherwise. */
+function build(db: Database, subject: Subject, knownUntil: Date) {
+	const { userId, kind, day } = subject;
+	return db.transaction(
+		async (tx) => {
+			await lock(tx, userId);
+			const latest = await latestReport(tx, subject);
+			if (latest && latest.knownUntil >= knownUntil) return false;
+			const report = await composeReport(tx, subject, knownUntil);
+			if (!report) return false;
+			const damaged = latest !== undefined && (await isDamaged(latest));
+			if (latest && !damaged && seen(latest.reportJson) === seen(report)) {
+				return false;
+			}
+			const text = canonicalJsonStringify(report);
+			await tx.insert(reports).values({
+				userId,
+				kind,
+				reportDay: day,
+				knownUntil,
+				reportJson: JSON.parse(text),
+				reportFingerprint: await hash(text),
+				...(latest && {
+					revisionNo: latest.revisionNo + 1,
+					supersedesReportId: latest.id,
+					supersedeReason: damaged
+						? "STORED_REPORT_DAMAGED"
+						: "RECORDS_CHANGED",
+				}),
+			});
+			return true;
+		},
+		// One view of the records for all figures of one report.
+		{ isolationLevel: "repeatable read" },
+	);
 }
 
 async function recordFailure(db: Database, subject: Subject, err: unknown) {
@@ -603,19 +753,81 @@ async function recordFailure(db: Database, subject: Subject, err: unknown) {
 	});
 }
 
+/**
+ * Compares the reports of the last weeks with the records once a day. The
+ * cutoff is the start of the day, after a while for commits that were open.
+ */
+async function checkReports(db: Database, now: Date) {
+	const result = { superseded: 0, failed: 0 };
+	const today = getIstanbulCalendarDate(now);
+	const knownUntil = startOf(today);
+	if (now.getTime() < knownUntil.getTime() + SETTLE_MS) return result;
+	const checked = new Set(
+		(
+			await db
+				.select({ userId: checks.userId })
+				.from(checks)
+				.where(gte(checks.checkDay, today))
+		).map((row) => row.userId),
+	);
+	const byUser = new Map<string, Subject[]>();
+	for (const row of await db
+		.select({
+			userId: reports.userId,
+			kind: reports.kind,
+			day: reports.reportDay,
+		})
+		.from(reports)
+		.where(
+			and(
+				eq(reports.revisionNo, 1),
+				gt(
+					reports.knownUntil,
+					new Date(knownUntil.getTime() - CHECK_DAYS * DAY_MS),
+				),
+			),
+		)
+		.orderBy(asc(reports.reportDay))) {
+		if (checked.has(row.userId)) continue;
+		const subject = { ...row, kind: row.kind as Kind };
+		byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), subject]);
+	}
+	for (const [userId, subjects] of byUser) {
+		let failed = 0;
+		for (const subject of subjects) {
+			try {
+				if (await build(db, subject, knownUntil)) result.superseded += 1;
+			} catch {
+				// Another run wrote it while this one waited: not a failure.
+				const latest = await latestReport(db, subject).catch(() => undefined);
+				if (!latest || latest.knownUntil < knownUntil) failed += 1;
+			}
+		}
+		result.failed += failed;
+		// A day with a failure stays open for the next run.
+		if (!failed) {
+			await db
+				.insert(checks)
+				.values({ userId, checkDay: today })
+				.onConflictDoNothing();
+		}
+	}
+	return result;
+}
+
 /** Builds what is due. A failure is recorded and does not stop the others. */
 export async function processMonthReports({ db }: { db: Database }) {
 	const now = getServerNow();
-	const result = { built: 0, failed: 0 };
+	const result = { built: 0, superseded: 0, failed: 0 };
 	for (const subject of await dueSubjects(db, now)) {
 		// Nothing about one subject may stop the others.
 		try {
 			if (!(await mayTry(db, subject, now))) continue;
-			if (await build(db, subject)) result.built += 1;
+			if (await build(db, subject, firstCutoff(subject))) result.built += 1;
 		} catch (err) {
 			try {
 				// Another run wrote it while this one waited: not a failure.
-				if (await isWritten(db, subject)) continue;
+				if (await latestReport(db, subject)) continue;
 				result.failed += 1;
 				await recordFailure(db, subject, err);
 			} catch {
@@ -623,30 +835,71 @@ export async function processMonthReports({ db }: { db: Database }) {
 			}
 		}
 	}
+	const { superseded, failed } = await checkReports(db, now);
+	result.superseded = superseded;
+	result.failed += failed;
 	return result;
 }
 
+/** A stored report for a reader. The ids it was built from stay here. */
+async function shown(row: Stored) {
+	const damaged = await isDamaged(row);
+	const { inputs: _, ...report } = row.reportJson as Record<string, unknown>;
+	return {
+		id: row.id,
+		revisionNo: row.revisionNo,
+		createdAt: row.createdAt.toISOString(),
+		knownUntil: row.knownUntil.toISOString(),
+		supersedeReason: row.supersedeReason,
+		damaged,
+		report: damaged ? null : report,
+	};
+}
+
 export async function listMonthReports(db: Database, userId: string) {
-	const rows = await db
+	const newer = alias(reports, "newer");
+	const latest = await db
 		.select()
 		.from(reports)
-		.where(eq(reports.userId, userId))
+		.where(
+			and(
+				eq(reports.userId, userId),
+				not(
+					exists(
+						db
+							.select({ id: newer.id })
+							.from(newer)
+							.where(eq(newer.supersedesReportId, reports.id)),
+					),
+				),
+			),
+		)
 		.orderBy(desc(reports.reportDay), desc(reports.createdAt))
 		.limit(24);
+	const oldest = latest.at(-1)?.reportDay;
+	const versions = oldest
+		? await db
+				.select()
+				.from(reports)
+				.where(and(eq(reports.userId, userId), gte(reports.reportDay, oldest)))
+				.orderBy(desc(reports.revisionNo))
+		: [];
 	const list = await Promise.all(
-		rows.map(async (row) => {
-			const damaged =
-				(await hash(canonicalJsonStringify(row.reportJson))) !==
-				row.reportFingerprint;
-			return {
-				id: row.id,
-				kind: row.kind as Kind,
-				reportDay: row.reportDay,
-				createdAt: row.createdAt.toISOString(),
-				damaged,
-				report: damaged ? null : row.reportJson,
-			};
-		}),
+		latest.map(async (row) => ({
+			...(await shown(row)),
+			kind: row.kind as Kind,
+			reportDay: row.reportDay,
+			earlier: await Promise.all(
+				versions
+					.filter(
+						(v) =>
+							v.kind === row.kind &&
+							v.reportDay === row.reportDay &&
+							v.revisionNo < row.revisionNo,
+					)
+					.map(shown),
+			),
+		})),
 	);
 	// Every written report counts, not only the ones listed.
 	const done = new Set(
@@ -657,17 +910,12 @@ export async function listMonthReports(db: Database, userId: string) {
 				.where(eq(reports.userId, userId))
 		).map((r) => `${r.kind}|${r.day}`),
 	);
-	// A payment day with nothing still paid has nothing to report.
-	const paidDays = await db.transaction(async (tx) => {
-		const days = new Set<string>();
-		for (const request of await tx
-			.select()
-			.from(requests)
-			.where(eq(requests.userId, userId))) {
-			if (await stillPaid(tx, request)) days.add(recordedOn(request));
-		}
-		return days;
-	});
+	// A day on which every payment was reopened has nothing to report.
+	const paidDays = new Set(
+		(await db.transaction((tx) => standingPayments(tx, userId))).standing.map(
+			recordedOn,
+		),
+	);
 	const failures = new Map<
 		string,
 		{ kind: Kind; reportDay: string; reasonCode: string }

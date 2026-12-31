@@ -13,6 +13,7 @@ import {
 	type ParsedMoney,
 	parseMoneyString,
 } from "../ledger/money";
+import { recordedBefore } from "../lib/current-revisions";
 import { CanonicalTransactionError } from "../transactions/errors";
 import {
 	type BoundCanonicalTransactionResult,
@@ -117,6 +118,8 @@ export interface ListIncomeReceiptsParams {
 	fromDate?: Date | undefined;
 	toDate?: Date | undefined;
 	includeVoided?: boolean | undefined;
+	/** Only revisions recorded before this instant; all without it. */
+	knownUntil?: Date | undefined;
 }
 
 /**
@@ -1182,6 +1185,7 @@ export async function listIncomeReceipts({
 	fromDate,
 	toDate,
 	includeVoided = false,
+	knownUntil,
 }: ListIncomeReceiptsParams): Promise<IncomeReceiptItem[]> {
 	if (!userId || userId.trim() === "") {
 		throw new IncomeError("INCOME_INVALID_INPUT", "User ID is required");
@@ -1226,7 +1230,7 @@ export async function listIncomeReceipts({
 		string,
 		typeof incomeReceiptRevisions.$inferSelect
 	>();
-	for (const rev of revRows) {
+	for (const rev of recordedBefore(revRows, knownUntil)) {
 		if (receiptIds.includes(rev.incomeReceiptId)) {
 			if (!latestRevMap.has(rev.incomeReceiptId)) {
 				latestRevMap.set(rev.incomeReceiptId, rev);

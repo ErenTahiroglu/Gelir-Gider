@@ -2,7 +2,7 @@
  * Cash flow and obligations (S5): what can be spent now, the forecast, and the
  * figures of one month. Read only. Each claim on the money is counted once.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { getEffectiveBasicLivingTarget } from "../budget/basic-living-config-v2";
 import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
 import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
@@ -96,7 +96,12 @@ async function assetBalance(tx: DatabaseTransaction, accountId: string) {
 	return -(await accountBalance(tx, accountId));
 }
 
-async function accountBalance(tx: DatabaseTransaction, accountId: string) {
+async function accountBalance(
+	tx: DatabaseTransaction,
+	accountId: string,
+	/** What was dated before one instant and recorded before another. */
+	at?: { until: Date; knownUntil: Date },
+) {
 	const [row] = await tx
 		.select({
 			credit: sql<string>`COALESCE(SUM(${journalLines.credit}) - SUM(${journalLines.debit}), 0)::text`,
@@ -110,6 +115,8 @@ async function accountBalance(tx: DatabaseTransaction, accountId: string) {
 			and(
 				eq(journalLines.accountId, accountId),
 				eq(journalEntries.status, "POSTED"),
+				at && lt(journalEntries.occurredAt, at.until),
+				at && lt(journalEntries.createdAt, at.knownUntil),
 			),
 		);
 	return cents(row?.credit);
@@ -831,15 +838,19 @@ export async function getCashFlow(
 	);
 }
 
-/** All card debt the ledger holds now, billed and not yet billed. */
-export async function cardDebtTotal(tx: DatabaseTransaction, userId: string) {
+/** All card debt the ledger holds, billed and not yet billed. */
+export async function cardDebtTotal(
+	tx: DatabaseTransaction,
+	userId: string,
+	at?: { until: Date; knownUntil: Date },
+) {
 	const links = await tx
 		.select({ accountId: creditCardLedgerLinks.liabilityAccountId })
 		.from(creditCardLedgerLinks)
 		.where(eq(creditCardLedgerLinks.userId, userId));
 	let total = 0n;
 	for (const link of links) {
-		total += await accountBalance(tx, link.accountId);
+		total += await accountBalance(tx, link.accountId, at);
 	}
 	return total;
 }

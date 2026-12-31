@@ -3,6 +3,7 @@ import {
 	fetchMonthReports,
 	type MonthReport,
 	type MonthReportList,
+	type MonthReportVersion,
 } from "../../api/month-report-api";
 import { formatMoneyToTry } from "../../lib/money";
 
@@ -21,8 +22,17 @@ const REASON: Record<string, string> = {
 	UNCLASSIFIED_SPENDING: "Sınıflanmamış harcama var.",
 	SPLIT_UNRESOLVED: "Bir paylaşım okunamadı; tutarın tamamı sana yazıldı.",
 	FAMILY_RECORDS_START_LATER:
-		"Aile ödemesi kayıtları bu ayın başını kapsamıyor.",
+		"Aile ödemesi kayıtları dönemin başını kapsamıyor; önceki günler bilinmiyor.",
+	FAMILY_RECORDS_NOT_CONFIRMED:
+		"Aile ödemesi kayıtlarının tam olduğu doğrulanmadı.",
+	PAYMENT_REOPENED_LATER: "Bu gün yapılan bir ödeme sonradan geri alındı.",
 	SUPPORT_ROLE_MISSING: "Bir aile desteğinin türü belirtilmemiş.",
+};
+
+const REPLACED: Record<string, string> = {
+	RECORDS_CHANGED: "Kayıtlar sonradan değişti; bu yeni sürüm hazırlandı.",
+	STORED_REPORT_DAMAGED:
+		"Önceki sürüm bozulmuştu; bu yeni sürüm kayıtlardan hazırlandı.",
 };
 
 const money = (value: string | null) =>
@@ -78,7 +88,7 @@ function Figures({ report }: { report: MonthReport }) {
 			</p>
 			{report.cardDebt && (
 				<p>
-					Kart borcu ({moment(report.cardDebt.asOf)} itibarıyla):{" "}
+					Kart borcu ({date(report.cardDebt.through)} sonunda):{" "}
 					{money(report.cardDebt.total)}
 				</p>
 			)}
@@ -99,6 +109,27 @@ function Figures({ report }: { report: MonthReport }) {
 	);
 }
 
+function Version({ version }: { version: MonthReportVersion }) {
+	return (
+		<>
+			{version.supersedeReason && (
+				<p>{REPLACED[version.supersedeReason] ?? version.supersedeReason}</p>
+			)}
+			{version.report ? (
+				<>
+					<p>
+						{moment(version.knownUntil)} anına kadar girilen kayıtlar
+						kullanıldı.
+					</p>
+					<Figures report={version.report} />
+				</>
+			) : (
+				<p role="alert">Bu rapor bozulmuş; rakamları gösterilmiyor.</p>
+			)}
+		</>
+	);
+}
+
 function Reports({ reports, failures }: MonthReportList) {
 	return (
 		<>
@@ -111,11 +142,13 @@ function Reports({ reports, failures }: MonthReportList) {
 			{reports.map((row, index) => (
 				<details key={row.id} open={index === 0}>
 					<summary>{title(row.kind, row.reportDay)}</summary>
-					{row.report ? (
-						<Figures report={row.report} />
-					) : (
-						<p role="alert">Bu rapor bozulmuş; rakamları gösterilmiyor.</p>
-					)}
+					<Version version={row} />
+					{row.earlier.map((version) => (
+						<details key={version.id}>
+							<summary>Önceki sürüm {version.revisionNo}</summary>
+							<Version version={version} />
+						</details>
+					))}
 				</details>
 			))}
 		</>
@@ -131,8 +164,8 @@ export function MonthReportsCard() {
 		<section className="card mb-4" aria-label="Dönem raporları">
 			<h2>Dönem raporları</h2>
 			<p>
-				Rapor, hazırlandığı andaki kayıtları gösterir. Sonradan girilen kayıt
-				onu değiştirmez.
+				Hazırlanan rapor değişmez. Kayıtlar sonradan değişirse yeni bir sürüm
+				eklenir ve önceki sürüm saklanır.
 			</p>
 			{list.isError && <p role="alert">Raporlar okunamadı.</p>}
 			{list.data && <Reports {...list.data} />}

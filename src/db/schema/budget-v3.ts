@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
 	boolean,
 	check,
 	date,
@@ -158,7 +159,11 @@ export const budgetV3ReportRequests = pgTable(
 	],
 );
 
-/** One sealed report of a payment day or of a month. */
+/**
+ * Sealed reports of a payment day or of a month. A report is never changed: a
+ * later version points to the one it replaces. The trigger of migration 0091
+ * guards the chain.
+ */
 export const budgetV3Reports = pgTable(
 	"budget_v3_reports",
 	{
@@ -166,6 +171,17 @@ export const budgetV3Reports = pgTable(
 		userId: userId(),
 		kind: varchar("kind", { length: 10 }).notNull(),
 		reportDay: date("report_day").notNull(),
+		revisionNo: integer("revision_no").notNull().default(1),
+		/** Records from this instant on are not in the report. */
+		knownUntil: timestamp("known_until", {
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		supersedesReportId: uuid("supersedes_report_id").references(
+			(): AnyPgColumn => budgetV3Reports.id,
+			{ onDelete: "restrict" },
+		),
+		supersedeReason: varchar("supersede_reason", { length: 32 }),
 		policyVersion: varchar("policy_version", { length: 64 })
 			.notNull()
 			.default("PERSONAL_BUDGET_V3"),
@@ -178,10 +194,33 @@ export const budgetV3Reports = pgTable(
 			table.userId,
 			table.kind,
 			table.reportDay,
+			table.revisionNo,
+		),
+		check(
+			"budget_v3_report_supersede_check",
+			sql`(${table.revisionNo} = 1 AND ${table.supersedesReportId} IS NULL AND ${table.supersedeReason} IS NULL)
+				OR (${table.revisionNo} > 1 AND ${table.supersedesReportId} IS NOT NULL AND ${table.supersedeReason} IN ('RECORDS_CHANGED', 'STORED_REPORT_DAMAGED') AND ${table.supersedeReason} IS NOT NULL)`,
 		),
 		check(
 			"budget_v3_report_kind_check",
 			sql`${table.kind} IN ('PAYMENT', 'MONTH_END')`,
+		),
+	],
+);
+
+/** The reports of a user were compared with the records on this day. */
+export const budgetV3ReportChecks = pgTable(
+	"budget_v3_report_checks",
+	{
+		id: id(),
+		userId: userId(),
+		checkDay: date("check_day").notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		uniqueIndex("budget_v3_report_check_day_idx").on(
+			table.userId,
+			table.checkDay,
 		),
 	],
 );

@@ -51,7 +51,7 @@ const report: api.MonthReport = {
 	],
 	independentIncome: "5000.00",
 	familySupport: { used: "170.00", ceiling: null },
-	cardDebt: { total: "400.00", asOf: "2090-06-15T09:00:00.000Z" },
+	cardDebt: { total: "400.00", through: "2090-06-15" },
 	payments: [{ creditCardId: "c1", paidAt: "2090-06-15T09:00:00.000Z" }],
 	reasons: ["RECORDS_MAY_BE_INCOMPLETE", "NO_PLAN", "SOMETHING_NEW"],
 };
@@ -60,9 +60,13 @@ const row = {
 	id: "r1",
 	kind: "PAYMENT" as const,
 	reportDay: "2090-06-15",
+	revisionNo: 1,
 	createdAt: "2090-06-16T01:00:00.000Z",
+	knownUntil: "2090-06-15T21:00:00.000Z",
+	supersedeReason: null,
 	damaged: false,
 	report,
+	earlier: [],
 };
 
 describe("report cards", () => {
@@ -124,10 +128,42 @@ describe("period reports", () => {
 			"—",
 		);
 		expect(screen.getByText(/5\.000,00/)).toBeInTheDocument();
-		// The debt is of the build time, not of the report day.
-		expect(screen.getByText(/400,00/)).toHaveTextContent("15.06.2090 12:00");
+		expect(screen.getByText(/400,00/)).toHaveTextContent("15.06.2090 sonunda");
+		expect(screen.getByText(/kadar girilen kayıtlar/)).toHaveTextContent(
+			"16.06.2090 00:00",
+		);
 		expect(screen.getByText(/ay planı yoktu/)).toBeInTheDocument();
 		expect(screen.getByText("SOMETHING_NEW")).toBeInTheDocument();
+	});
+
+	it("shows a new version, why it came and the one it replaced", async () => {
+		const { earlier: _, ...first } = row;
+		list({
+			reports: [
+				{
+					...row,
+					id: "r2",
+					revisionNo: 2,
+					knownUntil: "2090-06-19T21:00:00.000Z",
+					supersedeReason: "RECORDS_CHANGED",
+					report: {
+						...report,
+						independentIncome: "5007.00",
+						reasons: ["PAYMENT_REOPENED_LATER", "FAMILY_RECORDS_NOT_CONFIRMED"],
+					},
+					earlier: [first],
+				},
+			],
+			failures: [],
+		});
+		open(<MonthReportsCard />);
+		expect(await screen.findByText(/5\.007,00/)).toBeInTheDocument();
+		expect(screen.getByText(/yeni sürüm/)).toBeInTheDocument();
+		expect(screen.getByText(/sonradan geri alındı/)).toBeInTheDocument();
+		expect(screen.getByText(/tam olduğu doğrulanmadı/)).toBeInTheDocument();
+		const old = screen.getByText("Önceki sürüm 1").closest("details");
+		expect(old).toHaveTextContent("5.000,00");
+		expect(old).not.toHaveAttribute("open");
 	});
 
 	it("does not show the figures of a damaged report", async () => {

@@ -9,6 +9,7 @@ import {
 	creditCardPurchaseSplits,
 } from "../db/schema/credit-card-splits";
 import { parseAggregateMoneyString } from "../ledger/money";
+import { recordedBefore } from "../lib/current-revisions";
 
 /**
  * ONE authoritative AS-OF purchase-split reader for every financial consumer
@@ -78,6 +79,8 @@ export interface ResolveAuthoritativePurchaseSplitParams {
 	asOf: Date;
 	/** When supplied, ACTIVE additionally requires split gross == this. */
 	expectedPurchaseCents?: bigint | undefined;
+	/** Ignore what was recorded from this instant on. */
+	knownUntil?: Date | undefined;
 }
 
 function cents(v: string): bigint {
@@ -87,7 +90,14 @@ function cents(v: string): bigint {
 export async function resolveAuthoritativePurchaseSplitAsOf(
 	params: ResolveAuthoritativePurchaseSplitParams,
 ): Promise<AuthoritativePurchaseSplit> {
-	const { db, userId, purchaseEventId, asOf, expectedPurchaseCents } = params;
+	const {
+		db,
+		userId,
+		purchaseEventId,
+		asOf,
+		expectedPurchaseCents,
+		knownUntil,
+	} = params;
 
 	// (1,2) anchor -- owned by the user, bound to this purchase event
 	const [split] = await db
@@ -117,10 +127,11 @@ export async function resolveAuthoritativePurchaseSplitAsOf(
 			userShare: creditCardPurchaseSplitRevisions.userShareAmount,
 			externalShare: creditCardPurchaseSplitRevisions.externalShareAmount,
 			occurredAt: creditCardPurchaseSplitRevisions.occurredAt,
+			createdAt: creditCardPurchaseSplitRevisions.createdAt,
 		})
 		.from(creditCardPurchaseSplitRevisions)
 		.where(eq(creditCardPurchaseSplitRevisions.splitId, split.id));
-	const eff = effectiveRevisionAsOf(revs, asOf);
+	const eff = effectiveRevisionAsOf(recordedBefore(revs, knownUntil), asOf);
 	if (!eff) return { kind: "NO_SPLIT" }; // no split revision was effective yet
 
 	// (4) non-VOID

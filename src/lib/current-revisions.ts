@@ -1,3 +1,10 @@
+/** What was recorded before an instant; everything without one. */
+export const recordedBefore = <R extends { createdAt: Date }>(
+	rows: R[],
+	knownUntil: Date | undefined,
+): R[] =>
+	knownUntil ? rows.filter((row) => row.createdAt < knownUntil) : rows;
+
 /** The current revision of each chain; a voided chain has none. */
 export const currentRevisions = <
 	R extends { revisionNo: number; operation: string },

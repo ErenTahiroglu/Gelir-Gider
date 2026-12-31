@@ -37,20 +37,30 @@ export interface MonthReport {
 	}[];
 	independentIncome: string;
 	familySupport: { used: string; ceiling: string | null };
-	cardDebt?: { total: string; asOf: string };
+	/** At the end of the day. */
+	cardDebt?: { total: string; through: string };
 	payments?: { creditCardId: string; paidAt: string }[];
 	reasons: string[];
 }
 
+export interface MonthReportVersion {
+	id: string;
+	revisionNo: number;
+	createdAt: string;
+	/** Records from this instant on are not in it. */
+	knownUntil: string;
+	supersedeReason: string | null;
+	damaged: boolean;
+	report: MonthReport | null;
+}
+
 export interface MonthReportList {
-	reports: {
-		id: string;
+	reports: (MonthReportVersion & {
 		kind: Kind;
 		reportDay: string;
-		createdAt: string;
-		damaged: boolean;
-		report: MonthReport | null;
-	}[];
+		/** The versions it replaced, newest first. */
+		earlier: MonthReportVersion[];
+	})[];
 	failures: { kind: Kind; reportDay: string; reasonCode: string }[];
 }
 
