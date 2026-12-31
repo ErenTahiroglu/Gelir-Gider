@@ -20,7 +20,7 @@ import {
 } from "../src/financial-context/service.ts";
 import { createIncomeEntitlement } from "../src/income/entitlements.ts";
 import { createIncomeReceipt } from "../src/income/receipts.ts";
-import { createIncomeSource } from "../src/income/sources.ts";
+import { archiveIncomeSource, createIncomeSource } from "../src/income/sources.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import {
 	createManualExpense,
@@ -302,6 +302,9 @@ eq(
 	"an expected income without a date is not a reliable one",
 );
 await expect(salary.id, due);
+const oldJob = await source("OLDJOB", "REGULAR");
+await expect(oldJob.id, addDays(today, 1));
+await archiveIncomeSource({ db, userId: USER, sourceId: oldJob.id });
 const bucket = async (code: string, bucketType: string, amount: string) => {
 	const { id } = await createMidasBucket({
 		db,
@@ -509,6 +512,21 @@ eq(
 );
 eq(await journals(), before, "no money moved, no plan and no V1 close written");
 
+const settled = await Promise.allSettled(
+	[1, 2, 3].map(() => shut(seal({ month: addDays(on(1), -1).slice(0, 7) }))),
+);
+eq(
+	settled
+		.map((r) =>
+			r.status === "fulfilled"
+				? "OK"
+				: (r.reason as { code?: string }).code ?? "RAW",
+		)
+		.sort(),
+	["MONTH_CLOSE_V3_REVISION_CONFLICT", "MONTH_CLOSE_V3_REVISION_CONFLICT", "OK"],
+	"of three closes at one time one is written, the others learn why not",
+);
+
 console.log("\n== LATER RECORDS ==");
 await expect(salary.id, addDays(today, 40));
 eq(
@@ -526,6 +544,33 @@ eq(
 	],
 	[true, "1700.00", "1750.00"],
 	"a late record shows as a change; the sealed figure stays",
+);
+eq(
+	[changed.live.independentBalance.state, changed.live.independentBalance.reasons],
+	["QUALIFIED", ["RECORDS_CHANGED_SINCE_CLOSE"]],
+	"what the owner confirmed did not have the late record",
+);
+const early = await createManualExpense(db, USER, {
+	amount: "10.00",
+	sourceAssetAccountId: bank,
+	budgetCategory: "MANDATORY_EXPENSE",
+	spendingCategoryId: market,
+	occurredAt: new Date(at(1).getTime() - 3 * 86_400_000),
+	idempotencyKey: key(),
+});
+eq(
+	(await surplus()).reasons.includes("RECORDS_BEFORE_OPENING"),
+	true,
+	"a record before the opening balance may be in that balance already",
+);
+await voidManualExpense(db, USER, early.transactionId, {
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+} as never);
+eq(
+	(await surplus()).reasons.includes("RECORDS_BEFORE_OPENING"),
+	false,
+	"and not when it is withdrawn",
 );
 await voidManualExpense(db, USER, late.transactionId, {
 	expectedRevisionNo: 1,

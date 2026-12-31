@@ -18,7 +18,7 @@ import {
 	type AuthVariables,
 	requireAuthenticatedSession,
 } from "./auth-middleware";
-import { errorEnvelope, sameOriginMutationGuard } from "./transport";
+import { errorEnvelope, readWrite, sameOriginMutationGuard } from "./transport";
 
 type Env = { Bindings: AppEnv; Variables: AuthVariables };
 
@@ -53,22 +53,6 @@ const mapError = (c: Context<Env>, err: unknown) =>
 	err instanceof FamilyConsumptionError
 		? fail(c, err.code, err.status)
 		: fail(c, "INTERNAL_ERROR", 500);
-
-/** The idempotency key and a body with only the allowed properties. */
-async function readWrite(c: Context<Env>, allowed: string[]) {
-	const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
-	const body: unknown = await c.req.json().catch(() => null);
-	if (
-		!idempotencyKey ||
-		typeof body !== "object" ||
-		body === null ||
-		Array.isArray(body) ||
-		Object.keys(body).some((key) => !allowed.includes(key))
-	) {
-		return null;
-	}
-	return { ...(body as Record<string, unknown>), idempotencyKey };
-}
 
 familyConsumptionRouter.use("*", sameOriginMutationGuard());
 familyConsumptionRouter.use("*", requireAuthenticatedSession);

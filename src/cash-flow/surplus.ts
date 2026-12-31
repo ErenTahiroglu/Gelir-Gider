@@ -11,11 +11,11 @@ import type { Database, DatabaseTransaction } from "../db/client";
 import { ledgerAccounts, midasAccounts } from "../db/schema";
 import { familyMoneyIn } from "../family-consumption/family-money-read";
 import { contextInForce, reservesUntil } from "../financial-context/service";
-import { listIncomeEntitlements } from "../income/entitlements";
 import { formatSignedCentsToMoney } from "../ledger/money";
 import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 import { alertSettingsOf } from "../notifications/settings";
+import { recordsBeforeOpening } from "../own-money/service";
 import {
 	addDays,
 	assetBalance,
@@ -24,6 +24,7 @@ import {
 	confirmedIncomeEnds,
 	earmarksOf,
 	max,
+	openEntitlementsOf,
 	payablesOf,
 	projectShortWindow,
 	sum,
@@ -45,11 +46,8 @@ async function nextReliableIncome(
 	const ends = new Map(
 		(await confirmedIncomeEnds(tx, userId)).map((e) => [e.sourceId, e.date]),
 	);
-	return (
-		await listIncomeEntitlements({ db: tx as unknown as Database, userId })
-	)
+	return (await openEntitlementsOf(tx, userId))
 		.flatMap((e) =>
-			e.status === "ACTIVE" &&
 			e.expectedReceiptOn !== null &&
 			e.expectedReceiptOn > today &&
 			cents(e.outstandingAmount) > 0n &&
@@ -127,6 +125,10 @@ export async function surplusNow(
 			liquidity += balance;
 			counted.add(account.id);
 		} else if (balance > 0n) reasons.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
+	}
+
+	if (await recordsBeforeOpening(tx, userId, counted)) {
+		reasons.add("RECORDS_BEFORE_OPENING");
 	}
 
 	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);

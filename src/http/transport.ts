@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { type AppEnv, getWebAuthnConfig } from "../config/env";
 
 /**
@@ -221,6 +221,8 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	OWN_MONEY_ALREADY_OPENED: "The account already has an opening balance",
 	OWN_MONEY_RECORDS_BEFORE_OPENING:
 		"The account has records before the day of the opening balance",
+	OWN_MONEY_BEFORE_OPENING:
+		"The day is before the opening balance of the account",
 	OWN_MONEY_ACCOUNT_SHORT:
 		"The free balance of the account is less than the amount",
 	OWN_MONEY_ALREADY_VOID: "The entry is already withdrawn",
@@ -525,4 +527,20 @@ export function validateStrictQueryParams(
 		}
 	}
 	return true;
+}
+
+/** The idempotency key and a body with only the allowed properties. */
+export async function readWrite(c: Context, allowed: string[]) {
+	const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+	const body: unknown = await c.req.json().catch(() => null);
+	if (
+		!idempotencyKey ||
+		typeof body !== "object" ||
+		body === null ||
+		Array.isArray(body) ||
+		Object.keys(body).some((key) => !allowed.includes(key))
+	) {
+		return null;
+	}
+	return { ...(body as Record<string, unknown>), idempotencyKey };
 }

@@ -7,6 +7,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/api/errors";
 import * as api from "../src/api/month-close-v3-api";
 import { MonthCloseV3Card } from "../src/components/month-close/MonthCloseV3Card";
 
@@ -122,6 +123,30 @@ describe("V3 month close card", () => {
 				recordsConfirmed: true,
 				familyRecordsConfirmed: false,
 			}),
+		);
+	});
+
+	it("keeps an unknown write: the month cannot change before it is settled", async () => {
+		vi.mocked(api.closeMonthV3).mockRejectedValue(new TypeError("offline"));
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "Ayı kapat" }));
+		await screen.findByText(/Sonuç alınamadı/);
+		expect(screen.getByLabelText("Kapanacak ay")).toBeDisabled();
+	});
+
+	it("takes the ticks away when the figures on screen were old", async () => {
+		vi.mocked(api.closeMonthV3).mockRejectedValue(
+			new ApiError({
+				status: 409,
+				code: "MONTH_CLOSE_V3_REVISION_CONFLICT",
+				message: "x",
+			}),
+		);
+		open();
+		fireEvent.click(await screen.findByRole("checkbox", { name: /kendi/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Ayı kapat" }));
+		await waitFor(() =>
+			expect(screen.getByRole("checkbox", { name: /kendi/ })).not.toBeChecked(),
 		);
 	});
 

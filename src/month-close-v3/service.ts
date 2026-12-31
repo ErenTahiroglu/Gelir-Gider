@@ -332,6 +332,27 @@ const chainOf = (tx: DatabaseTransaction, userId: string, month: string) =>
 		)
 		.orderBy(desc(closes.revisionNo));
 
+/** What the owner confirmed did not have the records that came later. */
+function withChanges(live: Close, sealed: Close): Close {
+	const mark = <F extends { state: string; reasons: string[] }>(
+		now: F,
+		then: unknown,
+	): F =>
+		now.state === "EXACT" &&
+		canonicalJsonStringify(now) !== canonicalJsonStringify(then)
+			? { ...now, state: "QUALIFIED", reasons: ["RECORDS_CHANGED_SINCE_CLOSE"] }
+			: now;
+	return {
+		...live,
+		unusedBudget: mark(live.unusedBudget, sealed.unusedBudget),
+		independentBalance: mark(
+			live.independentBalance,
+			sealed.independentBalance,
+		),
+		cashFlowBalance: mark(live.cashFlowBalance, sealed.cashFlowBalance),
+	};
+}
+
 /** The figures now, the sealed closes, and whether the records moved on. */
 export async function getMonthClose(
 	db: Database,
@@ -361,17 +382,16 @@ export async function getMonthClose(
 			);
 			const versions = [];
 			for (const row of rows) versions.push(await versionOf(row));
-			const { inputs: _, ...shown } = live;
+			const sealed =
+				latest && !versions[0]?.damaged ? (latest.closeJson as Close) : null;
+			const { inputs: _, ...shown } = sealed ? withChanges(live, sealed) : live;
 			return {
 				month: chosen,
 				closable: chosen < thisMonth,
 				revisionNo: latest?.revisionNo ?? 0,
 				live: shown,
 				versions,
-				changedSinceClose:
-					latest && !versions[0]?.damaged
-						? comparable(live) !== comparable(latest.closeJson as Close)
-						: null,
+				changedSinceClose: sealed && comparable(live) !== comparable(sealed),
 			};
 		},
 		{ isolationLevel: "repeatable read" },
@@ -397,6 +417,13 @@ export async function listMonthCloses(db: Database, userId: string) {
 	return {
 		closes: [...latest].map(([month, row]) => ({ month, ...row })).reverse(),
 	};
+}
+
+function lostRace(error: unknown): boolean {
+	const { code, cause } = error as { code?: unknown; cause?: unknown };
+	return (
+		code === "23505" || code === "40001" || (cause ? lostRace(cause) : false)
+	);
 }
 
 export async function closeMonth(
@@ -432,7 +459,7 @@ export async function closeMonth(
 			familyRecordsConfirmed,
 		]),
 	);
-	return db.transaction(async (tx) => {
+	const write = async (tx: DatabaseTransaction) => {
 		// The key of the chain trigger, so two closes cannot both be the next.
 		await tx.execute(
 			sql`select pg_advisory_xact_lock(hashtextextended(${`month-close-v3:${userId}`}, 0))`,
@@ -486,5 +513,16 @@ export async function closeMonth(
 			revisionNo: expectedRevisionNo + 1,
 			idempotentReplay: false,
 		};
-	});
+	};
+	// One snapshot, so a purchase cannot be in one figure and not in another.
+	const attempt = () =>
+		db.transaction(write, { isolationLevel: "repeatable read" });
+	try {
+		return await attempt();
+	} catch (error) {
+		// It waited for another close, which its snapshot does not have. The
+		// next try sees it, and answers with a replay or a conflict.
+		if (!lostRace(error)) throw error;
+		return attempt();
+	}
 }

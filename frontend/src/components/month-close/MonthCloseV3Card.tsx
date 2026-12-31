@@ -32,6 +32,10 @@ const WHY: Record<string, string> = {
 		"Onaylı bir rezerv hangi havuzda durduğunu söylemiyor; aynı para iki kez düşülmüş olabilir.",
 	TRANSITION_WITHOUT_RESERVE:
 		"Bir geçiş dönemindesin ama onaylı rezerv yazılmamış.",
+	RECORDS_CHANGED_SINCE_CLOSE:
+		"Kapanıştan sonra kayıt eklendi veya değişti; onayın bu kaydı kapsamıyor.",
+	RECORDS_BEFORE_OPENING:
+		"Sayılan bir hesapta açılış bakiyesinden önceye ait kayıt var; bakiye bu kaydı zaten içeriyor olabilir.",
 	INCOME_ENDS_SOON: "Bir gelir kaynağın yakında bitiyor.",
 };
 
@@ -157,24 +161,20 @@ function Figures({ figures }: { figures: MonthCloseFigures }) {
 	);
 }
 
-function CloseForm({ view }: { view: MonthCloseView }) {
-	const client = useQueryClient();
+function CloseForm({
+	view,
+	fresh,
+	write,
+	done,
+}: {
+	view: MonthCloseView;
+	/** The figures on screen are the ones that will be sealed. */
+	fresh: boolean;
+	write: ReturnType<typeof useExclusiveWrite>;
+	done: () => void;
+}) {
 	const [records, setRecords] = useState(false);
 	const [family, setFamily] = useState(false);
-	const queryKey = ["month-close-v3"];
-	const write = useExclusiveWrite({
-		refresh: () => client.invalidateQueries({ queryKey }),
-		reread: async () => {
-			await client.invalidateQueries({ queryKey });
-			return {
-				isError: client
-					.getQueryCache()
-					.findAll({ queryKey, type: "active" })
-					.some((query) => query.state.status === "error"),
-			};
-		},
-		reset: () => {},
-	});
 	const box = (
 		label: string,
 		checked: boolean,
@@ -204,11 +204,14 @@ function CloseForm({ view }: { view: MonthCloseView }) {
 						const key = crypto.randomUUID();
 						void write.run({
 							send: () => closeMonthV3(body, key),
-							done: () => {},
+							done,
 						});
 					}}
 				>
-					<fieldset disabled={write.locked} style={{ border: 0, padding: 0 }}>
+					<fieldset
+						disabled={write.locked || !fresh}
+						style={{ border: 0, padding: 0 }}
+					>
 						{box(
 							"Bu aya ait kendi kayıtlarımın tamamını girdim.",
 							records,
@@ -237,7 +240,18 @@ function CloseForm({ view }: { view: MonthCloseView }) {
 }
 
 export function MonthCloseV3Card() {
+	const client = useQueryClient();
 	const [chosen, setChosen] = useState<string>();
+	// A new form has no ticks: they were for the figures that were on screen.
+	const [form, setForm] = useState(0);
+	const newForm = () => setForm((n) => n + 1);
+	const queryKey = ["month-close-v3"];
+	// Here, not in the form: an unknown write must outlive it.
+	const write = useExclusiveWrite({
+		refresh: () => client.invalidateQueries({ queryKey }),
+		reread: () => query.refetch(),
+		reset: newForm,
+	});
 	const query = useQuery({
 		queryKey: ["month-close-v3", chosen ?? "last"],
 		queryFn: () => fetchMonthClose(chosen),
@@ -261,6 +275,7 @@ export function MonthCloseV3Card() {
 				<input
 					type="month"
 					className="form-input"
+					disabled={write.locked}
 					value={chosen ?? view?.month ?? ""}
 					onChange={(e) => setChosen(e.target.value || undefined)}
 				/>
@@ -276,7 +291,13 @@ export function MonthCloseV3Card() {
 						</p>
 					)}
 					<Figures figures={view.live} />
-					<CloseForm key={view.month} view={view} />
+					<CloseForm
+						key={`${view.month}-${form}`}
+						view={view}
+						fresh={!query.isFetching}
+						write={write}
+						done={newForm}
+					/>
 					{view.versions.map((version) => (
 						<details key={version.revisionNo}>
 							<summary>

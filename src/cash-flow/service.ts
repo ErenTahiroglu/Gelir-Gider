@@ -2,7 +2,7 @@
  * Cash flow and obligations (S5): what can be spent now, the forecast, and the
  * figures of one month. Read only. Each claim on the money is counted once.
  */
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
 import { getEffectiveBasicLivingTarget } from "../budget/basic-living-config-v2";
 import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
 import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
@@ -326,11 +326,8 @@ export async function projectShortWindow(
 	const debts = (await payablesOf(tx, userId)).filter(
 		(p) => !p.dueDate || p.dueDate <= end,
 	);
-	const expected = (
-		await listIncomeEntitlements({ db: snapshot, userId })
-	).filter(
+	const expected = (await openEntitlementsOf(tx, userId)).filter(
 		(e) =>
-			e.status === "ACTIVE" &&
 			e.expectedReceiptOn !== null &&
 			e.expectedReceiptOn >= today &&
 			e.expectedReceiptOn <= end,
@@ -418,6 +415,29 @@ export async function projectShortWindow(
 		series,
 		reasons: [...reasons].sort(),
 	};
+}
+
+/** Expected income, without what a source the owner archived still lists. */
+export async function openEntitlementsOf(
+	tx: DatabaseTransaction,
+	userId: string,
+) {
+	const archived = new Set(
+		(
+			await tx
+				.select({ id: incomeSources.id })
+				.from(incomeSources)
+				.where(
+					and(
+						eq(incomeSources.userId, userId),
+						isNotNull(incomeSources.archivedAt),
+					),
+				)
+		).map((s) => s.id),
+	);
+	return (
+		await listIncomeEntitlements({ db: tx as unknown as Database, userId })
+	).filter((e) => e.status === "ACTIVE" && !archived.has(e.sourceId));
 }
 
 /**

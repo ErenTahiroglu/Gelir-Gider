@@ -36,6 +36,7 @@ export type OwnMoneyErrorCode =
 	| "OWN_MONEY_NOT_FOUND"
 	| "OWN_MONEY_ALREADY_OPENED"
 	| "OWN_MONEY_RECORDS_BEFORE_OPENING"
+	| "OWN_MONEY_BEFORE_OPENING"
 	| "OWN_MONEY_ACCOUNT_SHORT"
 	| "OWN_MONEY_ALREADY_VOID"
 	| "OWN_MONEY_REVISION_CONFLICT"
@@ -191,6 +192,7 @@ async function usedKey(
 			id: transactions.id,
 			kind: transactions.kind,
 			operation: revisions.operation,
+			revisionNo: revisions.revisionNo,
 			payload: revisions.payload,
 		})
 		.from(revisions)
@@ -238,12 +240,51 @@ async function assertCanOpen(
 	fields: Fields,
 	at: Date,
 ) {
-	const open = currentRevisions(await chains(tx, userId), (row) => row.id).some(
-		(row) =>
-			row.kind === KINDS.OPENING &&
-			fieldsOf(row.payload).accountId === fields.accountId,
+	if ((await openingsOf(tx, userId)).has(fields.accountId)) {
+		throw conflict("OWN_MONEY_ALREADY_OPENED");
+	}
+	if (await hasRecordsBefore(tx, fields.accountId, at)) {
+		throw conflict("OWN_MONEY_RECORDS_BEFORE_OPENING");
+	}
+}
+
+/** The start of the day of each opening balance, by account. */
+async function openingsOf(tx: DatabaseTransaction, userId: string) {
+	return new Map(
+		currentRevisions(await chains(tx, userId), (row) => row.id)
+			.filter((row) => row.kind === KINDS.OPENING)
+			.map((row) => {
+				const { accountId, occurredOn } = fieldsOf(row.payload);
+				return [accountId, new Date(`${occurredOn}T00:00:00+03:00`)];
+			}),
 	);
-	if (open) throw conflict("OWN_MONEY_ALREADY_OPENED");
+}
+
+/**
+ * Whether one of the accounts got a record from before its opening balance.
+ * That balance may already contain the record, so the sum may be wrong.
+ */
+export async function recordsBeforeOpening(
+	tx: DatabaseTransaction,
+	userId: string,
+	accountIds: Set<string>,
+) {
+	for (const [accountId, at] of await openingsOf(tx, userId)) {
+		if (
+			accountIds.has(accountId) &&
+			(await hasRecordsBefore(tx, accountId, at))
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
+async function hasRecordsBefore(
+	tx: DatabaseTransaction,
+	accountId: string,
+	at: Date,
+) {
 	const reversal = alias(journalEntries, "reversal");
 	const [earlier] = await tx
 		.select({ id: journalEntries.id })
@@ -254,7 +295,7 @@ async function assertCanOpen(
 		)
 		.where(
 			and(
-				eq(journalLines.accountId, fields.accountId),
+				eq(journalLines.accountId, accountId),
 				lt(journalEntries.occurredAt, at),
 				isNull(journalEntries.reversalOfEntryId),
 				notExists(
@@ -266,7 +307,7 @@ async function assertCanOpen(
 			),
 		)
 		.limit(1);
-	if (earlier) throw conflict("OWN_MONEY_RECORDS_BEFORE_OPENING");
+	return earlier !== undefined;
 }
 
 export async function recordOwnMoney(
@@ -302,7 +343,17 @@ export async function recordOwnMoney(
 				: occurredOn === formatIstanbulPurchaseDate(now)
 					? now
 					: new Date(`${occurredOn}T12:00:00+03:00`);
-		if (kind === "OPENING") await assertCanOpen(tx, userId, fields, occurredAt);
+		if (kind === "OPENING") {
+			await assertCanOpen(tx, userId, fields, occurredAt);
+		} else {
+			const openings = await openingsOf(tx, userId);
+			for (const id of [accountId, toAccountId ?? accountId]) {
+				const opened = openings.get(id);
+				if (opened && occurredAt < opened) {
+					throw conflict("OWN_MONEY_BEFORE_OPENING");
+				}
+			}
+		}
 		const [debit, credit] = toAccountId
 			? [toAccountId, accountId]
 			: [
@@ -352,10 +403,18 @@ export async function voidOwnMoney(
 	return locked(db, userId, async (tx) => {
 		const used = await usedKey(tx, userId, input.idempotencyKey);
 		if (used) {
-			if (used.id !== transactionId || used.operation !== "VOID") {
+			if (
+				used.id !== transactionId ||
+				used.operation !== "VOID" ||
+				used.revisionNo !== input.expectedRevisionNo + 1
+			) {
 				throw conflict("OWN_MONEY_IDEMPOTENCY_CONFLICT");
 			}
-			return { id: transactionId, revisionNo: 2, idempotentReplay: true };
+			return {
+				id: transactionId,
+				revisionNo: used.revisionNo,
+				idempotentReplay: true,
+			};
 		}
 		const row = (await chains(tx, userId))
 			.filter((r) => r.id === transactionId)

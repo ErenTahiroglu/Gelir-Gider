@@ -43,6 +43,8 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"Bu hesabın açılış bakiyesi zaten var. Değiştirmek için önce onu geri alın.",
 	OWN_MONEY_RECORDS_BEFORE_OPENING:
 		"Bu hesapta seçtiğiniz günden önce kayıt var. Daha eski bir gün seçin.",
+	OWN_MONEY_BEFORE_OPENING:
+		"Bu gün, hesabın açılış bakiyesinden önce. O bakiye bu hareketi zaten içerir.",
 	OWN_MONEY_ACCOUNT_SHORT:
 		"Hesaptaki serbest bakiye yetmiyor; paranın bir kısmı ayrılmış durumda.",
 	OWN_MONEY_ALREADY_VOID: "Bu kayıt zaten geri alınmış.",

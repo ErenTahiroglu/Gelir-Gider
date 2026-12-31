@@ -219,6 +219,20 @@ eq(
 	"OWN_MONEY_ACCOUNT_SHORT",
 	"an opening balance that covers set-aside money stays",
 );
+eq(
+	await codeOf(() =>
+		record({
+			kind: "TRANSFER",
+			accountId: bank,
+			toAccountId: cash,
+			occurredOn: "2027-06-04",
+			amount: "10.00",
+			idempotencyKey: key(),
+		}),
+	),
+	"OWN_MONEY_BEFORE_OPENING",
+	"a move before the opening balance of an account is refused",
+);
 const dropKey = key();
 await drop(moved.id, dropKey);
 eq(await balances(), ["1000.00", "150.00"], "a withdrawn move is undone");
@@ -226,6 +240,11 @@ eq(
 	(await drop(moved.id, dropKey)).idempotentReplay,
 	true,
 	"a repeated withdrawal writes nothing",
+);
+eq(
+	await codeOf(() => drop(moved.id, dropKey, 9)),
+	"OWN_MONEY_IDEMPOTENCY_CONFLICT",
+	"the same key with another number is refused",
 );
 eq(
 	await codeOf(() => drop(moved.id)),
