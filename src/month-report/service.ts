@@ -12,7 +12,6 @@ import {
 	desc,
 	eq,
 	exists,
-	gt,
 	gte,
 	inArray,
 	not,
@@ -81,8 +80,10 @@ const SETTLE_MS = 60 * 60 * 1000;
 const QUICK_ATTEMPTS = 5;
 /** How long after its first cutoff a report is compared with the records. */
 const CHECK_DAYS = 62;
+/** And how long after a failure it is tried in any case. */
+const RETRY_DAYS = 7;
 /** Changes when the same records would give another report. */
-const MODEL = "period-report-2";
+const MODEL = "period-report-3";
 const DAY_MS = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -728,9 +729,12 @@ const seen = (report: unknown) => {
 	const {
 		inputs: _,
 		knownUntil: __,
+		model: ___,
+		familyCoverage,
 		...rest
 	} = report as Record<string, unknown>;
-	return canonicalJsonStringify(rest);
+	const coverage = familyCoverage as { state?: unknown } | undefined;
+	return canonicalJsonStringify({ ...rest, coverage: coverage?.state ?? null });
 };
 
 async function latestReport(
@@ -824,34 +828,44 @@ async function checkReports(db: Database, now: Date) {
 				.where(gte(checks.checkDay, today))
 		).map((row) => row.userId),
 	);
+	// A report that failed lately is still tried after its last day.
+	const failedLately = await db
+		.select()
+		.from(attempts)
+		.where(
+			gte(
+				attempts.createdAt,
+				new Date(knownUntil.getTime() - RETRY_DAYS * DAY_MS),
+			),
+		);
+	const retried = new Set(
+		failedLately.map((r) => keyOf({ ...r, day: r.reportDay })),
+	);
+	const oldest = new Date(knownUntil.getTime() - CHECK_DAYS * DAY_MS);
 	const byUser = new Map<string, Subject[]>();
 	for (const row of await db
 		.select({
 			userId: reports.userId,
 			kind: reports.kind,
 			day: reports.reportDay,
+			knownUntil: reports.knownUntil,
 		})
 		.from(reports)
-		.where(
-			and(
-				eq(reports.revisionNo, 1),
-				gt(
-					reports.knownUntil,
-					new Date(knownUntil.getTime() - CHECK_DAYS * DAY_MS),
-				),
-			),
-		)
+		.where(eq(reports.revisionNo, 1))
 		.orderBy(asc(reports.reportDay))) {
 		if (checked.has(row.userId)) continue;
-		const subject = { ...row, kind: row.kind as Kind };
+		if (row.knownUntil <= oldest && !retried.has(keyOf(row))) continue;
+		const subject = {
+			userId: row.userId,
+			kind: row.kind as Kind,
+			day: row.day,
+		};
 		byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), subject]);
 	}
 	// A report that keeps failing does not make every run read all of them.
 	const failing = new Map<string, Subject>();
-	for (const row of await db
-		.select()
-		.from(attempts)
-		.where(gte(attempts.createdAt, knownUntil))) {
+	for (const row of failedLately) {
+		if (row.createdAt < knownUntil) continue;
 		const subject = {
 			userId: row.userId,
 			kind: row.kind as Kind,

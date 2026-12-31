@@ -18,11 +18,19 @@ import {
 	updateFamilyConsumption,
 	voidFamilyConsumption,
 } from "../src/family-consumption/service.ts";
+import { listHistoryAccounts } from "../src/history/service.ts";
+import { analyzeDuplicatesAgainstDb } from "../src/imports/dedup.ts";
 import { createIncomeReceipt } from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import { createManualExpense } from "../src/manual-expenses/service.ts";
-import { createMidasAccount } from "../src/midas/service.ts";
+import {
+	createMidasAccount,
+	createMidasAllocationTransfer,
+	createMidasBucket,
+	getMidasLiquidityState,
+} from "../src/midas/service.ts";
+import { getMidasAggregateLiquidityInTransaction } from "../src/month-close/product-read.ts";
 import { saveAlertSettings } from "../src/notifications/settings.ts";
 import {
 	codeOf,
@@ -51,7 +59,11 @@ const account = async (code: string, accountType: "ASSET" | "INCOME") =>
 const bank = await account("BANK", "ASSET");
 const cash = await account("CASH", "ASSET");
 const incomeAccount = await account("INC", "INCOME");
-await createMidasAccount({ db, userId: USER, ledgerAccountId: bank });
+const midas = await createMidasAccount({
+	db,
+	userId: USER,
+	ledgerAccountId: bank,
+});
 const salary = await createIncomeSource({
 	db,
 	userId: USER,
@@ -300,7 +312,7 @@ const undo = (entryId: string) =>
 	});
 eq(
 	await codeOf(() => undo(received.entryId)),
-	"FAMILY_MONEY_NOT_HELD",
+	"FAMILY_MONEY_ALREADY_PASSED_ON",
 	"a receipt that was handed over cannot be withdrawn first",
 );
 await undo(given.entryId);
@@ -354,6 +366,130 @@ eq(
 	"with that account counted, all of it is subtracted once",
 );
 
+console.log("-- money that comes to one account and leaves from another");
+await handOver("200.00");
+const between = async () => {
+	const { spendable, held } = await flow();
+	return [spendable, held];
+};
+eq(await between(), ["4800.00", "0.00"], "given from another account");
+await money({ ...viaOwner, amount: "300.00", occurredOn: today });
+eq(
+	await between(),
+	["4800.00", "300.00"],
+	"what was given is not covered by the first account any more",
+);
+
+console.log("-- the pools of the Midas account");
+const free = async () => {
+	const own = await getMidasLiquidityState({ db, userId: USER });
+	const close = await db.transaction((tx) =>
+		getMidasAggregateLiquidityInTransaction(tx, USER, own.midasAccountId),
+	);
+	return [own.familyMoneyHeld, own.unallocatedBalance, close.unallocatedBalance];
+};
+eq(
+	await free(),
+	["300.00", "4800.00", "4800.00"],
+	"family money is not free money there either",
+);
+const pool = await createMidasBucket({
+	db,
+	userId: USER,
+	midasAccountId: midas.id,
+	code: "BUFFER",
+	name: "Buffer",
+	bucketType: "INCOME_BUFFER",
+});
+const setAside = (amount: string) =>
+	createMidasAllocationTransfer({
+		db,
+		userId: USER,
+		midasAccountId: midas.id,
+		fromBucketId: null,
+		toBucketId: pool.id,
+		amount,
+		occurredAt: now,
+		idempotencyKey: key(),
+	});
+eq(
+	await codeOf(() => setAside("4800.01")),
+	"MIDAS_INSUFFICIENT_FREE_BALANCE",
+	"it cannot be set aside for a goal",
+);
+await setAside("4800.00");
+eq(await free(), ["300.00", "0.00", "0.00"], "all the rest can");
+await handOver("300.00");
+eq(await free(), ["0.00", "0.00", "0.00"], "and it can still be handed over");
+await money({ ...viaOwner, amount: "200.00", assetAccountId: cash });
+eq(
+	await codeOf(() => handOver("200.00")),
+	"FAMILY_MONEY_ACCOUNT_SHORT",
+	"but not from money that is set aside",
+);
+await handOver("200.00", cash);
+const last = await money({ ...viaOwner, amount: "100.00" });
+await createManualExpense(db, USER, {
+	amount: "100.00",
+	sourceAssetAccountId: bank,
+	budgetCategory: "MANDATORY_EXPENSE",
+	spendingCategoryId: category,
+	occurredAt: now,
+	idempotencyKey: key(),
+});
+eq(
+	await codeOf(() => undo(last.entryId)),
+	"FAMILY_MONEY_ACCOUNT_SHORT",
+	"nor can a receipt go back when its money was spent",
+);
+
+console.log("-- days");
+eq(
+	await codeOf(() =>
+		recordFamilyMoney(db, USER, {
+			kind: "HANDOVER",
+			occurredOn: "2027-06-11",
+			amount: "50.00",
+			assetAccountId: cash,
+			idempotencyKey: key(),
+		}),
+	),
+	"FAMILY_MONEY_NOT_HELD",
+	"nothing is given before it came",
+);
+
+console.log("-- a bank file with the same money");
+const [bankRow] = (
+	await db.transaction((tx) =>
+		analyzeDuplicatesAgainstDb(tx, USER, "BANK", [
+			{
+				rowOrdinal: 1,
+				recordType: "INCOME_RECEIPT",
+				rawRowHash: "0".repeat(64),
+				semanticFingerprint: "0".repeat(64),
+				externalTransactionIdHash: null,
+				initialStatus: "READY",
+				payload: {
+					incomeSourceId: salary.id,
+					destinationAccountId: bank,
+					amount: "100.00",
+				} as never,
+				occurredAt: new Date("2027-06-12T09:00:00+03:00"),
+			},
+		]),
+	)
+).rowsWithStatus;
+eq(
+	[bankRow?.finalStatus, bankRow?.candidates.map((c) => c.candidateId)],
+	["POSSIBLE_DUPLICATE", [last.entryId]],
+	"is not taken for income without a question",
+);
+eq(
+	(await listHistoryAccounts(db, USER)).some((a) => a.name.includes("Family")),
+	false,
+	"the debt to the family has no bank history",
+);
+
 console.log("-- the database");
 const raw = (sql: string, params: unknown[] = []) =>
 	codeOf(() => pg.query(sql, params));
@@ -386,6 +522,9 @@ eq(
 		(await insert({ revision_no: 2 })) === "OK",
 		(await insert({ kind: "HANDOVER", consumption_id: null, route: null })) ===
 			"OK",
+		(await raw(
+			"insert into family_money_revisions (entry_id, user_id, revision_no, operation, kind, occurred_on, amount, asset_account_id, transaction_id, idempotency_key, revision_fingerprint) select gen_random_uuid(), user_id, 1, 'CREATE', kind, '2027-06-01', 1, asset_account_id, transaction_id, gen_random_uuid()::text, revision_fingerprint from family_money_revisions where kind = 'HANDOVER' limit 1",
+		)) === "OK",
 		(await raw("update family_money_revisions set amount = 1")) === "OK",
 		(await raw("delete from family_money_revisions")) === "OK",
 		(await raw(
@@ -393,8 +532,8 @@ eq(
 			[first.consumptionId],
 		)) === "OK",
 	],
-	Array(7).fill(false),
-	"refuses too much, half a record, a broken chain, a change of history and a purchase that loses its repayment",
+	Array(8).fill(false),
+	"refuses too much, money given before it came, half a record, a broken chain, a change of history and a purchase that loses its repayment",
 );
 eq(
 	(

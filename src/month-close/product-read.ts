@@ -21,6 +21,7 @@ import {
 	shortTermGoalRevisions,
 	shortTermGoals,
 } from "../db/schema/short-term-goals";
+import { familyMoneyIn } from "../family-consumption/family-money-read";
 import { parseSignedAggregateMoneyString } from "../ledger/money";
 import { MidasError } from "../midas/errors";
 import { runMonthCloseReadTransaction } from "./boundary";
@@ -429,7 +430,11 @@ export async function getMidasAggregateLiquidityInTransaction(
 		);
 	}
 
-	const unallocatedCents = physicalBalanceCents - totalEarmarkedCents;
+	const freeCents =
+		physicalBalanceCents -
+		totalEarmarkedCents -
+		(await familyMoneyIn(tx, userId, new Set([account.ledgerAccountId])));
+	const unallocatedCents = freeCents > 0n ? freeCents : 0n;
 
 	return {
 		midasAccountId: account.id,

@@ -10,6 +10,12 @@ import {
 	reverseMidasAllocationTransfer,
 } from "../src/midas/service";
 
+// These tests script every query; this owner holds no money of the family.
+vi.mock("../src/family-consumption/family-money-read", async (original) => ({
+	...(await original<object>()),
+	familyMoneyIn: async () => 0n,
+}));
+
 describe("Midas Service Input Validations & Error Contracts (Phase 8A / R2)", () => {
 	const mockTx = {
 		select: vi.fn(),

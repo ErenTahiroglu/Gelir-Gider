@@ -75,7 +75,12 @@ export function FamilySpendingPage() {
 
 	const write = useExclusiveWrite({
 		refresh: () =>
-			queryClient.invalidateQueries({ queryKey: ["family-spending"] }),
+			queryClient.invalidateQueries({
+				predicate: (query) =>
+					/family-spending|dashboard|midas|ledger|transactions/.test(
+						String(query.queryKey[0]),
+					),
+			}),
 		reread: () => list.refetch(),
 		reset,
 	});
@@ -304,7 +309,9 @@ export function FamilySpendingPage() {
 				<p>
 					{list.data.coverageStartDate
 						? `${list.data.coverageStartDate} tarihinden önceki harcamalar bilinmiyor. Sonrasında da yalnız girdiğiniz harcamalar görünür.`
-						: "Henüz kayıt yok. Geçmiş bilinmiyor; sıfır sayılmaz."}
+						: list.data.records.length > 0
+							? "Sizin için kayıtlı harcama yok. Geçmiş bilinmiyor; sıfır sayılmaz."
+							: "Henüz kayıt yok. Geçmiş bilinmiyor; sıfır sayılmaz."}
 				</p>
 			)}
 			<ul>
@@ -392,7 +399,7 @@ export function FamilySpendingPage() {
 					key={target.consumptionId}
 					target={target}
 					write={write}
-					done={reset}
+					done={() => setTarget(null)}
 				/>
 			)}
 			{list.data && list.data.familyMoney.length > 0 && (
@@ -400,7 +407,6 @@ export function FamilySpendingPage() {
 					entries={list.data.familyMoney}
 					held={list.data.heldForFamily}
 					write={write}
-					done={reset}
 				/>
 			)}
 		</div>

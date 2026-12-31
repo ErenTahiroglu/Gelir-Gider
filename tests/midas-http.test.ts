@@ -104,6 +104,7 @@ describe("Midas Product HTTP Surface (Checkpoint 7B.7)", () => {
 				ledgerAccountId: LEDGER_ACCOUNT_ID,
 				currency: "TRY",
 				physicalBalance: "10000.00",
+				familyMoneyHeld: "0.00",
 				totalEarmarked: "4000.00",
 				unallocatedBalance: "6000.00",
 				buckets: [

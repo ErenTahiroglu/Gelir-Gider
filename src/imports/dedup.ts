@@ -11,6 +11,7 @@ import {
 	importExternalIdentityClaims,
 } from "../db/schema/imports";
 import { incomeReceiptRevisions, incomeReceipts } from "../db/schema/income";
+import { familyMoneyOf } from "../family-consumption/family-money-read";
 import type {
 	NormalizedCardPurchasePayload,
 	NormalizedImportRow,
@@ -299,6 +300,22 @@ export async function analyzeDuplicatesAgainstDb(
 								candidateType: "INCOME_RECEIPT",
 								candidateId: rec.id,
 								reasonCode: "SAME_INCOME_SOURCE_DATE_AMOUNT",
+							});
+						}
+					}
+					// Money that came for the family is no income of the owner.
+					for (const entry of await familyMoneyOf(tx, userId)) {
+						if (
+							entry.kind === "REPAYMENT" &&
+							entry.assetAccountId === incPayload.destinationAccountId &&
+							entry.occurredOn === targetDateStr &&
+							entry.amount === incPayload.amount
+						) {
+							candidates.push({
+								rowOrdinal: r.rowOrdinal,
+								candidateType: "FAMILY_MONEY",
+								candidateId: entry.entryId,
+								reasonCode: "SAME_ACCOUNT_DATE_AMOUNT",
 							});
 						}
 					}

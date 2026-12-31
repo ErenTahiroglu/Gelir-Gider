@@ -17,6 +17,12 @@ import type {
 	CreditCardStatus,
 } from "../src/db/schema/credit-cards";
 
+// These tests script every query; this owner holds no money of the family.
+vi.mock("../src/family-consumption/family-money-read", async (original) => ({
+	...(await original<object>()),
+	familyMoneyIn: async () => 0n,
+}));
+
 describe("CreditCardError", () => {
 	it("has correct name and code", () => {
 		const err = new CreditCardError("CREDIT_CARD_NOT_FOUND", "not found");

@@ -688,7 +688,10 @@ export function ImportRowResolver({
 													Benzer Kayıt Adayları:
 												</span>
 												{row.duplicateCandidates.map((cand) => {
-													const isImportRowCandidate =
+													const isFamilyMoney =
+														cand.candidateType === "FAMILY_MONEY";
+													const cannotLink =
+														isFamilyMoney ||
 														cand.candidateType === "IMPORT_ROW";
 													return (
 														<button
@@ -700,7 +703,7 @@ export function ImportRowResolver({
 																	: ""
 															}`}
 															onClick={() => {
-																if (!isImportRowCandidate) {
+																if (!cannotLink) {
 																	setSelectedCandidateId(cand.candidateId);
 																	setSelectedCandidateType(
 																		cand.candidateType as
@@ -711,7 +714,7 @@ export function ImportRowResolver({
 															}}
 															disabled={
 																isNetworkUncertain ||
-																isImportRowCandidate ||
+																cannotLink ||
 																resolveMutation.isPending
 															}
 															data-testid={`candidate-${cand.candidateId}`}
@@ -722,17 +725,20 @@ export function ImportRowResolver({
 																		? "Mevcut Kart Harcaması"
 																		: cand.candidateType === "INCOME_RECEIPT"
 																			? "Mevcut Gelir Tahsilatı"
-																			: "Aynı Dosyadaki Başka Bir Satır"}
+																			: isFamilyMoney
+																				? "Aileye Ait Geri Ödeme"
+																				: "Aynı Dosyadaki Başka Bir Satır"}
 																</span>
 																<span className="candidate-reason">
 																	{cand.reasonCode}
 																</span>
 															</div>
 
-															{isImportRowCandidate ? (
+															{cannotLink ? (
 																<p className="candidate-note">
-																	Aynı dosyada benzer bir satır var. Önce o
-																	satırın kararını tamamlayın.
+																	{isFamilyMoney
+																		? "Bu para aileye ait geri ödeme olarak kayıtlı; geliriniz değil. Aynı paraysa satırı atlayın."
+																		: "Aynı dosyada benzer bir satır var. Önce o satırın kararını tamamlayın."}
 																</p>
 															) : (
 																<span className="candidate-id">

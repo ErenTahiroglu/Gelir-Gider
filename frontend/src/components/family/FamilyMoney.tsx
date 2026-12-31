@@ -242,19 +242,16 @@ export function FamilyMoneyEntries({
 	entries,
 	held,
 	write,
-	done,
 }: {
 	entries: FamilyMoneyEntry[];
 	held: string;
 	write: Write;
-	done: () => void;
 }) {
 	const [giving, setGiving] = useState(false);
 	const [undoing, setUndoing] = useState<string | null>(null);
 	const finish = () => {
 		setGiving(false);
 		setUndoing(null);
-		done();
 	};
 	return (
 		<section aria-labelledby="family-money">

@@ -135,16 +135,25 @@ eq(await run(next(7)), [0, 0, 0], "nothing in the report changes: no version");
 
 console.log("-- a report of an older form");
 await pg.exec("alter table budget_v3_reports disable trigger user");
-const old = { ...first, model: "period-report-1" };
-await pg.query(
-	"update budget_v3_reports set report_json = $1, report_fingerprint = $2",
-	[
-		JSON.stringify(old),
-		createHash("sha256").update(canonicalJsonStringify(old)).digest("hex"),
-	],
-);
+const storeAs = (report: unknown) =>
+	pg.query(
+		"update budget_v3_reports set report_json = $1, report_fingerprint = $2",
+		[
+			JSON.stringify(report),
+			createHash("sha256").update(canonicalJsonStringify(report)).digest("hex"),
+		],
+	);
+await storeAs({
+	...first,
+	model: "period-report-2",
+	familyCoverage: { ...first.familyCoverage, firstRecordedDay: null },
+});
+eq(await run(next(8, 9)), [0, 0, 0], "is kept when a reader sees the same");
+const { familyCoverage: _, ...firstForm } = first;
+await storeAs({ ...firstForm, model: "period-report-1" });
+await pg.exec("delete from budget_v3_report_checks where check_day > '2000-01-01'".replace("delete", "alter table budget_v3_report_checks disable trigger user; delete"));
 await pg.exec("alter table budget_v3_reports enable trigger user");
-eq(await run(next(8)), [0, 1, 0], "gets a new version");
+eq(await run(next(8)), [0, 1, 0], "gets a new version when it says less");
 eq(
 	(await stored()).map((r) => r.supersede_reason),
 	[null, "REPORT_FORMAT_CHANGED"],
@@ -192,5 +201,14 @@ eq(await attempts(), 5, "after five tries it waits for the next day");
 await pg.exec(`alter table hidden_for_test rename to ${name}`);
 eq(await run(next(11)), [0, 0, 0], "a good check a day later");
 eq(await failures(), [], "takes the warning away");
+
+console.log("-- a report that leaves the checked weeks while it fails");
+await pg.exec(`alter table ${name} rename to hidden_for_test`);
+eq(await run(next(64)), [0, 0, 1], "fails on one of its last days");
+eq(await run(next(68)), [0, 0, 1], "is still tried after them");
+eq((await failures()).length, 1, "so the warning stays true");
+await pg.exec(`alter table hidden_for_test rename to ${name}`);
+await run(next(69));
+eq(await failures(), [], "until one check is good");
 
 await finish(close);

@@ -56,6 +56,7 @@ export const IMPORT_DUPLICATE_CANDIDATE_TYPES = [
 	"IMPORT_ROW",
 	"CREDIT_CARD_PURCHASE",
 	"INCOME_RECEIPT",
+	"FAMILY_MONEY",
 ] as const;
 export type ImportDuplicateCandidateType =
 	(typeof IMPORT_DUPLICATE_CANDIDATE_TYPES)[number];
@@ -64,6 +65,7 @@ export const IMPORT_DUPLICATE_REASON_CODES = [
 	"SAME_CARD_DATE_AMOUNT",
 	"SAME_CARD_DATE_AMOUNT_MERCHANT",
 	"SAME_INCOME_SOURCE_DATE_AMOUNT",
+	"SAME_ACCOUNT_DATE_AMOUNT",
 	"SAME_BATCH_SEMANTICS",
 ] as const;
 export type ImportDuplicateReasonCode =
@@ -368,7 +370,7 @@ export const importDuplicateCandidates = pgTable(
 		),
 		check(
 			"import_duplicate_candidates_type_check",
-			sql`${table.candidateType} IN ('IMPORT_ROW', 'CREDIT_CARD_PURCHASE', 'INCOME_RECEIPT')`,
+			sql`${table.candidateType} IN ('IMPORT_ROW', 'CREDIT_CARD_PURCHASE', 'INCOME_RECEIPT', 'FAMILY_MONEY')`,
 		),
 		check(
 			"import_duplicate_candidates_id_check",
@@ -376,7 +378,7 @@ export const importDuplicateCandidates = pgTable(
 		),
 		check(
 			"import_duplicate_candidates_reason_check",
-			sql`${table.reasonCode} IN ('SAME_CARD_DATE_AMOUNT', 'SAME_CARD_DATE_AMOUNT_MERCHANT', 'SAME_INCOME_SOURCE_DATE_AMOUNT', 'SAME_BATCH_SEMANTICS')`,
+			sql`${table.reasonCode} IN ('SAME_CARD_DATE_AMOUNT', 'SAME_CARD_DATE_AMOUNT_MERCHANT', 'SAME_INCOME_SOURCE_DATE_AMOUNT', 'SAME_ACCOUNT_DATE_AMOUNT', 'SAME_BATCH_SEMANTICS')`,
 		),
 	],
 );

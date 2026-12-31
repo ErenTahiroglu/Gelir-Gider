@@ -959,6 +959,7 @@ describe("Credit Card Statement Payment & Reopen Domain Unit Tests", () => {
 				ledgerAccountId: "midas-ledger-account",
 				currency: "TRY",
 				physicalBalance: "8000.00",
+				familyMoneyHeld: "0.00",
 				totalEarmarked: "5000.00",
 				unallocatedBalance: "3000.00",
 				buckets: [

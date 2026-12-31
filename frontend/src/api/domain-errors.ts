@@ -34,8 +34,11 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_MONEY_INVALID_INPUT: "Geri ödeme bilgileri geçersiz.",
 	FAMILY_MONEY_NOT_FOUND: "Kayıt bulunamadı.",
 	FAMILY_MONEY_EXCEEDS_PURCHASE: "Tutar, harcamanın kalanından fazla.",
-	FAMILY_MONEY_NOT_HELD:
-		"Bu kadar aile parası sizde görünmüyor. Paranın aileye verildiği kaydı önce geri alın.",
+	FAMILY_MONEY_NOT_HELD: "Tutar, o gün sizde duran aile parasından fazla.",
+	FAMILY_MONEY_ALREADY_PASSED_ON:
+		"Bu paranın aileye verildiği kaydı önce geri alın.",
+	FAMILY_MONEY_ACCOUNT_SHORT:
+		"Hesaptaki serbest bakiye yetmiyor. Ayrılmış bir tutarı serbest bırakın veya başka hesap seçin.",
 	FAMILY_MONEY_ALREADY_VOID: "Bu kayıt zaten geri alınmış.",
 	FAMILY_MONEY_REVISION_CONFLICT:
 		"Kayıt başka bir yerde değişmiş. Listeyi yenileyip tekrar deneyin.",

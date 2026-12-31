@@ -57,6 +57,10 @@ function open(records: unknown[] = [], familyMoney: unknown[] = []) {
 		familyMoney,
 		heldForFamily: familyMoney.length ? "30.00" : "0.00",
 	} as never);
+	openPage();
+}
+
+function openPage() {
 	render(
 		<QueryClientProvider
 			client={
@@ -292,6 +296,29 @@ describe("family-paid spending page", () => {
 				expect.any(String),
 			),
 		);
+	});
+
+	it("does not say there is no record above a purchase for someone else", async () => {
+		vi.mocked(familyApi.fetchFamilySpending).mockResolvedValue({
+			records: [forFriend],
+			coverageStartDate: null,
+			familyMoney: [],
+			heldForFamily: "0.00",
+		} as never);
+		openPage();
+		expect(
+			await screen.findByText(/Sizin için kayıtlı harcama yok/),
+		).toBeInTheDocument();
+		expect(screen.queryByText(/Henüz kayıt yok/)).toBeNull();
+	});
+
+	it("keeps a half-typed purchase when a repayment form is closed", async () => {
+		open([forFriend]);
+		await fill("10");
+		fireEvent.click(screen.getByRole("button", { name: /Geri ödeme ekle/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Vazgeç" }));
+		expect(screen.queryByLabelText("Geri ödenen tutar (TL)")).toBeNull();
+		expect(screen.getByLabelText("Tutar (TL)")).toHaveValue("10");
 	});
 
 	it("shows money held for the family and hands it over", async () => {

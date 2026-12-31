@@ -242,6 +242,12 @@ export function MidasPage() {
 						<span className="metric-hint text-muted">
 							Yeni hedeflere veya rezervlere aktarılabilir
 						</span>
+						{Number(liquidity.familyMoneyHeld ?? 0) > 0 && (
+							<span className="metric-hint text-muted">
+								Aileye ait {formatMoneyToTry(liquidity.familyMoneyHeld ?? "0")}{" "}
+								düşüldü
+							</span>
+						)}
 					</div>
 				</div>
 			</div>

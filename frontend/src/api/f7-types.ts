@@ -30,6 +30,8 @@ export interface MidasLiquidityProductDto {
 	currency: string;
 	physicalBalance: string;
 	totalEarmarked: string;
+	/** Belongs to the family: neither earmarked nor free. */
+	familyMoneyHeld?: string;
 	unallocatedBalance: string;
 	buckets: MidasBucketProductDto[];
 }

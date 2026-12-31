@@ -25,9 +25,11 @@ import {
 	USER_VOID_REASON_CODE,
 } from "../transactions/product-read-v2";
 import {
+	FAMILY_MONEY_ACCOUNT,
 	type FamilyMoneyRow,
 	familyMoneyOf,
 	heldOf,
+	neverShort,
 	repaidOf,
 	toFamilyMoney,
 } from "./family-money-read";
@@ -38,7 +40,6 @@ import {
 	locked,
 } from "./service";
 
-const HELD_ACCOUNT = "FAMILY_MONEY_HELD";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const invalid = () =>
@@ -201,7 +202,7 @@ async function post(
 	const held = await ensureDeterministicLedgerAccountInTransaction({
 		tx,
 		userId,
-		code: HELD_ACCOUNT,
+		code: FAMILY_MONEY_ACCOUNT,
 		name: "Family money held",
 		accountType: "LIABILITY",
 	});
@@ -247,6 +248,20 @@ async function post(
 	return transactionId;
 }
 
+/** The database keeps the pools of the Midas account covered (0021). */
+async function orShort<T>(work: () => Promise<T>) {
+	try {
+		return await work();
+	} catch (err) {
+		for (let e = err; e instanceof Error; e = e.cause) {
+			if (e.message.includes("Midas cross-ledger solvency violation")) {
+				throw conflict("FAMILY_MONEY_ACCOUNT_SHORT");
+			}
+		}
+		throw err;
+	}
+}
+
 function assertKey(key: string) {
 	if (!key.trim() || key.length > 128) throw invalid();
 }
@@ -273,26 +288,36 @@ export async function recordFamilyMoney(
 		if (fields.kind === "REPAYMENT") {
 			const open = await openAmount(tx, userId, fields.consumptionId, money);
 			if (amount > open) throw conflict("FAMILY_MONEY_EXCEEDS_PURCHASE");
-		} else if (amount > heldOf(money)) {
-			throw conflict("FAMILY_MONEY_NOT_HELD");
 		}
 		const entryId = crypto.randomUUID();
+		const next = {
+			...fields,
+			entryId,
+			userId,
+			revisionNo: 1,
+			operation: "CREATE",
+			idempotencyKey: input.idempotencyKey,
+			revisionFingerprint,
+		};
+		if (
+			fields.kind === "HANDOVER" &&
+			(amount > heldOf(money) ||
+				!neverShort([
+					...money,
+					{ ...next, createdAt: new Date() } as FamilyMoneyRow,
+				]))
+		) {
+			throw conflict("FAMILY_MONEY_NOT_HELD");
+		}
 		const { assetAccountId } = fields;
 		const transactionId = assetAccountId
-			? await post(tx, userId, { ...fields, assetAccountId }, entryId, today)
+			? await orShort(() =>
+					post(tx, userId, { ...fields, assetAccountId }, entryId, today),
+				)
 			: null;
 		const [row] = await tx
 			.insert(revisions)
-			.values({
-				...fields,
-				entryId,
-				userId,
-				revisionNo: 1,
-				operation: "CREATE",
-				transactionId,
-				idempotencyKey: input.idempotencyKey,
-				revisionFingerprint,
-			})
+			.values({ ...next, transactionId })
 			.returning();
 		if (!row) throw new Error("family money insert returned no row");
 		return { ...toFamilyMoney(row), idempotentReplay: false };
@@ -337,21 +362,22 @@ export async function voidFamilyMoney(
 			(other) => other.entryId !== row.entryId,
 		);
 		// It was passed on: that entry must be withdrawn first.
-		if (heldOf(rest) < 0n) throw conflict("FAMILY_MONEY_NOT_HELD");
-		if (row.transactionId) {
-			await voidCanonicalTransactionWithLedgerInTransaction({
-				tx,
-				userId,
-				transactionId: row.transactionId,
-				expectedRevisionNo: 1,
-				idempotencyKey: `family-money-void:${row.entryId}`,
-				reasonCode: USER_VOID_REASON_CODE,
-				reasonNote: null,
-				source: {
-					type: PRODUCT_HTTP_SOURCE_TYPE,
-					ref: `family-money-void:${row.entryId}`,
-				},
-			});
+		if (!neverShort(rest)) throw conflict("FAMILY_MONEY_ALREADY_PASSED_ON");
+		const { transactionId } = row;
+		if (transactionId) {
+			const ref = `family-money-void:${row.entryId}`;
+			await orShort(() =>
+				voidCanonicalTransactionWithLedgerInTransaction({
+					tx,
+					userId,
+					transactionId,
+					expectedRevisionNo: 1,
+					idempotencyKey: ref,
+					reasonCode: USER_VOID_REASON_CODE,
+					reasonNote: null,
+					source: { type: PRODUCT_HTTP_SOURCE_TYPE, ref },
+				}),
+			);
 		}
 		const { id: _id, createdAt: _createdAt, ...copied } = row;
 		const [written] = await tx

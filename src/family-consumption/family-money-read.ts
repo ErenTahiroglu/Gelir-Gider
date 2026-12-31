@@ -1,9 +1,16 @@
 /** Family money on record (DEC-3P): what was repaid and what the owner holds. */
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { DatabaseOrTransaction } from "../db/client";
 import { familyMoneyRevisions as revisions } from "../db/schema/family-consumption";
-import { parsePositiveMoneyString } from "../ledger/money";
+import { journalEntries, journalLines } from "../db/schema/ledger";
+import {
+	parsePositiveMoneyString,
+	parseSignedAggregateMoneyString,
+} from "../ledger/money";
 import { currentRevisions, recordedBefore } from "../lib/current-revisions";
+
+/** The liability account of the money that the owner holds. */
+export const FAMILY_MONEY_ACCOUNT = "FAMILY_MONEY_HELD";
 
 export type FamilyMoneyRow = typeof revisions.$inferSelect;
 
@@ -53,28 +60,88 @@ const signed = (row: FamilyMoneyRow) =>
 export const heldOf = (rows: FamilyMoneyRow[]) =>
 	rows.filter(onOwnerAccount).reduce((total, row) => total + signed(row), 0n);
 
+/** By day; on one day money comes before it goes. */
+const byDay = (a: FamilyMoneyRow, b: FamilyMoneyRow) =>
+	a.occurredOn.localeCompare(b.occurredOn) ||
+	Number(a.kind === "HANDOVER") - Number(b.kind === "HANDOVER") ||
+	a.createdAt.getTime() - b.createdAt.getTime();
+
+/** On no day more was passed on than had been received by then. */
+export function neverShort(rows: FamilyMoneyRow[]) {
+	let held = 0n;
+	return rows
+		.filter(onOwnerAccount)
+		.sort(byDay)
+		.every((row) => {
+			held += signed(row);
+			return held >= 0n;
+		});
+}
+
 /**
- * The part of the held money that the counted accounts must cover. An account
- * that is not counted covers what it received, as long as the money is still
- * there; all the rest comes from the counted ones.
+ * The part of the held money that the counted accounts must cover. Money that
+ * is passed on is taken from its own account first, then from the others that
+ * are not counted. What is left on such an account covers itself as long as
+ * the balance is there; all the rest comes from the counted accounts.
  */
-export async function heldInCounted(
-	rows: FamilyMoneyRow[],
+export async function familyMoneyIn(
+	db: DatabaseOrTransaction,
+	userId: string,
 	counted: ReadonlySet<string>,
-	balanceOf: (accountId: string) => Promise<bigint>,
 ) {
-	let held = heldOf(rows);
-	const elsewhere = new Map<string, bigint>();
+	const rows = (await familyMoneyOf(db, userId))
+		.filter(onOwnerAccount)
+		.sort(
+			(a, b) =>
+				a.occurredOn.localeCompare(b.occurredOn) ||
+				a.createdAt.getTime() - b.createdAt.getTime(),
+		);
+	// Passed on before the receipt of the same day was recorded.
+	let ahead = 0n;
+	const left = new Map<string, bigint>();
+	const take = (id: string, most: bigint) => {
+		const part = left.get(id) ?? 0n;
+		const taken = part < most ? part : most;
+		left.set(id, part - taken);
+		return most - taken;
+	};
 	for (const row of rows) {
-		const id = row.assetAccountId;
-		if (id && !counted.has(id)) {
-			elsewhere.set(id, (elsewhere.get(id) ?? 0n) + signed(row));
+		const own = row.assetAccountId as string;
+		if (row.kind !== "HANDOVER") {
+			left.set(own, (left.get(own) ?? 0n) + cents(row));
+			ahead = take(own, ahead);
+			continue;
 		}
+		let rest = take(own, cents(row));
+		const others = [...left.keys()].sort(
+			(a, b) => Number(counted.has(a)) - Number(counted.has(b)),
+		);
+		for (const id of others) rest = take(id, rest);
+		ahead += rest;
 	}
-	for (const [id, received] of elsewhere) {
-		const balance = await balanceOf(id);
-		const there = balance < received ? balance : received;
+	let held = 0n;
+	for (const [id, part] of left) {
+		if (part === 0n) continue;
+		held += part;
+		if (counted.has(id)) continue;
+		const [row] = await db
+			.select({
+				balance: sql<string>`COALESCE(SUM(${journalLines.debit}) - SUM(${journalLines.credit}), 0)::text`,
+			})
+			.from(journalLines)
+			.innerJoin(
+				journalEntries,
+				eq(journalEntries.id, journalLines.journalEntryId),
+			)
+			.where(
+				and(
+					eq(journalLines.accountId, id),
+					eq(journalEntries.status, "POSTED"),
+				),
+			);
+		const balance = parseSignedAggregateMoneyString(row?.balance ?? "0").cents;
+		const there = balance < part ? balance : part;
 		if (there > 0n) held -= there;
 	}
-	return held > 0n ? held : 0n;
+	return held;
 }

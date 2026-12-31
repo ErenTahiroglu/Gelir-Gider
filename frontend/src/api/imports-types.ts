@@ -23,12 +23,14 @@ export type ImportRowStatus =
 export type ImportDuplicateCandidateType =
 	| "IMPORT_ROW"
 	| "CREDIT_CARD_PURCHASE"
-	| "INCOME_RECEIPT";
+	| "INCOME_RECEIPT"
+	| "FAMILY_MONEY";
 
 export type ImportDuplicateReasonCode =
 	| "SAME_CARD_DATE_AMOUNT"
 	| "SAME_CARD_DATE_AMOUNT_MERCHANT"
 	| "SAME_INCOME_SOURCE_DATE_AMOUNT"
+	| "SAME_ACCOUNT_DATE_AMOUNT"
 	| "SAME_BATCH_SEMANTICS";
 
 export type ImportResultKind =

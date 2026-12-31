@@ -215,6 +215,10 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_MONEY_NOT_FOUND: "Family money entry or purchase not found",
 	FAMILY_MONEY_EXCEEDS_PURCHASE: "More than the open part of the purchase",
 	FAMILY_MONEY_NOT_HELD: "More than the family money that is held",
+	FAMILY_MONEY_ALREADY_PASSED_ON:
+		"The money was handed over; withdraw that entry first",
+	FAMILY_MONEY_ACCOUNT_SHORT:
+		"The free balance of the account is less than the amount",
 	FAMILY_MONEY_ALREADY_VOID: "Family money entry is already withdrawn",
 	FAMILY_MONEY_REVISION_CONFLICT: "Family money entry revision is stale",
 	FAMILY_MONEY_IDEMPOTENCY_CONFLICT: "Idempotency key was used with other data",

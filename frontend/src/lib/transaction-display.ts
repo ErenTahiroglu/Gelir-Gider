@@ -38,6 +38,14 @@ const KNOWN_KIND_LABELS: Record<string, string> = {
 	CREDIT_CARD_REFUND: "İade",
 	BANK_TRANSFER: "Banka Transferi",
 	SALARY_INCOME: "Maaş Geliri",
+	FAMILY_MONEY_RECEIVED: "Aile parası",
+	FAMILY_MONEY_HANDED_OVER: "Aile parası",
+};
+
+/** A direction in words: this money is neither income nor expense. */
+const KNOWN_KIND_TITLES: Record<string, string> = {
+	FAMILY_MONEY_RECEIVED: "Aileye ait geri ödeme (geldi)",
+	FAMILY_MONEY_HANDED_OVER: "Aileye ait para (verildi)",
 };
 
 export function getTransactionDisplayModel(transaction: {
@@ -101,6 +109,7 @@ export function getTransactionDisplayModel(transaction: {
 		getString("merchant") ??
 		getString("description") ??
 		getString("title") ??
+		KNOWN_KIND_TITLES[transaction.kind] ??
 		typeLabel;
 
 	const subtitle =

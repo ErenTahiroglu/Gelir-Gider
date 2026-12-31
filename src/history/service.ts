@@ -12,6 +12,7 @@ import {
 	journalLines,
 	ledgerAccounts,
 } from "../db/schema/ledger";
+import { FAMILY_MONEY_ACCOUNT } from "../family-consumption/family-money-read";
 import {
 	canonicalJsonStringify,
 	computeSha256Hex,
@@ -223,21 +224,30 @@ export async function listHistoryAccounts(db: Database, userId: string) {
 		)
 		.where(eq(journalEntries.userId, userId))
 		.groupBy(journalLines.accountId);
-	return accounts
-		.filter((a) => ["ASSET", "LIABILITY"].includes(a.accountType))
-		.map((account) => {
-			const latest = set.filter((c) => c.accountId === account.id).at(-1);
-			const first = firstEntries.find((e) => e.accountId === account.id)?.first;
-			return {
-				accountId: account.id,
-				name: account.name,
-				cutoverDate: latest?.cutoverDate ?? null,
-				cutoverRevisionNo: latest?.revisionNo ?? 0,
-				suggestedCutoverDate: first
-					? getIstanbulCalendarDate(new Date(first))
-					: today(),
-			};
-		});
+	return (
+		accounts
+			// The debt to the family is no account of a bank.
+			.filter(
+				(a) =>
+					["ASSET", "LIABILITY"].includes(a.accountType) &&
+					a.code !== FAMILY_MONEY_ACCOUNT,
+			)
+			.map((account) => {
+				const latest = set.filter((c) => c.accountId === account.id).at(-1);
+				const first = firstEntries.find(
+					(e) => e.accountId === account.id,
+				)?.first;
+				return {
+					accountId: account.id,
+					name: account.name,
+					cutoverDate: latest?.cutoverDate ?? null,
+					cutoverRevisionNo: latest?.revisionNo ?? 0,
+					suggestedCutoverDate: first
+						? getIstanbulCalendarDate(new Date(first))
+						: today(),
+				};
+			})
+	);
 }
 
 export async function addHistoryBatch(

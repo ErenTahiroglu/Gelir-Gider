@@ -28,6 +28,7 @@ export interface MidasLiquidityProductDto {
 	currency: string;
 	physicalBalance: string;
 	totalEarmarked: string;
+	familyMoneyHeld: string;
 	unallocatedBalance: string;
 	buckets: MidasBucketProductDto[];
 }
@@ -57,6 +58,7 @@ export function toMidasLiquidityProductDto(
 		currency: model.currency,
 		physicalBalance: model.physicalBalance,
 		totalEarmarked: model.totalEarmarked,
+		familyMoneyHeld: model.familyMoneyHeld,
 		unallocatedBalance: model.unallocatedBalance,
 		buckets: model.buckets.map((b) => ({
 			bucketId: b.bucketId,

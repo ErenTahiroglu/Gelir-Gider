@@ -105,4 +105,18 @@ describe("Heterogeneous Transaction Payload Safety — F3", () => {
 		expect(display.typeLabel).toBe("Diğer İşlem");
 		expect(display.isVoided).toBe(false);
 	});
+
+	it.each([
+		["FAMILY_MONEY_RECEIVED", "Aileye ait geri ödeme (geldi)"],
+		["FAMILY_MONEY_HANDED_OVER", "Aileye ait para (verildi)"],
+	])("names %s and does not colour it as income or expense", (kind, title) => {
+		const display = getTransactionDisplayModel({
+			kind,
+			status: "ACTIVE",
+			payload: { amount: "300.00", assetAccountId: "a" },
+		});
+		expect(display.title).toBe(title);
+		expect(display.typeLabel).toBe("Aile parası");
+		expect(display.amountTone).toBe("neutral");
+	});
 });

@@ -23,10 +23,7 @@ import {
 	personSettlementRevisions,
 	personSettlements,
 } from "../db/schema";
-import {
-	familyMoneyOf,
-	heldInCounted,
-} from "../family-consumption/family-money-read";
+import { familyMoneyIn } from "../family-consumption/family-money-read";
 import { listIncomeEntitlements } from "../income/entitlements";
 import { listIncomeReceipts } from "../income/receipts";
 import { getMonthlyReferenceIncome } from "../income/reference";
@@ -232,16 +229,6 @@ async function unbilledByCardOf(
 	}
 	return { byCard, exceeds };
 }
-
-/** Money of the family that the counted accounts must cover (DEC-3P). */
-const familyMoneyIn = async (
-	tx: DatabaseTransaction,
-	userId: string,
-	counted: ReadonlySet<string>,
-) =>
-	heldInCounted(await familyMoneyOf(tx, userId), counted, (id) =>
-		assetBalance(tx, id),
-	);
 
 /** Money on the account that is set aside for something other than a card. */
 function earmarksOf(

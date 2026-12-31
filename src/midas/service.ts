@@ -14,6 +14,7 @@ import {
 	midasBuckets,
 	SINGLETON_BUCKET_TYPES,
 } from "../db/schema/midas";
+import { familyMoneyIn } from "../family-consumption/family-money-read";
 import {
 	formatSignedCentsToMoney,
 	parseMoneyString,
@@ -136,6 +137,8 @@ export interface MidasLiquidityState {
 	currency: string;
 	physicalBalance: string;
 	totalEarmarked: string;
+	/** Belongs to the family (DEC-3P): neither earmarked nor free. */
+	familyMoneyHeld: string;
 	unallocatedBalance: string;
 	buckets: MidasLiquidityBucketState[];
 }
@@ -1002,10 +1005,17 @@ export async function createMidasAllocationTransferInTransaction({
 		deltaCents = -parsedAmount.cents; // Releasing money back to unallocated
 	}
 
-	const resultingEarmarkedCents = currentEarmarkedCents + deltaCents;
-
-	if (resultingEarmarkedCents > physicalBalanceCents) {
-		const unallocatedCents = physicalBalanceCents - currentEarmarkedCents;
+	const unallocatedCents =
+		deltaCents > 0n
+			? physicalBalanceCents -
+				currentEarmarkedCents -
+				(await familyMoneyIn(
+					tx,
+					trimmedUserId,
+					new Set([lockedMidasIdentity.ledgerAccountId]),
+				))
+			: 0n;
+	if (deltaCents > 0n && deltaCents > unallocatedCents) {
 		throw new MidasError(
 			"MIDAS_INSUFFICIENT_FREE_BALANCE",
 			`Insufficient unallocated liquidity. Available unallocated: ${formatSignedCentsToMoney(unallocatedCents)}, requested: ${parsedAmount.normalized}`,
@@ -1618,7 +1628,14 @@ export async function getMidasLiquidityStateInTransaction({
 		);
 	}
 
-	const unallocatedCents = physicalBalanceCents - totalEarmarkedCents;
+	const familyMoneyCents = await familyMoneyIn(
+		tx,
+		userId,
+		new Set([account.ledgerAccountId]),
+	);
+	const freeCents =
+		physicalBalanceCents - totalEarmarkedCents - familyMoneyCents;
+	const unallocatedCents = freeCents > 0n ? freeCents : 0n;
 
 	return {
 		midasAccountId: account.id,
@@ -1626,6 +1643,7 @@ export async function getMidasLiquidityStateInTransaction({
 		currency: ledgerAcc.currency,
 		physicalBalance: formatSignedCentsToMoney(physicalBalanceCents),
 		totalEarmarked: formatSignedCentsToMoney(totalEarmarkedCents),
+		familyMoneyHeld: formatSignedCentsToMoney(familyMoneyCents),
 		unallocatedBalance: formatSignedCentsToMoney(unallocatedCents),
 		buckets: bucketStates,
 	};
