@@ -1583,8 +1583,6 @@
 
 .radio-option input[type="radio"] {
   accent-color: var(--color-primary-600);
-  width: 18px;
-  height: 18px;
 }
 
 /* Form Actions */

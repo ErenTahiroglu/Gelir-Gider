@@ -1,0 +1,215 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { authenticateOrUnlock } from "./helpers/auth";
+import { attachVirtualAuthenticator } from "./helpers/virtual-webauthn";
+
+// A full page load locks the app; unlock with the same virtual passkey.
+async function load(page: Page, path: string) {
+	await page.goto(path);
+	await page.getByTestId("unlock-passkey-button").click();
+}
+
+/** The page is complete, has no accessibility violation and fits the screen. */
+async function audit(page: Page, name: string) {
+	await page.waitForLoadState("networkidle");
+	await expect(page.getByText("Okunuyor…")).toHaveCount(0);
+	const { violations } = await new AxeBuilder({ page })
+		.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+		.analyze();
+	expect(
+		violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join()}`),
+		name,
+	).toEqual([]);
+	const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+		scrollWidth: document.documentElement.scrollWidth,
+		clientWidth: document.documentElement.clientWidth,
+	}));
+	expect(scrollWidth, `${name} fits the screen`).toBeLessThanOrEqual(
+		clientWidth,
+	);
+}
+
+/** The month before this one in Istanbul, in which everything happens. */
+const month = (() => {
+	const now = new Date(Date.now() + 3 * 3_600_000);
+	return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+		.toISOString()
+		.slice(0, 7);
+})();
+
+test.use({ actionTimeout: 10_000 });
+
+test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", () => {
+	test("records a month on the screens and closes it with four figures", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		const errors: string[] = [];
+		page.on("pageerror", (err) => errors.push(err.message));
+		page.on("response", (res) => {
+			if (res.status() >= 500) errors.push(`${res.status()} ${res.url()}`);
+		});
+		await attachVirtualAuthenticator(page);
+		await authenticateOrUnlock(page);
+		await audit(page, "empty dashboard");
+
+		// --- an account, and what it held at the start
+		await load(page, "/income/receipts/new");
+		await page.getByRole("button", { name: "Hesap Oluştur" }).click();
+		await page.locator("#provision-code").fill("ANA_HESAP");
+		await page.locator("#provision-name").fill("Ana Hesap");
+		await page.getByTestId("btn-create-account-submit").click();
+		await expect(page.locator("#provision-code")).toBeHidden();
+
+		await load(page, "/midas");
+		const own = page.getByRole("region", { name: "Hesaplarım arası kayıt" });
+		await own.getByLabel("Kayıt türü").selectOption("OPENING");
+		await own.getByLabel("Hangi hesap").selectOption({ label: "Ana Hesap" });
+		await own.getByLabel("Tarih").fill(`${month}-01`);
+		await own.getByLabel("Gün başındaki bakiye (TL)").fill("10.000,00");
+		await own.getByRole("button", { name: "Kaydet" }).click();
+		await expect(own.getByRole("listitem")).toContainText("10.000,00");
+		await audit(page, "own money");
+
+		// --- income of the owner
+		await load(page, "/income/sources/new");
+		await page.locator("#source-code").fill("BURS");
+		await page.locator("#source-name").fill("Burs");
+		await page.getByRole("button", { name: /Hesab[ıi]? Oluştur/ }).click();
+		await page.locator("#provision-code").fill("BURS_GELIRI");
+		await page.locator("#provision-name").fill("Burs Geliri");
+		await page.getByTestId("btn-create-account-submit").click();
+		await expect(page.locator("#provision-code")).toHaveCount(0);
+		const incomeAccount = page.locator("#source-ledger-account");
+		if ((await incomeAccount.inputValue()) === "") {
+			await incomeAccount.selectOption({ index: 1 });
+		}
+		await page.locator("#source-fixed-amount").fill("1.000,00");
+		await page.locator("#source-active-from").fill(`${month}-01`);
+		await page.getByTestId("btn-submit-source").click();
+		await expect(page.getByTestId("income-page")).toBeVisible();
+		await load(page, "/income/receipts/new");
+		await page.locator("#receipt-source").selectOption({ index: 1 });
+		await page.locator("#receipt-amount").fill("1.000,00");
+		await page
+			.locator("#receipt-destination-account")
+			.selectOption({ index: 1 });
+		await page.locator("#receipt-datetime").fill(`${month}-05T12:00`);
+		await page.getByTestId("btn-submit-receipt").click();
+		await expect(page.getByTestId("receipt-detail-page")).toBeVisible();
+
+		// --- the owner's own purchase
+		await load(page, "/manual-expenses/new");
+		await page.locator("#expense-amount").fill("400,00");
+		await page
+			.getByTestId("expense-account-select")
+			.selectOption(
+				(await page
+					.locator("#expense-account option", { hasText: "Ana Hesap" })
+					.getAttribute("value")) ?? "",
+			);
+		await page
+			.getByTestId("expense-category-select")
+			.selectOption({ index: 1 });
+		await page.getByTestId("class-mandatory").click();
+		await page.getByTestId("expense-date-input").fill(`${month}-10T12:00`);
+		await page.getByTestId("expense-submit-btn").click();
+		await expect(page.getByTestId("expense-submit-btn")).toBeHidden();
+
+		// --- the family pays: once for the owner, once for a friend
+		await load(page, "/family-spending");
+		const family = async (amount: string, forFriend: boolean) => {
+			await page.locator("#family-date").fill(`${month}-12`);
+			await page.locator("#family-amount").fill(amount);
+			await page.locator("#family-category").selectOption({ index: 1 });
+			await page.locator("#family-type").selectOption("MANDATORY_EXPENSE");
+			await page
+				.locator("#family-beneficiary")
+				.selectOption(forFriend ? "OTHER" : "SELF");
+			await page.getByRole("button", { name: "Kaydet", exact: true }).click();
+			await expect(page.getByRole("listitem").filter({ hasText: amount })).toHaveCount(1);
+		};
+		await family("250,00", false);
+		await family("300,00", true);
+		await page.getByRole("button", { name: /^Geri ödeme ekle/ }).click();
+		await page.getByLabel("Geri ödeme tarihi").fill(`${month}-15`);
+		await page.getByLabel("Geri ödenen tutar (TL)").fill("120,00");
+		await page.getByLabel("Nasıl ödendi").selectOption("VIA_OWNER");
+		await page
+			.getByLabel("Hangi hesaba geldi")
+			.selectOption({ label: "Ana Hesap" });
+		await page.getByRole("button", { name: "Geri ödemeyi kaydet" }).click();
+		await expect(page.getByText(/sizde duran para: ₺120,00/)).toBeVisible();
+		await audit(page, "family spending");
+
+		// --- a dated fact that moves no money
+		await load(page, "/income");
+		await page.getByTestId("tab-context").click();
+		await page.locator("#context-dimension").selectOption("LOCATION");
+		await page.locator("#context-date").fill(`${month}-01`);
+		await page.locator("#context-state").selectOption("ACTIVE");
+		await page.locator("#context-note").fill("Örnek Şehir");
+		await page.getByRole("button", { name: "Kaydet", exact: true }).click();
+		await expect(page.getByRole("listitem").filter({ hasText: "Örnek Şehir" })).toBeVisible();
+		await audit(page, "context");
+
+		// --- the plan of this month, and the close of the last one
+		await load(page, "/month-close");
+		const plan = page.getByRole("region", { name: "Ay planı" });
+		await plan.getByLabel("Zorunlu harcama sınırı (TL)").fill("5.000,00");
+		await plan.getByLabel("İsteğe bağlı harcama sınırı (TL)").fill("1.000,00");
+		await plan.getByRole("button", { name: "Kaydet" }).click();
+		await expect(plan.getByText("Kaydedildi.")).toBeVisible();
+
+		const close = page.getByRole("region", { name: "Ay kapanışı" });
+		const live = (name: string) =>
+			close.getByRole("group", { name }).first();
+		await expect(close.getByLabel("Kapanacak ay")).toHaveValue(month);
+		// 1,000 income - 400 own - 250 by the family. Not the friend's 300.
+		await expect(live("Bağımsız denge")).toContainText("₺350,00");
+		// 1,000 + 120 in, 400 out. The family's own payments are not here.
+		await expect(live("Gerçek nakit akışı")).toContainText("₺720,00");
+		// Nobody wrote a plan for that month: no figure, and not a zero.
+		await expect(live("Kullanılmayan bütçe")).toContainText("Bu ay için geçerli değil");
+		await expect(live("Ayrılabilir para")).toBeVisible();
+		await audit(page, "month close");
+		await close
+			.getByLabel("Bu aya ait kendi kayıtlarımın tamamını girdim.")
+			.check();
+		await close
+			.getByLabel("Ailemin benim için ödediği harcamaların tamamını girdim.")
+			.check();
+		await close.getByRole("button", { name: "Ayı kapat" }).click();
+		await expect(close.getByText(/^Kapanış 1 \(/)).toBeVisible();
+
+		// --- a late record changes today's figure, not the sealed one
+		await load(page, "/family-spending");
+		await family("50,00", false);
+		await load(page, "/month-close");
+		await expect(close.getByText(/Kapanıştan sonra kayıtlar değişti/)).toBeVisible();
+		await expect(live("Bağımsız denge")).toContainText("₺300,00");
+		await close.getByText(/^Kapanış 1 \(/).click();
+		await expect(
+			close.getByRole("group", { name: "Bağımsız denge" }).nth(1),
+		).toContainText("₺350,00");
+		await audit(page, "closed month");
+
+		// --- suggestions are answered, and stay answered
+		await load(page, "/suggestions");
+		const today = page.getByRole("region", { name: "Bugünün önerileri" });
+		await expect(today).toBeVisible();
+		await audit(page, "suggestions");
+		const answer = today.getByRole("button", { name: /^Bana uygun değil/ });
+		const before = await answer.count();
+		expect(before).toBeGreaterThan(0);
+		await answer.first().click();
+		await expect(answer).toHaveCount(before - 1);
+		await load(page, "/suggestions");
+		await expect(page.getByText(/^Kenara koyduklarım \(1\)/)).toBeVisible();
+
+		await load(page, "/");
+		await expect(page.getByTestId("dashboard-page")).toBeVisible();
+		await audit(page, "dashboard with records");
+		expect(errors).toEqual([]);
+	});
+});

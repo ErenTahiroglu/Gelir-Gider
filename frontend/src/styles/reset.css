@@ -45,6 +45,15 @@ select {
   color: inherit;
 }
 
+/* WCAG 2.2: a target of at least 24 by 24 pixels. */
+input[type="checkbox"],
+input[type="radio"] {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  vertical-align: middle;
+}
+
 button {
   background: none;
   border: none;
