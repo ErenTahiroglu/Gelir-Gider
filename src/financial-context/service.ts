@@ -58,7 +58,10 @@ export const CONTEXT_DIMENSIONS = [
 ] as const;
 /** These say enough without a note. */
 const SELF_EXPLAINING = new Set(["INCOME_END", "SUPPORT_CEILING", "CURRENCY"]);
-/** Without its last day an ended fact would also vanish from the past. */
+/**
+ * Without its last day an ended fact would also vanish from the past. A new
+ * ceiling fact may say that there is none from its day on.
+ */
 const NEEDS_LAST_DAY = new Set([
 	"EDUCATION",
 	"EMPLOYMENT",
@@ -470,6 +473,14 @@ export async function updateContextFact(
 		) {
 			throw invalid();
 		}
+		if (
+			fields.dimension === "SUPPORT_CEILING" &&
+			fields.state === "ENDED" &&
+			row.state !== "ENDED" &&
+			!fields.untilDate
+		) {
+			throw invalid();
+		}
 		return write(tx, {
 			...fields,
 			// The stored id, not the caller's spelling of it.
@@ -526,10 +537,16 @@ async function factsOf(
 		.from(revisions)
 		.where(eq(revisions.userId, userId))
 		.orderBy(asc(revisions.revisionNo));
+	const written = new Map<string, number>();
+	for (const row of rows) {
+		if (!written.has(row.contextId)) {
+			written.set(row.contextId, row.createdAt.getTime());
+		}
+	}
+	// Of one day the newest fact comes first; a correction makes none newer.
+	const age = (row: ContextRow) => written.get(row.contextId) ?? 0;
 	return currentFacts(recordedBefore(rows, knownUntil)).sort(
-		(a, b) =>
-			b.effectiveDate.localeCompare(a.effectiveDate) ||
-			b.createdAt.getTime() - a.createdAt.getTime(),
+		(a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || age(b) - age(a),
 	);
 }
 
@@ -537,11 +554,19 @@ export async function listContextFacts(db: Database, userId: string) {
 	return { facts: (await factsOf(db, userId)).map(toFact) };
 }
 
+const holds = (row: ContextRow, day: string) =>
+	row.effectiveDate <= day && (row.untilDate === null || row.untilDate >= day);
+
+const nextDay = (day: string) =>
+	new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
+		.toISOString()
+		.slice(0, 10);
+
 /**
  * Confirmed facts that held on some day of a window, without the income ends
  * and the support ceiling, which have readers of their own. A planned fact does
  * not come true by itself, and an ended one held until its last day. Daily life
- * has one currency at a time: a later one replaces the earlier one.
+ * has one currency at a time: a later one replaces the earlier one on its days.
  */
 export async function contextReader(
 	db: DatabaseOrTransaction,
@@ -557,17 +582,26 @@ export async function contextReader(
 				(row.state === "ENDED" && row.untilDate !== null)),
 	);
 	const currencies = facts.filter((row) => row.dimension === "CURRENCY");
+	const replaced = (row: ContextRow, from: string, to: string) => {
+		// Newest first, so the ones before it in the list can replace it.
+		const newer = currencies.slice(0, Math.max(currencies.indexOf(row), 0));
+		const last = row.untilDate && row.untilDate < to ? row.untilDate : to;
+		let day = row.effectiveDate > from ? row.effectiveDate : from;
+		while (day <= last) {
+			const other = newer.find((fact) => holds(fact, day));
+			if (!other) return false;
+			if (other.untilDate === null) return true;
+			day = nextDay(other.untilDate);
+		}
+		return true;
+	};
 	return (from: string, to = from) =>
-		facts.filter((row) => {
-			// Newest first, so the one before it in the list replaced it.
-			const next = currencies[currencies.indexOf(row) - 1];
-			return (
+		facts.filter(
+			(row) =>
 				row.effectiveDate <= to &&
 				(row.untilDate === null || row.untilDate >= from) &&
-				(!next ||
-					(next.effectiveDate > from && next.effectiveDate > row.effectiveDate))
-			);
-		});
+				!replaced(row, from, to),
+		);
 }
 
 export const contextBetween = async (
@@ -642,6 +676,18 @@ export async function supportCeilingAsOf(
 	);
 }
 
+const ceilingOn = (facts: ContextRow[], day: string) => {
+	const fact = facts.find(
+		(row) =>
+			row.dimension === "SUPPORT_CEILING" && applies(row) && holds(row, day),
+	);
+	// A new fact that says "ended" states that there is no ceiling; one that got
+	// its last day later held until then.
+	return fact && (fact.state !== "ENDED" || fact.untilDate !== null)
+		? fact
+		: undefined;
+};
+
 /** The ceiling in force on a day, with the revision a report can point to. */
 export async function supportCeilingFactAsOf(
 	db: Database,
@@ -649,15 +695,38 @@ export async function supportCeilingFactAsOf(
 	day: string,
 	knownUntil?: Date,
 ) {
-	const fact = (await factsOf(db, userId, knownUntil)).find(
-		(row) =>
-			row.dimension === "SUPPORT_CEILING" &&
-			applies(row) &&
-			row.effectiveDate <= day &&
-			(row.untilDate === null || row.untilDate >= day),
-	);
-	// An arrangement that was ended is not a ceiling of its old amount.
-	return fact && fact.state !== "ENDED" && fact.amount !== null
-		? { id: fact.id, amount: fact.amount }
-		: null;
+	const fact = ceilingOn(await factsOf(db, userId, knownUntil), day);
+	return fact?.amount ? { id: fact.id, amount: fact.amount } : null;
+}
+
+/**
+ * The ceiling of a window: the one of its last day, or else the last one that
+ * held on some day of it. `changed` when not every day had the same ceiling.
+ */
+export async function supportCeilingBetween(
+	db: Database,
+	userId: string,
+	from: string,
+	to: string,
+	knownUntil?: Date,
+) {
+	const facts = await factsOf(db, userId, knownUntil);
+	const days = new Set([from, to]);
+	for (const row of facts) {
+		if (row.dimension !== "SUPPORT_CEILING") continue;
+		if (row.effectiveDate > from && row.effectiveDate <= to) {
+			days.add(row.effectiveDate);
+		}
+		if (row.untilDate && row.untilDate >= from && row.untilDate < to) {
+			days.add(nextDay(row.untilDate));
+		}
+	}
+	const held = [...days].sort().map((day) => ceilingOn(facts, day));
+	const fact = held.filter((row) => row !== undefined).at(-1);
+	return {
+		fact: fact?.amount ? { id: fact.id, amount: fact.amount } : null,
+		/** It still holds on the last day. */
+		inForce: held.at(-1) !== undefined,
+		changed: new Set(held.map((row) => row?.amount)).size > 1,
+	};
 }

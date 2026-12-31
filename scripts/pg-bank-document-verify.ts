@@ -198,6 +198,67 @@ eq(
 	"the class can stay open",
 );
 
+console.log("\n== A ROW THAT WAITED IS CHECKED AGAIN ==");
+const applyAll = async (batchId: string) => {
+	const done = await applyReadyImportRows(db, { userId: USER, batchId });
+	return [done.appliedCount, done.results.map((r) => r.errorCode ?? r.status)];
+};
+const twiceCard = await newCard("CARD_F");
+const one = await stage(twiceCard, "UNCLASSIFIED");
+const two = await stage(twiceCard, "MANDATORY_EXPENSE");
+eq(
+	[await applyAll(one.batch.id), await applyAll(two.batch.id)],
+	[
+		[2, ["APPLIED", "APPLIED"]],
+		[0, ["IMPORT_POSSIBLE_DUPLICATE", "IMPORT_POSSIBLE_DUPLICATE"]],
+	],
+	"the same document with another class does not record twice",
+);
+const [waited] = two.rows;
+if (!waited) throw new Error("row");
+const asked = (await resolve(waited, { purchaseCategory: "MANDATORY" })).row;
+eq(
+	[asked.status, asked.duplicateCandidates.length],
+	["POSSIBLE_DUPLICATE", 1],
+	"saving the row again asks about it",
+);
+const said = await resolveImportRow(db, {
+	userId: USER,
+	importRowId: asked.id,
+	expectedRevisionNo: asked.latestRevisionNo,
+	action: "CONFIRM_IMPORT",
+	idempotencyKey: key(),
+});
+const reclassed = (
+	await resolve(said.row, { purchaseCategory: "DISCRETIONARY" })
+).row;
+eq(reclassed.status, "READY", "another class does not ask the same again");
+eq(
+	(await apply(reclassed)).row.status,
+	"APPLIED",
+	"what the owner confirmed is recorded",
+);
+const pair = [1, 2].map(() =>
+	line([10, "09.01.2026"], [100, "BILET"], [295, "15,00"]),
+);
+const twins = await stage(twiceCard, "UNCLASSIFIED", [
+	lines[0] as TextLine,
+	...pair,
+]);
+for (const twin of twins.rows) {
+	await resolveImportRow(db, {
+		userId: USER,
+		importRowId: twin.id,
+		expectedRevisionNo: twin.latestRevisionNo,
+		action: "CONFIRM_IMPORT",
+		idempotencyKey: key(),
+	});
+}
+eq(
+	await applyAll(twins.batch.id),
+	[2, ["APPLIED", "APPLIED"]],
+	"two equal rows of one document that were confirmed are both recorded",
+);
 console.log("\n== REFUSED ROWS DO NOT STAND IN THE WAY ==");
 const fourth = await newCard("CARD_E");
 await recordCreditCardOpeningBalance({

@@ -416,6 +416,41 @@ for (const [name, input] of [
 	);
 }
 
+const raised = await createContextFact(db, USER, {
+	...ceiling,
+	effectiveDate: "2040-01-01",
+	amount: "333.00",
+	idempotencyKey: key(),
+});
+const endCeiling = (untilDate?: string) =>
+	updateContextFact(db, USER, raised.contextId, {
+		...ceiling,
+		state: "ENDED",
+		effectiveDate: "2040-01-01",
+		untilDate,
+		amount: "333.00",
+		expectedRevisionNo: 1,
+		idempotencyKey: key(),
+	});
+eq(
+	await codeOf(() => endCeiling()),
+	"CONTEXT_INVALID_INPUT",
+	"a ceiling that ends needs its last day",
+);
+await endCeiling("2040-06-30");
+eq(
+	[
+		await supportCeilingAsOf(db, USER, "2040-03-31"),
+		await supportCeilingAsOf(db, USER, "2040-07-01"),
+	],
+	["333.00", "111.00"],
+	"an ended ceiling held until its last day; then the one before it",
+);
+await voidContextFact(db, USER, raised.contextId, {
+	expectedRevisionNo: 2,
+	idempotencyKey: key(),
+});
+
 console.log("-- transition note");
 const note = {
 	dimension: "TRANSITION",
@@ -650,6 +685,54 @@ eq(
 	],
 	[["USD"], ["TRY"], ["TRY", "USD"], ["TRY"]],
 	"a later currency replaces the earlier one; a month shows both",
+);
+
+await fact({
+	dimension: "CURRENCY",
+	currencyCode: "EUR",
+	effectiveDate: "2031-01-01",
+});
+await fact({
+	dimension: "CURRENCY",
+	currencyCode: "USD",
+	state: "ENDED",
+	effectiveDate: "2031-03-01",
+	untilDate: "2031-03-31",
+});
+eq(
+	[
+		await currencies("2031-03-15"),
+		await currencies("2031-04-01"),
+		await currencies("2031-03-01", "2031-03-31"),
+		await currencies("2031-03-15", "2031-04-15"),
+	],
+	[["USD"], ["EUR"], ["USD"], ["USD", "EUR"]],
+	"a short stay replaces the currency only on its days",
+);
+const wrong = await fact({
+	dimension: "CURRENCY",
+	currencyCode: "USD",
+	effectiveDate: "2032-01-10",
+});
+await fact({
+	dimension: "CURRENCY",
+	currencyCode: "TRY",
+	effectiveDate: "2032-01-10",
+});
+await updateContextFact(db, USER, wrong.contextId, {
+	dimension: "CURRENCY",
+	currencyCode: "USD",
+	state: "ACTIVE",
+	certainty: "CONFIRMED",
+	effectiveDate: "2032-01-10",
+	note: "A better note",
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+});
+eq(
+	await currencies("2032-02-01"),
+	["TRY"],
+	"a corrected note does not make an older fact the newest",
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

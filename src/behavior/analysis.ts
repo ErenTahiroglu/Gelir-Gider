@@ -68,14 +68,14 @@ export const previousMonth = (month: string) =>
 		7,
 	);
 
-/** The circumstances of a day as one text; a corrected note is not a change. */
+/** The circumstances of a day or of a window as one text; a corrected note is not a change. */
 export async function circumstancesReader(
 	tx: DatabaseTransaction,
 	userId: string,
 ) {
 	const held = await contextReader(tx, userId);
-	return (day: string) =>
-		held(day)
+	return (from: string, to = from) =>
+		held(from, to)
 			.filter((fact) => CIRCUMSTANCES.has(fact.dimension))
 			.map((fact) => `${fact.contextId}${fact.currencyCode ?? ""}`)
 			.sort()
@@ -161,8 +161,11 @@ export async function analyseBehavior(
 		const own = lines.filter((l) => l.occurredOn.startsWith(month));
 		const row = sealed.get(month);
 		const close = row?.closeJson as Close | undefined;
-		const start = circumstances(`${month}-01`);
-		const end = circumstances(lastDayOfMonth(`${month}-01`));
+		const first = `${month}-01`;
+		const last = lastDayOfMonth(first);
+		const end = circumstances(last);
+		const mixed =
+			circumstances(first) !== end || circumstances(first, last) !== end;
 		const intact =
 			row !== undefined &&
 			(await computeSha256Hex(canonicalJsonStringify(row.closeJson))) ===
@@ -176,24 +179,23 @@ export async function analyseBehavior(
 			(totals(own) !== sealedTotals(close) ||
 				!same(close.independentBalance.parts.income, receipts.independent) ||
 				!same(close.familySupport.used, receipts.support + family));
-		const state =
-			start !== end
-				? ("MIXED_CONTEXT" as const)
-				: end !== here
-					? ("DIFFERENT_CONTEXT" as const)
-					: !row ||
-							!close ||
-							!intact ||
-							!row.recordsConfirmed ||
-							!row.familyRecordsConfirmed
-						? ("NOT_CONFIRMED" as const)
-						: changed
-							? ("CHANGED_SINCE_CLOSE" as const)
-							: close.independentBalance.reasons.some(
-										(reason) => reason !== "UNCLASSIFIED_SPENDING",
-									)
-								? ("HAS_OPEN_QUESTIONS" as const)
-								: ("COMPARABLE" as const);
+		const state = mixed
+			? ("MIXED_CONTEXT" as const)
+			: end !== here
+				? ("DIFFERENT_CONTEXT" as const)
+				: !row ||
+						!close ||
+						!intact ||
+						!row.recordsConfirmed ||
+						!row.familyRecordsConfirmed
+					? ("NOT_CONFIRMED" as const)
+					: changed
+						? ("CHANGED_SINCE_CLOSE" as const)
+						: close.independentBalance.reasons.some(
+									(reason) => reason !== "UNCLASSIFIED_SPENDING",
+								)
+							? ("HAS_OPEN_QUESTIONS" as const)
+							: ("COMPARABLE" as const);
 		months.push({
 			month,
 			state,
@@ -367,11 +369,12 @@ export async function analyseBehavior(
 				total: money(total),
 			})),
 		recurring: recurringPayments(
-			months
-				.slice(-RECURRING_MONTHS)
-				.map((m) =>
-					m.lines.map((l) => ({ label: l.label, cents: l.grossCents })),
-				),
+			months.slice(-RECURRING_MONTHS).map((m) =>
+				m.lines
+					// What the family paid is not a payment of the owner.
+					.filter((l) => l.source !== "FAMILY")
+					.map((l) => ({ label: l.label, cents: l.grossCents })),
+			),
 		).map(({ label, cents: amount, before, rose }) => ({
 			label,
 			amount: money(amount),

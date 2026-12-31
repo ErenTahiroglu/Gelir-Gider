@@ -62,6 +62,24 @@ describe("comparison of a month with earlier months", () => {
 		expect(compareMonth(of(1000, 10), earlier)).toMatchObject({ cause: null });
 	});
 
+	it("names a cause only when it is most of the difference", () => {
+		const usual = [of(200, 4), of(200, 4), of(200, 4)];
+		// Each purchase is the same amount.
+		expect(compareMonth(of(250, 5), usual)).toMatchObject({
+			state: "ROSE",
+			cause: "MORE_PURCHASES",
+		});
+		// Five small purchases and a large one.
+		expect(compareMonth(of(1050, 6), usual)).toMatchObject({
+			cause: "HIGHER_AMOUNTS",
+		});
+		// Half and half: one more purchase, and 50 more in the others.
+		expect(compareMonth(of(300, 5), usual)).toMatchObject({
+			state: "ROSE",
+			cause: null,
+		});
+	});
+
 	it("raises few false alarms on ordinary variation (simulation)", () => {
 		// A fixed sequence, so the result is the same in each run.
 		let seed = 42;

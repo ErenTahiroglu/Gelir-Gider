@@ -24,7 +24,7 @@ function change(
 	if (comparison.state === "NOT_ENOUGH_MONTHS") {
 		return "Karşılaştırmak için yeterli ay yok.";
 	}
-	const range = `Önceki ${comparison.months} ay: ${money(comparison.lowest)} – ${money(comparison.highest)}, ortancası ${money(comparison.median)}.`;
+	const range = `Karşılaştırılabilen önceki ${comparison.months} ay: ${money(comparison.lowest)} – ${money(comparison.highest)}, ortancası ${money(comparison.median)}.`;
 	return {
 		ROSE: `Alıştığından yüksek. ${range}`,
 		FELL: `Alıştığından düşük. ${range}`,
@@ -72,7 +72,7 @@ export function BehaviorCard({ behavior }: { behavior: Behavior }) {
 					<ul>
 						{behavior.recurring.map(({ label, amount, before }) => (
 							<li key={label}>
-								{label}: {money(amount)} (önceki aylar {money(before)})
+								{label}: {money(amount)} (önceki ay {money(before)})
 							</li>
 						))}
 					</ul>

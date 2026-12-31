@@ -9,7 +9,7 @@ import { listSupportReceiptClassifications } from "../budget/support-classificat
 import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
 import type { Database, DatabaseTransaction } from "../db/client";
 import { familyFundedConsumptionRevisions, incomeSources } from "../db/schema";
-import { supportCeilingAsOf } from "../financial-context/service";
+import { supportCeilingBetween } from "../financial-context/service";
 import { listIncomeReceipts } from "../income/receipts";
 import { parseSignedAggregateMoneyString } from "../ledger/money";
 import { currentRevisions, recordedBefore } from "../lib/current-revisions";
@@ -120,8 +120,7 @@ export async function supportMonth(
 		}
 	}
 
-	// The fact in force today, at the end of a past month, or at the start of
-	// a later one.
+	// Up to today, to the end of a past month, or the start of a later one.
 	const current = today.slice(0, 7);
 	const day =
 		month === current
@@ -129,8 +128,15 @@ export async function supportMonth(
 			: month < current
 				? lastDayOf(month)
 				: `${month}-01`;
-	const amount = await supportCeilingAsOf(db, userId, day, knownUntil);
-	const ceiling = amount === null ? null : cents(amount);
+	const { fact, inForce, changed } = await supportCeilingBetween(
+		db,
+		userId,
+		`${month}-01`,
+		day,
+		knownUntil,
+	);
+	if (changed) reasons.add("SUPPORT_CEILING_CHANGED_IN_MONTH");
+	const ceiling = fact ? cents(fact.amount) : null;
 	const state: UsedState =
 		ceiling === null
 			? "NOT_APPLICABLE"
@@ -139,7 +145,15 @@ export async function supportMonth(
 				: used === ceiling
 					? "REACHED"
 					: "BELOW";
-	return { month, used, ceiling, state, reasons: [...reasons].sort() };
+	return {
+		month,
+		used,
+		ceiling,
+		ceilingFactId: fact?.id ?? null,
+		ceilingInForce: inForce,
+		state,
+		reasons: [...reasons].sort(),
+	};
 }
 
 /**
@@ -181,7 +195,7 @@ export async function supportOutlook(
 		const used = await supportMonth(tx, userId, month, today);
 		for (const reason of used.reasons) reasons.add(reason);
 		const remaining =
-			used.ceiling === null
+			used.ceiling === null || !used.ceilingInForce
 				? null
 				: used.ceiling > used.used
 					? used.ceiling - used.used

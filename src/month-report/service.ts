@@ -74,7 +74,7 @@ const CHECK_DAYS = 62;
 /** And how long after a failure it is tried in any case. */
 const RETRY_DAYS = 7;
 /** Changes when the same records would give another report. */
-const MODEL = "period-report-3";
+const MODEL = "period-report-4";
 const DAY_MS = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

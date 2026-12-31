@@ -156,6 +156,14 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 				(s.activeUntil === null || s.activeUntil >= day),
 		);
 
+	const regularEndedBetween = (from: string, to: string) =>
+		sources.some((s) => {
+			const end =
+				s.activeUntil ??
+				(s.archivedAt && getIstanbulCalendarDate(s.archivedAt));
+			return s.nature === "REGULAR" && end && end >= from && end <= to;
+		});
+
 	const measured = await surplusNow(tx, userId, today);
 	const missing = new Set(
 		measured.state === "UNAVAILABLE" ? measured.reasons : [],
@@ -285,13 +293,7 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 							: null,
 						ownIncomeActive:
 							regularOn(lastDay) &&
-							!sources.some(
-								(s) =>
-									s.nature === "REGULAR" &&
-									s.activeUntil !== null &&
-									s.activeUntil >= `${last.month}-01` &&
-									s.activeUntil <= lastDay,
-							),
+							!regularEndedBetween(`${last.month}-01`, lastDay),
 						exact: last.state === "COMPARABLE",
 					}
 				: null,
@@ -311,6 +313,10 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 						month: target,
 						expectedRevisionNo: allPlans.get(target)?.revisionNo ?? 0,
 						removed: allPlans.get(target)?.plan === null,
+						incomeEnded: regularEndedBetween(
+							`${behavior.months.find((m) => m.state === "COMPARABLE")?.month ?? target}-01`,
+							lastDayOfMonth(`${target}-01`),
+						),
 						latest: latest?.[1].plan
 							? {
 									month: latest[0],
@@ -346,7 +352,7 @@ const max0 = (value: bigint) => (value > 0n ? value : 0n);
 const risesOf = (behavior: Awaited<ReturnType<typeof analyseBehavior>>) =>
 	unexplained(
 		behavior.subjects.flatMap(({ subject, name, value, comparison }) =>
-			comparison?.state === "ROSE" && comparison.cause
+			comparison?.state === "ROSE"
 				? [
 						{
 							subject,
@@ -394,9 +400,33 @@ export async function listRecommendations(db: Database, userId: string) {
 		return {
 			items: candidates(evidence).map((item) => {
 				const row = answered.get(chainKey(item));
-				const { impact } = (row?.recommendationJson ?? {}) as {
-					impact?: string | null;
-				};
+				const hides = (answer: AnswerRow) =>
+					isHidden(
+						item,
+						{
+							decision: answer.decision,
+							period: answer.period,
+							impact:
+								(answer.recommendationJson as { impact?: string | null })
+									.impact ?? null,
+							answeredAt: answer.createdAt,
+						},
+						now,
+					);
+				// Fewer gaps than were answered are no new question.
+				const gaps = item.subject.split(",");
+				const hidden =
+					(row !== undefined && hides(row)) ||
+					(item.kind === "DATA_MISSING" &&
+						[...answered.values()].some((answer) => {
+							const seen = answer.subjectKey.split(",");
+							return (
+								answer.kind === item.kind &&
+								answer.contextSignature === item.context &&
+								gaps.every((gap) => seen.includes(gap)) &&
+								hides(answer)
+							);
+						}));
 				return {
 					...item,
 					revisionNo: row?.revisionNo ?? 0,
@@ -406,16 +436,7 @@ export async function listRecommendations(db: Database, userId: string) {
 								answeredAt: row.createdAt.toISOString(),
 							}
 						: null,
-					hidden: isHidden(
-						item,
-						row && {
-							decision: row.decision,
-							period: row.period,
-							impact: impact ?? null,
-							answeredAt: row.createdAt,
-						},
-						now,
-					),
+					hidden,
 				};
 			}),
 			behavior,

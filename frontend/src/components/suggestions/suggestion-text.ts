@@ -18,7 +18,9 @@ export const REASONS: Record<string, string> = {
 		"Bu paranın ne kadarının destek olduğu kayıtlardan bilinemez.",
 	EMERGENCY_FUND_EMPTY: "Acil fonunda para yok; önce onu düşün.",
 	MANDATORY_USUALLY_ABOVE_LIMIT:
-		"Zorunlu giderin çoğu ay sınırı aştı. Sınırı ve giderleri birlikte gözden geçir.",
+		"Karşılaştırılan ayların çoğunda zorunlu giderin, son planındaki sınırdan yüksek. Sınırı ve giderleri birlikte gözden geçir.",
+	OWN_INCOME_ENDED:
+		"Bu ayların düzenli gelirlerinden biri bitti; bu yüzden hazır bir tutar yok.",
 	OWN_INCOME_DOES_NOT_COVER:
 		"Kendi gelirin alıştığın harcamayı karşılamıyor; bu yüzden hazır bir tutar yok.",
 };
@@ -138,10 +140,14 @@ export function sentences(item: Recommendation): {
 			return {
 				title: `${subject}: alıştığından yüksek`,
 				lines: [
-					`${monthName(item.period)} ayında ${money(value)}. Önceki ${months} ayın ortancası ${money(usual)}, en yükseği ${money(highest)}.`,
-					cause === "MORE_PURCHASES"
-						? "Nedeni çoğunlukla daha sık alışveriş."
-						: "Nedeni çoğunlukla daha yüksek tutarlar.",
+					`${monthName(item.period)} ayında ${money(value)}. Karşılaştırılabilen önceki ${months} ayın ortancası ${money(usual)}, en yükseği ${money(highest)}.`,
+					...(cause === null
+						? []
+						: [
+								cause === "MORE_PURCHASES"
+									? "Nedeni çoğunlukla daha sık alışveriş."
+									: "Nedeni çoğunlukla daha yüksek tutarlar.",
+							]),
 				],
 				link: { text: "Harcamalara bak", to: "/transactions" },
 			};

@@ -25,6 +25,8 @@ export const REASON: Record<string, string> = {
 	NOT_COUNTED_CONSUMPTION_EXISTS:
 		"Bu ayda puanla ödenen bir alışveriş veya kart ücreti ya da faizi var; tutarlara girmiyor.",
 	SUPPORT_ROLE_MISSING: "Türü seçilmemiş aile desteği var.",
+	SUPPORT_CEILING_CHANGED_IN_MONTH:
+		"Aile desteği tavanı ay içinde değişti; ay, son geçerli tavanla karşılaştırıldı.",
 };
 
 /** Also for figures of money and time. */
@@ -38,6 +40,10 @@ export const WHY: Record<string, string> = {
 		"Önümüzde tarihi belli bir gelir yok; paranın ne kadar süre yeteceği bilinmiyor.",
 	UNMARKED_ACCOUNTS_HAVE_MONEY:
 		"Kullanılabilir para olarak işaretlenmemiş hesaplarda para var; sayılmadı.",
+	UNMARKED_ACCOUNT_BELOW_ZERO:
+		"Sayılmayan bir hesap sıfırın altında görünüyor; eksik bir kayıt olabilir.",
+	MONEY_RECORDS_START_LATER:
+		"Bir hesaptaki paranın kaydı bu dönemin başından sonra başlıyor; önceki günler bilinmiyor.",
 	STATEMENTS_ENTERED_BY_HAND: "Ekstre tutarları elle girildi.",
 	STATEMENT_EXCEEDS_RECORDED_DEBT: "Bir ekstre, kayıtlı kart borcundan yüksek.",
 	RESERVE_MAY_BE_COUNTED_TWICE:

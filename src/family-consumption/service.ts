@@ -352,7 +352,8 @@ export async function updateFamilyConsumption(
 		await assertRepayments(
 			tx,
 			userId,
-			consumptionId,
+			// The stored id, not the caller's spelling of it.
+			row.consumptionId,
 			fields.beneficiary === "OTHER" ? parseMoney(fields.amount) : 0n,
 		);
 		return insert(tx, {
@@ -394,7 +395,7 @@ export async function voidFamilyConsumption(
 			consumptionId,
 			input.expectedRevisionNo,
 		);
-		await assertRepayments(tx, userId, consumptionId, 0n);
+		await assertRepayments(tx, userId, row.consumptionId, 0n);
 		const { id: _id, createdAt: _createdAt, ...copied } = row;
 		return insert(tx, {
 			...copied,

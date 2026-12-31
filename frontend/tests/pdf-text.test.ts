@@ -40,6 +40,7 @@ describe("text of a PDF", () => {
 				},
 			],
 			skipped: ["Toplam 319,56"],
+			quiet: [],
 		});
 	});
 

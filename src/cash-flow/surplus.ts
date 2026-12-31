@@ -125,6 +125,7 @@ export async function surplusNow(
 			liquidity += balance;
 			counted.add(account.id);
 		} else if (balance > 0n) reasons.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
+		else if (balance < 0n) reasons.add("UNMARKED_ACCOUNT_BELOW_ZERO");
 	}
 
 	for (const doubt of await openingDoubts(tx, userId, counted)) {

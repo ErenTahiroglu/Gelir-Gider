@@ -288,6 +288,7 @@ export async function projectShortWindow(
 			),
 		);
 	let other = 0n;
+	const counted = new Set([midas.ledgerAccountId]);
 	for (const account of accounts) {
 		if (
 			account.id === midas.ledgerAccountId ||
@@ -296,8 +297,14 @@ export async function projectShortWindow(
 			continue;
 		}
 		const balance = await assetBalance(tx, account.id);
-		if (marked.has(account.id)) other += balance;
-		else if (balance > 0n) reasons.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
+		if (marked.has(account.id)) {
+			other += balance;
+			counted.add(account.id);
+		} else if (balance > 0n) reasons.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
+		else if (balance < 0n) reasons.add("UNMARKED_ACCOUNT_BELOW_ZERO");
+	}
+	for (const doubt of await openingDoubts(tx, userId, counted)) {
+		reasons.add(doubt);
 	}
 
 	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);
@@ -834,9 +841,9 @@ export async function getCashFlow(
 			userId,
 			periodMonth: today.slice(0, 7),
 		});
-		const expected = (
-			await listIncomeEntitlements({ db: snapshot, userId })
-		).filter((e) => e.status === "ACTIVE" && cents(e.outstandingAmount) > 0n);
+		const expected = (await openEntitlementsOf(tx, userId)).filter(
+			(e) => cents(e.outstandingAmount) > 0n,
+		);
 
 		const { byCard } = await unbilledByCardOf(
 			tx,

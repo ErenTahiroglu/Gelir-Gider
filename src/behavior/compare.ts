@@ -48,12 +48,23 @@ export function compareMonth(target: MonthValue, earlier: MonthValue[]) {
 		lowest,
 		highest,
 		difference: target.cents - usual,
-		cause: rose
-			? target.count * 4 > count * 5
-				? ("MORE_PURCHASES" as const)
-				: ("HIGHER_AMOUNTS" as const)
-			: null,
+		cause: rose ? causeOf(target, usual, count) : null,
 	};
+}
+
+/**
+ * What more than half of a rise is: more purchases of the usual average, or
+ * the rest, which is higher amounts. Null when neither is.
+ */
+function causeOf(target: MonthValue, usual: bigint, count: number) {
+	if (count === 0) return null;
+	const more = BigInt(target.count - count) * usual;
+	const difference = (target.cents - usual) * BigInt(count);
+	return more * 2n > difference
+		? ("MORE_PURCHASES" as const)
+		: more * 2n < difference
+			? ("HIGHER_AMOUNTS" as const)
+			: null;
 }
 
 /**

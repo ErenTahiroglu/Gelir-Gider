@@ -44,7 +44,8 @@ type Kinds = {
 		usual: string;
 		highest: string;
 		months: number;
-		cause: "MORE_PURCHASES" | "HIGHER_AMOUNTS";
+		/** Null when neither is most of the rise. */
+		cause: "MORE_PURCHASES" | "HIGHER_AMOUNTS" | null;
 	};
 	RECURRING_ROSE: { label: string; amount: string; before: string };
 	BUDGET_PROPOSAL: PlanProposal;

@@ -9,6 +9,7 @@
  */
 import { createBasicLivingTarget } from "../src/budget/basic-living-config-v2.ts";
 import { classifySupportReceipt } from "../src/budget/support-classification-v2.ts";
+import { getCashFlow } from "../src/cash-flow/service.ts";
 import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
 import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
@@ -131,6 +132,14 @@ await own({
 	occurredOn: on(3),
 	amount: "2000.00",
 });
+const earlier = (
+	await getMonthClose(db, USER, addDays(on(1), -1).slice(0, 7))
+).live.cashFlowBalance;
+eq(
+	[earlier.state, earlier.value, earlier.reasons],
+	["UNAVAILABLE", null, ["MONEY_RECORDS_START_LATER"]],
+	"a month before the first record of any account is not a month of zero",
+);
 const source = (code: string, nature: "REGULAR" | "SUPPORT") =>
 	createIncomeSource({
 		db,
@@ -181,7 +190,7 @@ const spend = (day: number, amount: string) =>
 		occurredAt: at(day),
 		idempotencyKey: key(),
 	});
-await spend(5, "400.00");
+const food = await spend(5, "400.00");
 const card = await createCreditCard({
 	db,
 	userId: USER,
@@ -305,6 +314,11 @@ await expect(salary.id, due);
 const oldJob = await source("OLDJOB", "REGULAR");
 await expect(oldJob.id, addDays(today, 1));
 await archiveIncomeSource({ db, userId: USER, sourceId: oldJob.id });
+eq(
+	(await getCashFlow(db, USER, {})).horizons[0]?.forecastInflow.value,
+	"3000.00",
+	"a forecast does not count the income of an archived source",
+);
 const bucket = async (code: string, bucketType: string, amount: string) => {
 	const { id } = await createMidasBucket({
 		db,
@@ -568,6 +582,13 @@ eq(
 	true,
 	"a record before the opening balance may be in that balance already",
 );
+eq(
+	(await getCashFlow(db, USER, {})).shortWindow?.reasons.includes(
+		"RECORDS_BEFORE_OPENING",
+	),
+	true,
+	"the coming days say so too",
+);
 await voidManualExpense(db, USER, early.transactionId, {
 	expectedRevisionNo: 1,
 	idempotencyKey: key(),
@@ -589,6 +610,28 @@ eq(
 		{ in: "3800.00", out: "400.00", familyIn: "300.00", familyOut: "0.00" },
 	],
 	"a cancelled record is no cash flow in either direction",
+);
+await createManualExpense(db, USER, {
+	amount: "400.00",
+	sourceAssetAccountId: cash,
+	budgetCategory: "DISCRETIONARY_SPEND",
+	spendingCategoryId: market,
+	occurredAt: at(5),
+	idempotencyKey: key(),
+});
+await voidManualExpense(db, USER, food.transactionId, {
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+} as never);
+const moved = await getMonthClose(db, USER, month);
+eq(
+	[
+		moved.changedSinceClose,
+		moved.live.unusedBudget.value,
+		moved.live.unusedBudget.state,
+	],
+	[true, "250.00", "EXACT"],
+	"money that changed its class is a change, also when each sum is equal",
 );
 const points = (
 	await createRewardAccount({
@@ -646,6 +689,24 @@ eq(
 	(await getMonthClose(db, USER, month)).live.cashFlowBalance.reasons,
 	["CONTEXT_CURRENCY_NOT_TRY"],
 	"life in another currency qualifies every figure",
+);
+
+await own({
+	kind: "OPENING",
+	accountId: await account("LATER", "ASSET"),
+	occurredOn: on(5),
+	amount: "50.00",
+});
+await own({
+	kind: "OPENING",
+	accountId: await account("NEW", "ASSET"),
+	occurredOn: on(9),
+	amount: "0.00",
+});
+eq(
+	(await getMonthClose(db, USER, month)).live.cashFlowBalance.reasons,
+	["CONTEXT_CURRENCY_NOT_TRY", "MONEY_RECORDS_START_LATER"],
+	"money of an account is not known before its opening balance",
 );
 
 console.log("\n== THE DATABASE GUARDS THE CHAIN ==");

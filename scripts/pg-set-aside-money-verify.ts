@@ -12,8 +12,10 @@ import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import {
 	recordCreditCardPurchase,
 	updateCreditCardPurchase,
+	updateCreditCardPurchaseWithSplit,
 } from "../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
+import { createCreditCardPurchaseSplit } from "../src/credit-cards/splits.ts";
 import {
 	createIncomeReceipt,
 	reviseIncomeReceipt,
@@ -31,8 +33,10 @@ import {
 	recordPersonPayableExpense,
 	recordPersonReceivable,
 	updatePersonReceivable,
+	voidPersonObligation,
 } from "../src/people/obligations.ts";
 import { createPerson } from "../src/people/people.ts";
+import { settlePersonReceivables } from "../src/people/person-settlement-orchestrator.ts";
 import {
 	recordPersonPayableSettlement,
 	recordPersonReceivableSettlement,
@@ -254,6 +258,50 @@ eq(
 	"a debt does not move behind its repayment",
 );
 
+// A payment for all debts of a person takes only the debts of its day.
+const newer = (
+	await recordPersonReceivable({
+		...base(),
+		personId,
+		amount: "50.00",
+		fundingAssetAccountId: cash,
+		dueDate: "2027-06-20",
+		occurredAt: day(10),
+	})
+).obligation;
+const settleAll = (amount: string, on: number) =>
+	settlePersonReceivables({
+		...base(),
+		personId,
+		cashAmount: amount,
+		destinationAssetAccountId: cash,
+		isCash: true,
+		occurredAt: day(on),
+	});
+const paid = await settleAll("195.00", 5).catch((err) => err);
+eq(
+	[paid.code, paid.receivableApplied, paid.excess, paid.remainingReceivable],
+	[undefined, "190.00", "5.00", "50.00"],
+	"a payment is not stopped by a newer debt, and does not pay it",
+);
+eq(
+	await codeOf(() => settleAll("10.00", 5)),
+	"PEOPLE_SETTLEMENT_BEFORE_DEBT",
+	"when only a newer debt is open the day is refused",
+);
+eq(
+	await codeOf(() =>
+		voidPersonObligation({
+			...base(),
+			obligationId: newer.obligationId,
+			expectedRevisionNo: 1,
+			reason: "Test",
+		} as never),
+	),
+	"OK",
+	"the newer debt has no payment",
+);
+
 const card = await createCreditCard({
 	...base(),
 	code: "CARD",
@@ -310,6 +358,42 @@ eq(
 	await codeOf(() => buy(goal.goalId)),
 	"CREDIT_CARD_INVALID_INPUT",
 	"a new purchase cannot take it",
+);
+
+const shared = await recordCreditCardPurchase({
+	...base(),
+	cardId: card.cardId,
+	amount: "60.00",
+	purchaseCategory: "MANDATORY_EXPENSE",
+	occurredAt: day(5),
+});
+const { split } = await createCreditCardPurchaseSplit({
+	...base(),
+	purchaseEventId: shared.eventId,
+	method: "MANUAL",
+	participants: [{ personId, shareAmount: "20.00" }],
+	occurredAt: day(5),
+});
+await repay(split.participants[0]?.personObligationId as string, "20.00", 6);
+const moveShared = (on: number) =>
+	updateCreditCardPurchaseWithSplit({
+		db,
+		userId: USER,
+		purchaseEventId: shared.eventId,
+		purchaseExpectedRevisionNo: 1,
+		splitExpectedRevisionNo: 1,
+		amount: "60.00",
+		purchaseCategory: "MANDATORY_EXPENSE",
+		occurredAt: day(on),
+		purchaseIdempotencyKey: key(),
+		splitMethod: "MANUAL",
+		participants: [{ personId, shareAmount: "20.00" }],
+		splitIdempotencyKey: key(),
+	});
+eq(
+	[await codeOf(() => moveShared(7)), await codeOf(() => moveShared(4))],
+	["CREDIT_CARD_SPLIT_CONFLICT", "OK"],
+	"a shared purchase does not move behind the repayment of its share",
 );
 
 setServerClockForTest(null);

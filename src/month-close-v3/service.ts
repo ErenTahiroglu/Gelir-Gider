@@ -274,18 +274,26 @@ export async function composeMonthClose(
 			},
 			consumption,
 		),
-		cashFlowBalance: cash
-			? figure(
-					cash.in - cash.out,
-					{
-						in: money(cash.in),
-						out: money(cash.out),
-						familyIn: money(cash.familyIn),
-						familyOut: money(cash.familyOut),
-					},
-					[...records, ...causes.currency],
-				)
-			: none("UNAVAILABLE", ["NO_MONEY_ACCOUNT"]),
+		cashFlowBalance: !cash
+			? none("UNAVAILABLE", ["NO_MONEY_ACCOUNT"])
+			: cash.recordsStart === "AFTER"
+				? none("UNAVAILABLE", ["MONEY_RECORDS_START_LATER"])
+				: figure(
+						cash.in - cash.out,
+						{
+							in: money(cash.in),
+							out: money(cash.out),
+							familyIn: money(cash.familyIn),
+							familyOut: money(cash.familyOut),
+						},
+						[
+							...records,
+							...causes.currency,
+							...(cash.recordsStart === "WITHIN"
+								? ["MONEY_RECORDS_START_LATER"]
+								: []),
+						],
+					),
 		// Of today, not of the month, and not to be built again later.
 		allocableSurplus: await surplusNow(
 			tx,
@@ -308,6 +316,8 @@ const comparable = (close: Close) =>
 		unusedBudget: close.unusedBudget,
 		independentBalance: close.independentBalance,
 		cashFlowBalance: close.cashFlowBalance,
+		categories: close.categories,
+		familySupport: close.familySupport,
 	});
 
 const versionOf = async (row: Row) => {

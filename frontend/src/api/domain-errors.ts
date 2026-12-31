@@ -295,7 +295,7 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	IMPORT_NEEDS_REVIEW:
 		"Bu satırın uygulanabilmesi için kart veya gelir eşleştirmelerinin tamamlanması gerekiyor.",
 	IMPORT_POSSIBLE_DUPLICATE:
-		"Bu satır mevcut bir kayıtla benzer görünüyor. Lütfen inceleyip karar verin.",
+		"Bu satıra benzeyen bir kayıt sonradan eklenmiş. Satırı açıp eşleştirmesini yeniden kaydedin; ne yapılacağı size sorulur.",
 	IMPORT_EXACT_DUPLICATE:
 		"Bu kayıt daha önce içe aktarılmış aynı işlemle eşleşiyor.",
 	IMPORT_UNSUPPORTED_RECORD:

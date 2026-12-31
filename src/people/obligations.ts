@@ -1827,6 +1827,7 @@ export async function updateSplitObligationInTransaction(
 	const activeSettledCents = await getActiveSettledAmountCents(
 		tx,
 		obligationId,
+		(paidAt) => assertNotBeforeDebt(paidAt, occurredAt),
 	);
 	if (parsePositiveMoneyString(amountNormalized).cents < activeSettledCents) {
 		throw new PeopleError(

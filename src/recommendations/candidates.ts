@@ -91,7 +91,8 @@ export interface Evidence {
 		usual: string;
 		highest: string;
 		difference: string;
-		cause: "MORE_PURCHASES" | "HIGHER_AMOUNTS";
+		/** Null when neither is most of the rise. */
+		cause: "MORE_PURCHASES" | "HIGHER_AMOUNTS" | null;
 		months: number;
 	}>;
 	recurring: Array<{

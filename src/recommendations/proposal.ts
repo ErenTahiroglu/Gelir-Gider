@@ -17,6 +17,8 @@ export interface ProposalInput {
 	expectedRevisionNo: number;
 	/** The owner took the plan of this month away. */
 	removed: boolean;
+	/** A regular income of the compared months is not there any more. */
+	incomeEnded: boolean;
 	latest: (Limits & { month: string }) | null;
 	/** Comparable months of the same context. */
 	months: Array<{ mandatory: string; discretionary: string; income: string }>;
@@ -65,10 +67,15 @@ export function proposePlan(input: ProposalInput) {
 			) {
 				options.push({ id: "LOWER", ...lower });
 			}
-			if (cents(usual.mandatory.median) > cents(mandatoryCeiling)) {
+			const above = months.filter(
+				(m) => cents(m.mandatory) > cents(mandatoryCeiling),
+			);
+			if (above.length * 2 > months.length) {
 				reasons.push("MANDATORY_USUALLY_ABOVE_LIMIT");
 			}
 		}
+	} else if (usual && input.incomeEnded) {
+		reasons.push("OWN_INCOME_ENDED");
 	} else if (usual) {
 		const free = cents(usual.income.median) - cents(usual.mandatory.median);
 		const discretionary = min(cents(usual.discretionary.median), free);

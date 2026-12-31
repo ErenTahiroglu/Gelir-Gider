@@ -28,6 +28,7 @@ import {
 import { listBoundedShortTermGoals } from "../short-term-goals/product-read";
 import { fundShortTermGoalInTransaction } from "../short-term-goals/service";
 import { runPeopleTransaction } from "./boundary";
+import { isBeforeDebt } from "./calendar";
 import { PeopleError } from "./errors";
 import { calculatePersonReceivableSettlementRequestFingerprint } from "./fingerprint";
 import { recordPersonReceivableSettlementInTransaction } from "./settlements";
@@ -208,9 +209,10 @@ export async function settlePersonReceivables(
 			dueDate: string | null;
 			createdAt: Date;
 			remainingCents: bigint;
+			occurredAt: Date;
 		}
 
-		const activeObligations: ActiveObligationItem[] = [];
+		let activeObligations: ActiveObligationItem[] = [];
 
 		for (const ob of obligationRows) {
 			const [latestObligationRev] = await tx
@@ -256,6 +258,7 @@ export async function settlePersonReceivables(
 					dueDate: latestObligationRev.dueDate,
 					createdAt: ob.createdAt,
 					remainingCents,
+					occurredAt: latestObligationRev.occurredAt,
 				});
 			}
 		}
@@ -265,6 +268,17 @@ export async function settlePersonReceivables(
 			throw new PeopleError(
 				"PEOPLE_NO_OPEN_RECEIVABLES",
 				`Person "${personId}" has no open receivable obligations to settle`,
+			);
+		}
+
+		// A payment can only be for a debt that existed on its day.
+		activeObligations = activeObligations.filter(
+			(ob) => !isBeforeDebt(occurredAt, ob.occurredAt),
+		);
+		if (activeObligations.length === 0) {
+			throw new PeopleError(
+				"PEOPLE_SETTLEMENT_BEFORE_DEBT",
+				"Every open debt is newer than the repayment",
 			);
 		}
 

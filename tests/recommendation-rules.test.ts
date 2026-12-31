@@ -204,6 +204,7 @@ describe("plan proposal", () => {
 		month: "2028-03",
 		expectedRevisionNo: 0,
 		removed: false,
+		incomeEnded: false,
 		latest: null,
 		months: [] as ReturnType<typeof month>[],
 	};
@@ -243,6 +244,34 @@ describe("plan proposal", () => {
 			],
 			reasons: [],
 		});
+	});
+
+	it("makes no first plan from an income that has ended since", () => {
+		const good = month("1000.00", "300.00", "2000.00");
+		const short = month("15000.00", "11000.00", "20000.00");
+		for (const m of [good, short]) {
+			expect(
+				proposePlan({ ...input, months: [m, m, m], incomeEnded: true }),
+			).toMatchObject({
+				options: [],
+				gap: null,
+				reasons: ["OWN_INCOME_ENDED"],
+			});
+		}
+	});
+
+	it("says that mandatory costs are above the limit only for most months", () => {
+		const months = ["900.00", "950.00", "1100.00", "1200.00"].map((m) =>
+			month(m, "300.00", "5000.00"),
+		);
+		const limit = {
+			month: "2028-02",
+			mandatoryCeiling: "1000.00",
+			discretionaryCeiling: "300.00",
+		};
+		expect(proposePlan({ ...input, latest: limit, months })?.reasons).toEqual(
+			[],
+		);
 	});
 
 	const latest = {

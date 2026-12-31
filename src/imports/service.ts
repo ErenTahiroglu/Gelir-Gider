@@ -873,6 +873,72 @@ export async function stageImportBatch(
 	});
 }
 
+/** Where a row will be recorded: its card, or its income source and account. */
+const placeOf = (payload: NormalizedImportPayload) =>
+	JSON.stringify([
+		"cardId" in payload ? payload.cardId : null,
+		"incomeSourceId" in payload ? payload.incomeSourceId : null,
+		"destinationAccountId" in payload ? payload.destinationAccountId : null,
+	]);
+
+/**
+ * A row can wait for days. An equal record that came after the owner was asked
+ * stops it, or one purchase would be recorded two times.
+ */
+async function assertNotRecordedMeanwhile(
+	tx: DatabaseTransaction,
+	userId: string,
+	provider: string,
+	row: typeof importRows.$inferSelect,
+	revision: typeof importRowRevisions.$inferSelect,
+) {
+	// Two batches at one time would not see each other's record.
+	await tx.execute(
+		sql`select pg_advisory_xact_lock(hashtextextended(${`import-apply:${userId}`}, 0))`,
+	);
+	const [found] = (
+		await analyzeDuplicatesAgainstDb(tx, userId, provider, [
+			{
+				rowOrdinal: row.rowOrdinal,
+				recordType: row.recordType as ImportRecordType,
+				rawRowHash: row.rawRowHash,
+				semanticFingerprint: row.semanticFingerprint,
+				externalTransactionIdHash: null,
+				initialStatus: "READY",
+				payload: revision.payload as NormalizedImportPayload,
+				occurredAt: revision.occurredAt,
+			},
+		])
+	).rowsWithStatus;
+	if (!found?.candidates.length) return;
+	const known = (
+		await tx
+			.select({ id: importDuplicateCandidates.candidateId })
+			.from(importDuplicateCandidates)
+			.where(eq(importDuplicateCandidates.importRowId, row.id))
+	).map(({ id }) => id);
+	// The record of an equal row of the same file, which the owner has seen.
+	const ofKnownRows = known.length
+		? (
+				await tx
+					.select({ id: importRowResults.targetId })
+					.from(importRowResults)
+					.where(inArray(importRowResults.importRowId, known))
+			).map(({ id }) => id)
+		: [];
+	if (
+		found.candidates.some(
+			(c) =>
+				!known.includes(c.candidateId) && !ofKnownRows.includes(c.candidateId),
+		)
+	) {
+		throw new ImportError(
+			"IMPORT_POSSIBLE_DUPLICATE",
+			"An equal record exists that the owner was not asked about",
+		);
+	}
+}
+
 /**
  * Resolves an import row through user review actions (CONFIRM_IMPORT, LINK_EXISTING, RESOLVE_MAPPINGS, SKIP).
  */
@@ -1515,11 +1581,15 @@ export async function resolveImportRow(
 					])
 				).rowsWithStatus;
 				const known = await tx
-					.select({ id: importDuplicateCandidates.candidateId })
+					.select({
+						id: importDuplicateCandidates.candidateId,
+					})
 					.from(importDuplicateCandidates)
 					.where(eq(importDuplicateCandidates.importRowId, row.id));
-				for (const c of found?.candidates ?? []) {
-					if (known.some(({ id }) => id === c.candidateId)) continue;
+				const fresh = (found?.candidates ?? []).filter(
+					(c) => !known.some(({ id }) => id === c.candidateId),
+				);
+				for (const c of fresh) {
 					await tx.insert(importDuplicateCandidates).values({
 						userId: params.userId,
 						importRowId: row.id,
@@ -1528,7 +1598,18 @@ export async function resolveImportRow(
 						reasonCode: c.reasonCode,
 					});
 				}
-				if (found?.candidates.length || known.length > 0) {
+				// A ready row was asked about what is known, unless it moved to
+				// another card or account. A row with an open question keeps it: the
+				// database lets it go only by the owner's confirmation.
+				const answered =
+					currentRev.status === "READY" &&
+					placeOf(currentRev.payload as NormalizedImportPayload) ===
+						placeOf(nextPayload);
+				if (
+					fresh.length > 0 ||
+					(!answered &&
+						((found?.candidates.length ?? 0) > 0 || known.length > 0))
+				) {
 					nextStatus = "POSSIBLE_DUPLICATE";
 				}
 			}
@@ -2190,6 +2271,13 @@ export async function applyImportRow(
 
 			if (confirmedClaim.importRowId === row.id) {
 				// Current row owns the claim! Proceed with financial mutation.
+				await assertNotRecordedMeanwhile(
+					tx,
+					params.userId,
+					batch.provider,
+					row,
+					currentRev,
+				);
 				const childIdempotencyKey = await computeChildIdempotencyKey(
 					"IMPORT_ROW_APPLY",
 					params.userId,
@@ -2335,6 +2423,13 @@ export async function applyImportRow(
 			}
 		} else {
 			// Row without external identity
+			await assertNotRecordedMeanwhile(
+				tx,
+				params.userId,
+				batch.provider,
+				row,
+				currentRev,
+			);
 			const childIdempotencyKey = await computeChildIdempotencyKey(
 				"IMPORT_ROW_APPLY",
 				params.userId,

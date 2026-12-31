@@ -11,10 +11,7 @@ import { budgetV3PlanRevisions as plans } from "../db/schema/budget-v3";
 import { familyFundedConsumptionRevisions } from "../db/schema/family-consumption";
 import { incomeSources } from "../db/schema/income";
 import { familyMoneyOf, heldOf } from "../family-consumption/family-money-read";
-import {
-	contextBetween,
-	supportCeilingFactAsOf,
-} from "../financial-context/service";
+import { contextBetween } from "../financial-context/service";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { listIncomeReceipts } from "../income/receipts";
 import {
@@ -239,13 +236,6 @@ export async function figures(
 		inWindow.some((r) => r.incomeReceiptId === role.incomeReceiptId),
 	);
 	for (const reason of support.reasons) reasons.add(reason);
-	const ceilingFact = await supportCeilingFactAsOf(
-		tx as unknown as Database,
-		userId,
-		lastDay,
-		knownUntil,
-	);
-
 	// No figure is converted: other currencies are not in the books.
 	const currencies = (
 		await contextBetween(tx, userId, start, lastDay, knownUntil)
@@ -284,7 +274,7 @@ export async function figures(
 			planRevisionId: plan?.revisionId ?? null,
 			incomeRevisionIds: inWindow.map((r) => r.canonicalRevisionId).sort(),
 			supportRoleRevisionIds: roles.map((r) => r.revisionId).sort(),
-			supportCeilingFactId: ceilingFact?.id ?? null,
+			supportCeilingFactId: support.ceilingFactId,
 			firstFamilyDay: family.firstRecordedDay,
 			contextRevisionIds: currencies.map((fact) => fact.id).sort(),
 		},

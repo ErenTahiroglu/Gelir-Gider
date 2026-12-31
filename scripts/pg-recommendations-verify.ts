@@ -316,6 +316,29 @@ eq(
 	"CONTEXT_INVALID_INPUT",
 	"an ended circumstance needs its last day, or the past would lose it",
 );
+const forget = async (contextId: string) => {
+	await pg.exec("alter table financial_context_revisions disable trigger user");
+	await pg.query(
+		"delete from financial_context_revisions where context_id = $1",
+		[contextId],
+	);
+	await pg.exec("alter table financial_context_revisions enable trigger user");
+};
+const stay = await createContextFact(db, USER, {
+	dimension: "HOUSING",
+	state: "ENDED",
+	certainty: "CONFIRMED",
+	effectiveDate: `${back(3)}-10`,
+	untilDate: `${back(3)}-20`,
+	note: "Misafir",
+	idempotencyKey: key(),
+});
+eq(
+	(await analyse()).months.at(-3)?.state,
+	"MIXED_CONTEXT",
+	"a stay of some days in the middle of a month is not its normal life",
+);
+await forget(stay.contextId);
 const move = await createContextFact(db, USER, {
 	dimension: "HOUSING",
 	state: "ACTIVE",
@@ -336,11 +359,7 @@ eq(
 	],
 	"months from before a move are another life; the month of the move is both",
 );
-await pg.exec("alter table financial_context_revisions disable trigger user");
-await pg.query("delete from financial_context_revisions where context_id = $1", [
-	move.contextId,
-]);
-await pg.exec("alter table financial_context_revisions enable trigger user");
+await forget(move.contextId);
 
 console.log("\n== A PLAN THE OWNER CAN WRITE ==");
 await shut(back(2));

@@ -21,7 +21,9 @@ import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
 import { createFamilyConsumption } from "../src/family-consumption/service.ts";
 import {
 	createContextFact,
+	listContextFacts,
 	supportCeilingAsOf,
+	voidContextFact,
 } from "../src/financial-context/service.ts";
 import { createIncomeReceipt } from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
@@ -479,7 +481,7 @@ eq(
 	],
 	"each support alert is pushed once",
 );
-await ceiling("2027-10-06", "100000.00");
+const high = await ceiling("2027-10-06", "100000.00");
 eq(
 	await twice("2027-10-06T11:00"),
 	[["fulfilled", "fulfilled"], []],
@@ -493,6 +495,56 @@ eq(
 	).rows[0]?.n,
 	1,
 	"and it is recorded once",
+);
+
+console.log("-- a ceiling that held for a part of the month");
+const inJanuary = async () => {
+	const month = (await support()).months.find((m) => m.month === "2028-01");
+	return [month?.used, month?.ceiling, month?.state, month?.reasons];
+};
+for (const { contextId, dimension } of (await listContextFacts(db, USER))
+	.facts) {
+	if (dimension === "SUPPORT_CEILING" && contextId !== high.contextId) {
+		await voidContextFact(db, USER, contextId, {
+			expectedRevisionNo: 1,
+			idempotencyKey: key(),
+		});
+	}
+}
+await createContextFact(db, USER, {
+	dimension: "SUPPORT_CEILING",
+	state: "ACTIVE",
+	certainty: "CONFIRMED",
+	effectiveDate: "2028-01-01",
+	untilDate: "2028-01-20",
+	amount: "1000.00",
+	idempotencyKey: key(),
+});
+now = at("2028-02-02");
+await paidByFamily("2028-01-10", "1500.00");
+eq(
+	await inJanuary(),
+	[
+		"1500.00",
+		"100000.00",
+		"BELOW",
+		["RECORDS_MAY_BE_INCOMPLETE", "SUPPORT_CEILING_CHANGED_IN_MONTH"],
+	],
+	"two ceilings in one month are named",
+);
+await voidContextFact(db, USER, high.contextId, {
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+});
+eq(
+	await inJanuary(),
+	[
+		"1500.00",
+		"1000.00",
+		"EXCEEDED",
+		["RECORDS_MAY_BE_INCOMPLETE", "SUPPORT_CEILING_CHANGED_IN_MONTH"],
+	],
+	"a ceiling that ended in the month still judges it",
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

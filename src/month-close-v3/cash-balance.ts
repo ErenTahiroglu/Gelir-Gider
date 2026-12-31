@@ -16,6 +16,7 @@ import { midasAccounts } from "../db/schema/midas";
 import { FAMILY_MONEY_ACCOUNT } from "../family-consumption/family-money-read";
 import { parseAggregateMoneyString } from "../ledger/money";
 import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
+import { openingsOf } from "../own-money/service";
 
 const cents = (value: string) => parseAggregateMoneyString(value).cents;
 
@@ -61,6 +62,41 @@ async function accountsOf(tx: DatabaseTransaction, userId: string) {
 		equity: equity?.id,
 		family: family?.id,
 	};
+}
+
+/**
+ * Whether the accounts were known for the whole time: money that an opening
+ * balance found on a later day came before it, and nobody recorded how.
+ */
+async function startOfRecords(
+	tx: DatabaseTransaction,
+	userId: string,
+	money: Set<string>,
+	from: Date,
+	until: Date,
+) {
+	const [first] = await tx
+		.select({ id: journalEntries.id })
+		.from(journalLines)
+		.innerJoin(
+			journalEntries,
+			eq(journalEntries.id, journalLines.journalEntryId),
+		)
+		.where(
+			and(
+				inArray(journalLines.accountId, [...money]),
+				eq(journalEntries.status, "POSTED"),
+				lt(journalEntries.occurredAt, until),
+			),
+		)
+		.limit(1);
+	if (!first) return "AFTER" as const;
+	for (const [accountId, opening] of await openingsOf(tx, userId)) {
+		if (money.has(accountId) && opening.at > from && opening.hadMoney) {
+			return "WITHIN" as const;
+		}
+	}
+	return "BEFORE" as const;
 }
 
 /** Null when the owner has no money account. */
@@ -130,7 +166,8 @@ export async function cashBalance(
 		if (row.accountId === family) entry.family = true;
 		entries.set(row.entryId, entry);
 	}
-	const total = { in: 0n, out: 0n, familyIn: 0n, familyOut: 0n };
+	const recordsStart = await startOfRecords(tx, userId, money, from, until);
+	const total = { recordsStart, in: 0n, out: 0n, familyIn: 0n, familyOut: 0n };
 	for (const { net, opening, family: ofFamily } of entries.values()) {
 		if (opening) continue;
 		if (net > 0n) {

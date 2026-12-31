@@ -30,39 +30,61 @@ export type StatementError =
 	| "NO_ROWS"
 	| "LINE_UNREADABLE"
 	| "OTHER_TABLE"
+	| "UNKNOWN_COLUMN"
 	| "OTHER_CURRENCY"
 	| "BALANCE_MISMATCH";
 
 export type StatementResult =
-	/** `skipped` are lines with money that are not movements, to be shown. */
-	| { rows: StatementRow[]; skipped: string[] }
+	/**
+	 * `skipped` are lines with money that are not movements, `quiet` the pages
+	 * (from 1) without a movement; both are to be shown.
+	 */
+	| { rows: StatementRow[]; skipped: string[]; quiet: number[] }
 	/** `line` counts from 1; null when the whole document is meant. */
 	| { error: StatementError; line: number | null };
 
-type Role = "date" | "text" | "amount" | "debit" | "credit" | "balance";
+type Role =
+	| "date"
+	| "text"
+	| "amount"
+	| "debit"
+	| "credit"
+	| "balance"
+	| "installment";
 interface Column extends TextItem {
-	role: Role | null;
+	/** "harmless": its values may be left out; null: a title nobody knows. */
+	role: Role | "harmless" | null;
 }
 
+// Patterns are for folded text: small letters, and "i" for "ı" and "I", as some
+// documents print capitals without the Turkish dot.
 const TITLES: [Role, RegExp][] = [
 	["date", /^(işlem )?tarihi?$/],
-	["text", /^((işlem )?açıklama(sı)?|işlem yeri|işyeri|işlem detayı)$/],
-	["amount", /^(işlem )?tutarı?$/],
-	["debit", /^(borç|çıkan|çekilen)( tutarı?)?$/],
-	["credit", /^(alacak|giren|yatan)( tutarı?)?$/],
+	["text", /^((işlem )?açiklama(si)?|işlem yeri|işyeri|işlem detayi)$/],
+	["amount", /^(işlem )?tutari?$/],
+	["debit", /^(borç|çikan|çekilen)( tutari?)?$/],
+	["credit", /^(alacak|giren|yatan)( tutari?)?$/],
 	["balance", /^(kalan )?bakiye$/],
+	["installment", /^taksit( no| sayisi| bilgisi)?$/],
 ];
 const MONEY_TITLE = /tutar|borç|alacak|bakiye|puan/;
+/** Titles whose values do not change what a movement means. */
+const HARMLESS =
+	/^(valör( tarihi)?|(işlem )?saati?|(fiş|dekont|referans|ref\.?|sira|provizyon|kart|işlem)( no| numarasi)?|no|şube|kanal|kategori|sektör|şehir|(kazanilan )?(bonus|puan|mil))$/;
 /** Lines without a day that are not movements. */
 const NOT_A_ROW =
-	/^(genel |ara |sayfa )?toplam|^devreden|^önceki (dönem|ay|bakiye)|^(açılış|kapanış|dönem sonu) bakiye/;
+	/^(genel |ara |sayfa )?toplam|^devreden|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
-	/^(devreden|önceki (dönem|ay))( borcu?| bakiye(si)?)?$|^(açılış|kapanış|dönem sonu) bakiye(si)?$/;
+	/^(devreden|önceki (dönem|ay))( borcu?| bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( borç| tutar)?$/;
 const LOOKS_LIKE_MONEY = /\d[.,]\d{2}(?!\d)/;
+/** Also a day in a form that is not read. */
+const LOOKS_LIKE_DAY =
+	/^\d{1,2}([./-]\d{1,2}[./-]\d{2,4}| ?(oca|şub|mar|nis|may|haz|tem|ağu|eyl|eki|kas|ara)[a-zçğıöşü]*\.?( \d{2,4})?( |$))/;
 
 const clean = (text: string) => text.replace(/\s+/g, " ").trim();
-const lower = (text: string) => clean(text).toLocaleLowerCase("tr");
+const fold = (text: string) =>
+	clean(text).toLocaleLowerCase("tr").replaceAll("ı", "i");
 
 /** Pieces that touch are one cell. */
 export function cellsOf(line: TextLine): TextItem[] {
@@ -82,9 +104,12 @@ export function cellsOf(line: TextLine): TextItem[] {
 /** Null: not a line of titles. "other": titles of a table that is not known. */
 function titlesOf(cells: TextItem[]): Column[] | "other" | null {
 	const columns = cells.map((cell): Column => {
-		const title = lower(cell.text.replace(/\((tl|try|₺)\)/i, ""));
+		const title = fold(cell.text.replace(/\((tl|try|₺)\)/i, ""));
 		const role = TITLES.find(([, pattern]) => pattern.test(title))?.[0];
-		return { ...cell, role: role ?? null };
+		return {
+			...cell,
+			role: role ?? (HARMLESS.test(title) ? "harmless" : null),
+		};
 	});
 	const count = (role: Role) => columns.filter((c) => c.role === role).length;
 	if (
@@ -97,7 +122,7 @@ function titlesOf(cells: TextItem[]): Column[] | "other" | null {
 	) {
 		return columns;
 	}
-	const title = cells.map((cell) => lower(cell.text)).join(" ");
+	const title = cells.map((cell) => fold(cell.text)).join(" ");
 	return count("date") > 0 &&
 		cells.length > 1 &&
 		!/\d/.test(title) &&
@@ -162,6 +187,10 @@ export function readStatementTable(
 		line: number;
 	}[] = [];
 	const skipped: string[] = [];
+	const quiet: number[] = [];
+	let debitMinus: boolean | null = null;
+	let page = 1;
+	let rowsBefore = 0;
 	let open: { row: (typeof rows)[number]; x: number } | null = null;
 	/** Above the titles of a page stand its header and its letterhead. */
 	let inTable = false;
@@ -171,6 +200,9 @@ export function readStatementTable(
 		const cells = cellsOf(raw);
 		const [first] = cells;
 		if (!first) {
+			if (rows.length === rowsBefore) quiet.push(page);
+			page++;
+			rowsBefore = rows.length;
 			open = null;
 			inTable = false;
 			continue;
@@ -186,20 +218,32 @@ export function readStatementTable(
 		}
 		if (!columns) {
 			// A movement above the first titles belongs to a table without them.
-			if (isoDate(clean(first.text)) && LOOKS_LIKE_MONEY.test(whole)) {
-				return { error: "OTHER_TABLE", line };
+			// It can have a number before its day.
+			const day = /^\d{1,4}$/.test(clean(first.text)) ? cells[1] : first;
+			if (LOOKS_LIKE_MONEY.test(whole)) {
+				if (LOOKS_LIKE_DAY.test(fold(day?.text ?? ""))) {
+					return { error: "OTHER_TABLE", line };
+				}
+				skipped.push(whole);
 			}
 			continue;
 		}
 		const at: Partial<Record<Role, string>> = {};
 		let textX = 0;
 		let loose = false;
+		let unknown = false;
 		for (const cell of cells) {
 			const column = columnOf(cell, columns);
 			const role = column?.role;
-			if (!column || !role) continue;
+			if (role === null) unknown = true;
+			if (!column || !role || role === "harmless") continue;
 			if (role === "text" && at.text === undefined) textX = cell.x;
-			if (role !== "date" && role !== "text" && !below(cell, column)) {
+			if (
+				role !== "date" &&
+				role !== "text" &&
+				role !== "installment" &&
+				!below(cell, column)
+			) {
 				loose = true;
 			}
 			at[role] = at[role] ? `${at[role]} ${cell.text}` : cell.text;
@@ -210,8 +254,8 @@ export function readStatementTable(
 		const date = isoDate(clean(at.date ?? ""));
 		if (!date) {
 			if (
-				NOT_A_ROW.test(lower(first.text)) ||
-				NOT_A_ROW.test(lower(at.text ?? ""))
+				NOT_A_ROW.test(fold(first.text)) ||
+				NOT_A_ROW.test(fold(at.text ?? ""))
 			) {
 				skipped.push(whole);
 				open = null;
@@ -220,6 +264,8 @@ export function readStatementTable(
 			// A day that does not exist, or money that belongs to no day.
 			if (
 				/^\d{1,2}[./]\d{1,2}[./]\d{2,4}/.test(clean(at.date ?? "")) ||
+				(LOOKS_LIKE_DAY.test(fold(first.text)) &&
+					money.some((text) => /\d/.test(text))) ||
 				money.some((text) => LOOKS_LIKE_MONEY.test(text)) ||
 				(inTable && LOOKS_LIKE_MONEY.test(at.text ?? ""))
 			) {
@@ -239,11 +285,13 @@ export function readStatementTable(
 			continue;
 		}
 		inTable = true;
-		if (CARRIED_OVER.test(lower(at.text ?? ""))) {
+		if (CARRIED_OVER.test(fold(at.text ?? ""))) {
 			skipped.push(whole);
 			open = null;
 			continue;
 		}
+		// It can say which way the money went, or that it is a part.
+		if (unknown) return { error: "UNKNOWN_COLUMN", line };
 		const value = moneyOf(money[0] ?? "");
 		if (value === "currency") return { error: "OTHER_CURRENCY", line };
 		if (
@@ -264,9 +312,18 @@ export function readStatementTable(
 			balance = read.cents;
 		}
 		const out = at.debit !== undefined;
+		// A minus on some debits only is money that came back.
+		const minus = value.mark === "MINUS";
+		if (out && debitMinus !== null && debitMinus !== minus) {
+			return { error: "LINE_UNREADABLE", line };
+		}
+		if (out) debitMinus = minus;
+		const part = clean(at.installment ?? "");
 		const row = {
 			date,
-			description: clean(at.text ?? ""),
+			description: clean(
+				`${at.text ?? ""}${/[1-9]/.test(part) && !/^1( ?\/ ?1)?$/.test(part) ? ` taksit ${part}` : ""}`,
+			),
 			cents: out ? -Math.abs(value.cents) : value.cents,
 			mark: out ? "DEBIT" : at.credit !== undefined ? "CREDIT" : value.mark,
 			balance,
@@ -299,6 +356,7 @@ export function readStatementTable(
 			mark,
 		})),
 		skipped,
+		quiet,
 	};
 }
 
@@ -356,8 +414,7 @@ export function toCardCsv(
 	spendingClass: string,
 ) {
 	const marked = rows.filter((row) => row.mark === mark);
-	const isPart = (row: StatementRow) =>
-		INSTALLMENT.test(lower(row.description));
+	const isPart = (row: StatementRow) => INSTALLMENT.test(fold(row.description));
 	const purchases = marked.filter((row) => !isPart(row));
 	// The import refuses a longer name.
 	const quoted = (text: string) =>

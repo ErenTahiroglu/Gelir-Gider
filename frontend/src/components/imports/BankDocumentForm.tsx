@@ -41,6 +41,8 @@ const TABLE_ERROR: Record<StatementError, string> = {
 	LINE_UNREADABLE: "satır okunamadı; bu yüzden hiçbir satır alınmadı.",
 	OTHER_TABLE:
 		"satırda başlıkları tanınmayan bir tablo var; hiçbir satır alınmadı.",
+	UNKNOWN_COLUMN:
+		"satırda başlığı tanınmayan bir sütunda değer var; anlamı bilinmediği için hiçbir satır alınmadı.",
 	OTHER_CURRENCY: "satırda TL dışında bir tutar var; hiçbir satır alınmadı.",
 	BALANCE_MISMATCH:
 		"satırda bakiye tutara uymuyor; hiçbir satır alınmadı. Bir hareket eksik okunmuş olabilir.",
@@ -62,6 +64,7 @@ interface Found {
 	rows: StatementRow[];
 	skipped: string[];
 	unread: number[];
+	quiet: number[];
 }
 const date = (day: string) => day.split("-").reverse().join(".");
 
@@ -122,6 +125,9 @@ export function BankDocumentForm({
 	}
 
 	const rows = found?.rows ?? [];
+	const quiet = (found?.quiet ?? []).filter(
+		(page) => !found?.unread.includes(page),
+	);
 	const days = rows.map((row) => row.date).sort();
 	const marks = (Object.keys(MARK) as Mark[])
 		.map((key) => ({ key, rows: rows.filter((row) => row.mark === key) }))
@@ -199,6 +205,12 @@ export function BankDocumentForm({
 							yan basılmış veya boş). Orada hareket varsa bu belgeyi
 							kullanmayın.
 						</div>
+					)}
+					{quiet.length > 0 && (
+						<p>
+							{quiet.join(", ")}. sayfada hareket bulunmadı. Belgede orada
+							hareket görüyorsanız bu belgeyi kullanmayın.
+						</p>
 					)}
 					{found.skipped.length > 0 && (
 						<>
@@ -308,8 +320,8 @@ export function BankDocumentForm({
 								</p>
 								{card && card.left > 0 && (
 									<p>
-										Diğer {card.left} satır (ödeme, iade) alınmaz; onları kendi
-										ekranından girin.
+										Diğer {card.left} satır (ödeme, iade) alınmaz. Ödemeyi kendi
+										ekranından girin; iade için henüz bir kayıt yok.
 									</p>
 								)}
 								{card && card.installments.length > 0 && (

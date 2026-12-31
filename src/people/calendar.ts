@@ -140,8 +140,11 @@ export function validateOptionalDateFilter(
 }
 
 /** A debt is paid back on its own day or later, by the calendar of Istanbul. */
+export const isBeforeDebt = (paidAt: Date, debtAt: Date): boolean =>
+	getIstanbulCalendarDate(paidAt) < getIstanbulCalendarDate(debtAt);
+
 export function assertNotBeforeDebt(paidAt: Date, debtAt: Date): void {
-	if (getIstanbulCalendarDate(paidAt) < getIstanbulCalendarDate(debtAt)) {
+	if (isBeforeDebt(paidAt, debtAt)) {
 		throw new PeopleError(
 			"PEOPLE_SETTLEMENT_BEFORE_DEBT",
 			"The repayment is older than its debt",

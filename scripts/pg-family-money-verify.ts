@@ -490,6 +490,29 @@ eq(
 	"the debt to the family has no bank history",
 );
 
+const loud = first.consumptionId.toUpperCase();
+eq(
+	[
+		await codeOf(() =>
+			voidFamilyConsumption(db, USER, loud, {
+				expectedRevisionNo: 1,
+				idempotencyKey: key(),
+			}),
+		),
+		await codeOf(() =>
+			updateFamilyConsumption(db, USER, loud, {
+				...purchase,
+				beneficiary: "SELF",
+				beneficiaryName: undefined,
+				expectedRevisionNo: 1,
+				idempotencyKey: key(),
+			} as never),
+		),
+	],
+	["FAMILY_CONSUMPTION_HAS_REPAYMENTS", "FAMILY_CONSUMPTION_HAS_REPAYMENTS"],
+	"an upper case id finds the same repayments",
+);
+
 console.log("-- the database");
 const raw = (sql: string, params: unknown[] = []) =>
 	codeOf(() => pg.query(sql, params));

@@ -182,7 +182,7 @@ async function post(
 	userId: string,
 	fields: Fields & { assetAccountId: string },
 	entryId: string,
-	today: string,
+	now: Date,
 ) {
 	const [account] = await tx
 		.select({ type: ledgerAccounts.accountType, code: ledgerAccounts.code })
@@ -216,8 +216,8 @@ async function post(
 			kind: received ? "FAMILY_MONEY_RECEIVED" : "FAMILY_MONEY_HANDED_OVER",
 			idempotencyKey: `family-money:${entryId}`,
 			occurredAt:
-				fields.occurredOn === today
-					? getServerNow()
+				fields.occurredOn === formatIstanbulPurchaseDate(now)
+					? now
 					: new Date(`${fields.occurredOn}T12:00:00+03:00`),
 			payload: {
 				entryId,
@@ -262,7 +262,8 @@ export async function recordFamilyMoney(
 	input: FamilyMoneyInput,
 ) {
 	assertKey(input.idempotencyKey);
-	const today = formatIstanbulPurchaseDate(getServerNow());
+	const now = getServerNow();
+	const today = formatIstanbulPurchaseDate(now);
 	const fields = normalize(input, today);
 	const revisionFingerprint = await hash(["FAMILY_MONEY", fields]);
 	return locked(db, userId, async (tx) => {
@@ -302,7 +303,7 @@ export async function recordFamilyMoney(
 		const { assetAccountId } = fields;
 		const transactionId = assetAccountId
 			? await orShort(() =>
-					post(tx, userId, { ...fields, assetAccountId }, entryId, today),
+					post(tx, userId, { ...fields, assetAccountId }, entryId, now),
 				)
 			: null;
 		const [row] = await tx

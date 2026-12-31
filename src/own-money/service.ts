@@ -258,15 +258,18 @@ async function assertCanOpen(
 }
 
 /** The start of the day of each opening balance, by account. */
-async function openingsOf(tx: DatabaseTransaction, userId: string) {
+export async function openingsOf(tx: DatabaseTransaction, userId: string) {
 	return new Map(
 		currentRevisions(await chains(tx, userId), (row) => row.id)
 			.filter((row) => row.kind === KINDS.OPENING)
 			.map((row) => {
-				const { accountId, occurredOn } = fieldsOf(row.payload);
+				const { accountId, occurredOn, amount } = fieldsOf(row.payload);
 				return [
 					accountId as string,
-					new Date(`${occurredOn}T00:00:00+03:00`),
+					{
+						at: new Date(`${occurredOn}T00:00:00+03:00`),
+						hadMoney: Number(amount) !== 0,
+					},
 				] as const;
 			}),
 	);
@@ -285,7 +288,7 @@ export async function openingDoubts(
 	const openings = await openingsOf(tx, userId);
 	const doubts = new Set<string>();
 	for (const accountId of accountIds) {
-		const at = openings.get(accountId);
+		const at = openings.get(accountId)?.at;
 		if (!at) doubts.add("OPENING_NOT_STATED");
 		else if (await hasRecordsBefore(tx, accountId, at)) {
 			doubts.add("RECORDS_BEFORE_OPENING");
@@ -363,7 +366,7 @@ export async function recordOwnMoney(
 			const openings = await openingsOf(tx, userId);
 			for (const id of [accountId, toAccountId ?? accountId]) {
 				const opened = openings.get(id);
-				if (opened && occurredAt < opened) {
+				if (opened && occurredAt < opened.at) {
 					throw conflict("OWN_MONEY_BEFORE_OPENING");
 				}
 			}

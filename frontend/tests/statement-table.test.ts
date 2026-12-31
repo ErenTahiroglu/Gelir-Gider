@@ -220,6 +220,122 @@ describe("a statement table of any bank", () => {
 		});
 	});
 
+	it("knows carried-over and total lines that have a day", () => {
+		const read = readStatementTable([
+			HEAD,
+			line([10, "01.01.2090"], [100, "ÖNCEKİ BAKİYE"], amount("5.000,00")),
+			line([10, "02.01.2090"], [100, "DEVREDEN BAKIYE"], amount("5.000,00")),
+			line([10, "05.01.2090"], [100, "A"], amount("250,00")),
+			line([10, "31.01.2090"], [100, "GENEL TOPLAM"], amount("5.250,00")),
+		]);
+		expect(read).toMatchObject({
+			rows: [{ description: "A" }],
+			skipped: [{}, {}, {}],
+		});
+	});
+
+	it("keeps an installment that has a column of its own", () => {
+		const head = line(
+			[10, "Tarih"],
+			[100, "Açıklama"],
+			[300, "Taksit"],
+			[400, "Tutar"],
+		);
+		const read = readStatementTable([
+			head,
+			line([10, "05.01.2090"], [100, "MAĞAZA"], [300, "3/6"], [395, "40,00"]),
+			line([10, "06.01.2090"], [100, "KAFE"], [300, "-"], [395, "10,00"]),
+		]);
+		if ("error" in read) throw new Error(read.error);
+		expect(toCardCsv(read.rows, "c", "NONE", "UNCLASSIFIED")).toMatchObject({
+			purchases: 1,
+			installments: ["MAĞAZA taksit 3/6"],
+		});
+	});
+
+	it("refuses a value under a title that it does not know", () => {
+		const head = line(
+			[10, "Tarih"],
+			[100, "Açıklama"],
+			[300, "Tutar"],
+			[400, "B/A"],
+		);
+		const paid = (mark: string) =>
+			line([10, "05.01.2090"], [100, "ÖDEME"], [295, "40,00"], [400, mark]);
+		expect(errorOf([head, paid("A")])).toEqual(["UNKNOWN_COLUMN", 2]);
+		expect(errorOf([head, paid(" ")])).toBe("read");
+		const harmless = line(
+			[10, "Tarih"],
+			[100, "Açıklama"],
+			[300, "Tutar"],
+			[400, "Fiş No"],
+		);
+		expect(errorOf([harmless, paid("81723")])).toBe("read");
+	});
+
+	it("refuses a minus that only some debits have", () => {
+		const head = line(
+			[10, "Tarih"],
+			[100, "Açıklama"],
+			[300, "Borç"],
+			[400, "Alacak"],
+		);
+		const debit = (day: string, value: string) =>
+			line([10, `${day}.01.2090`], [100, "A"], [325 - value.length * 5, value]);
+		expect(
+			errorOf([head, debit("05", "100,00"), debit("06", "-50,00")]),
+		).toEqual(["LINE_UNREADABLE", 3]);
+		expect(errorOf([head, debit("05", "-100,00"), debit("06", "-50,00")])).toBe(
+			"read",
+		);
+	});
+
+	it("does not lose rows above the first known titles", () => {
+		const good = [HEAD, line([10, "06.01.2090"], [100, "B"], amount("2,00"))];
+		for (const day of ["05.01.90", "05 Oca 2090", "5/1/2090"]) {
+			expect(
+				errorOf([line([10, day], [100, "A"], amount("25,00")), ...good]),
+			).toEqual(["OTHER_TABLE", 1]);
+		}
+		expect(
+			errorOf([
+				line([10, "1"], [40, "05.01.2090"], [100, "A"], amount("25,00")),
+				...good,
+			]),
+		).toEqual(["OTHER_TABLE", 1]);
+		// The summary above the table is shown, so the owner can judge it.
+		expect(
+			readStatementTable([line([10, "Dönem borcu 5.000,00"]), ...good]),
+		).toMatchObject({ skipped: ["Dönem borcu 5.000,00"] });
+	});
+
+	it("refuses a line whose day it cannot read, also without cents", () => {
+		const good = line([10, "05.01.2090"], [100, "A"], amount("10,00"));
+		expect(
+			errorOf([
+				HEAD,
+				good,
+				line([10, "05 Oca 2090"], [100, "B"], amount("1.000")),
+			]),
+		).toEqual(["LINE_UNREADABLE", 3]);
+	});
+
+	it("names the pages on which it found no movement", () => {
+		const good = line([10, "05.01.2090"], [100, "A"], amount("10,00"));
+		expect(
+			readStatementTable([
+				HEAD,
+				good,
+				[],
+				line([10, "Sayfa 2/3"]),
+				[],
+				HEAD,
+				good,
+				[],
+			]),
+		).toMatchObject({ quiet: [2] });
+	});
+
 	it("reads a movement that starts with its description", () => {
 		expect(
 			rowsOf([
@@ -289,12 +405,13 @@ describe("which rows of a card statement are purchases", () => {
 		const rows = [
 			row("NONE", "100.00", "MARKET 3/6 TAKSİT"),
 			row("NONE", "20.00", "MAĞAZA 02/09"),
+			row("NONE", "20.00", "DUKKAN 3. TAKSIT"),
 			row("NONE", "5.00", "KAFE"),
 		];
 		expect(toCardCsv(rows, "c", "NONE", "UNCLASSIFIED")).toMatchObject({
 			purchases: 1,
 			left: 0,
-			installments: ["MARKET 3/6 TAKSİT", "MAĞAZA 02/09"],
+			installments: ["MARKET 3/6 TAKSİT", "MAĞAZA 02/09", "DUKKAN 3. TAKSIT"],
 		});
 	});
 
