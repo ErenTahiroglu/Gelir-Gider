@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ApiError, isNetworkUncertainError } from "../../api/errors";
 import { createProductLedgerAccount } from "../../api/income-api";
 import type { ProductLedgerAccountItem } from "../../api/income-types";
+import { codeFromName } from "../../lib/code-from-name";
 import { AccessibleModal } from "../common/AccessibleModal";
 
 interface LedgerAccountProvisionModalProps {
@@ -10,30 +11,6 @@ interface LedgerAccountProvisionModalProps {
 	accountType: "INCOME" | "ASSET";
 	onClose: () => void;
 	onAccountCreated: (account: ProductLedgerAccountItem) => void;
-	/** Hides the code field and derives the code from the name. */
-	autoCode?: boolean;
-}
-
-const PRODUCT_ALIAS_REGEX = /^[A-Z0-9_]{1,60}$/;
-
-/**
- * The same name always gives the same code, so a repeated or reloaded request
- * replays instead of creating a second account. FNV-1a keeps names that share
- * a transliteration apart.
- */
-function codeFromName(name: string): string {
-	let hash = 0x811c9dc5;
-	for (let i = 0; i < name.length; i++) {
-		hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193) >>> 0;
-	}
-	const slug = name
-		.replaceAll("ı", "i")
-		.normalize("NFD")
-		.replace(/\p{M}/gu, "")
-		.toUpperCase()
-		.replace(/[^A-Z0-9]+/g, "_")
-		.slice(0, 51);
-	return `${slug}_${hash.toString(16).padStart(8, "0").toUpperCase()}`;
 }
 
 export function LedgerAccountProvisionModal({
@@ -41,10 +18,8 @@ export function LedgerAccountProvisionModal({
 	accountType,
 	onClose,
 	onAccountCreated,
-	autoCode = false,
 }: LedgerAccountProvisionModalProps) {
 	const queryClient = useQueryClient();
-	const [code, setCode] = useState("");
 	const [name, setName] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -55,26 +30,12 @@ export function LedgerAccountProvisionModal({
 			? "Yeni Gelir Hesabı Oluştur"
 			: "Yeni Kasa / Banka Hesabı Oluştur";
 
-	const handleCodeChange = (val: string) => {
-		setCode(val.toUpperCase().replace(/[^A-Z0-9_]/g, ""));
-	};
-
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
 		setError(null);
 		setUncertainWarning(null);
 
 		const trimmedName = name.trim();
-		const normalizedCode = autoCode
-			? codeFromName(trimmedName)
-			: code.trim().toUpperCase();
-		if (!normalizedCode || !PRODUCT_ALIAS_REGEX.test(normalizedCode)) {
-			setError(
-				"Hesap kodu 1-60 karakter, büyük harf, rakam veya alt çizgi olmalıdır.",
-			);
-			return;
-		}
-
 		if (!trimmedName || trimmedName.length > 100) {
 			setError("Hesap adı 1-100 karakter arasında olmalıdır.");
 			return;
@@ -83,7 +44,7 @@ export function LedgerAccountProvisionModal({
 		setSubmitting(true);
 		try {
 			const res = await createProductLedgerAccount({
-				code: normalizedCode,
+				code: codeFromName(trimmedName, 60),
 				name: trimmedName,
 				accountType,
 			});
@@ -142,30 +103,6 @@ export function LedgerAccountProvisionModal({
 					</div>
 				)}
 
-				{!autoCode && (
-					<div className="form-group mb-3">
-						<label htmlFor="provision-code" className="form-label">
-							Hesap Kodu (Takma Ad)
-						</label>
-						<input
-							id="provision-code"
-							type="text"
-							className="form-control"
-							value={code}
-							onChange={(e) => handleCodeChange(e.target.value)}
-							placeholder={
-								accountType === "INCOME" ? "GELIR_MAAS" : "KASA_NAKIT"
-							}
-							maxLength={60}
-							required
-						/>
-						<small className="form-text text-secondary">
-							Yalnızca büyük harf, rakam ve alt çizgi (örn.{" "}
-							{accountType === "INCOME" ? "BURS_KYK" : "VAKIF_BANKA"})
-						</small>
-					</div>
-				)}
-
 				<div className="form-group mb-4">
 					<label htmlFor="provision-name" className="form-label">
 						Hesap Adı
@@ -181,7 +118,7 @@ export function LedgerAccountProvisionModal({
 						}
 						maxLength={100}
 						// Keep the retry identical to the request that may have landed.
-						disabled={submitting || (autoCode && uncertainWarning !== null)}
+						disabled={submitting || uncertainWarning !== null}
 						required
 					/>
 				</div>
@@ -199,7 +136,7 @@ export function LedgerAccountProvisionModal({
 						type="submit"
 						className="btn btn-primary"
 						data-testid="btn-create-account-submit"
-						disabled={submitting || (!autoCode && !code) || !name.trim()}
+						disabled={submitting || !name.trim()}
 					>
 						{submitting ? "Oluşturuluyor..." : "Hesabı Oluştur"}
 					</button>

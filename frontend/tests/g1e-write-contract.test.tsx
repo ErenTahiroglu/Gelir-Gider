@@ -89,9 +89,6 @@ const cardOk = (replay = false) => ({
 });
 
 function fillCard() {
-	fireEvent.change(screen.getByLabelText(/Kart Kodu/i), {
-		target: { value: "BONUS" },
-	});
 	fireEvent.change(screen.getByLabelText(/Kart Adı/i), {
 		target: { value: "Garanti Bonus" },
 	});

@@ -43,9 +43,7 @@ describe("F5 Card CRUD — Creation, Edit OCC & Archive Conflict", () => {
 		});
 
 		// Fill fields
-		fireEvent.change(screen.getByLabelText(/Kart Kodu/i), {
-			target: { value: "BONUS" },
-		});
+		expect(screen.queryByLabelText(/Kodu/i)).toBeNull();
 		fireEvent.change(screen.getByLabelText(/Kart Adı/i), {
 			target: { value: "Garanti Bonus" },
 		});
@@ -72,7 +70,7 @@ describe("F5 Card CRUD — Creation, Edit OCC & Archive Conflict", () => {
 		});
 
 		const [payload, idempotencyKey] = mockCreate.mock.calls[0]!;
-		expect(payload.code).toBe("BONUS");
+		expect(payload.code).toMatch(/^GARANTI_BONUS_[0-9A-F]{8}$/);
 		expect(payload.displayName).toBe("Garanti Bonus");
 		expect(payload.issuer).toBe("Garanti");
 		expect(payload.creditLimit).toBe("50000.00");

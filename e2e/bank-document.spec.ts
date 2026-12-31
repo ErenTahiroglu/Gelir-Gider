@@ -21,7 +21,6 @@ test.describe("Bank document (S8)", () => {
 		};
 
 		await load("/cards/new");
-		await page.getByTestId("card-code-input").fill("BELGE");
 		await page.getByTestId("card-display-name-input").fill("Belge Kartı");
 		await page.getByTestId("card-issuer-input").fill("Deneme Bankası");
 		await page.getByTestId("card-statement-day-input").fill("25");

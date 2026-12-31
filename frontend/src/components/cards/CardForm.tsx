@@ -18,6 +18,7 @@ import {
 } from "../../api/credit-cards-api";
 import type { CreditCardItem } from "../../api/credit-cards-types";
 import { ApiError } from "../../api/errors";
+import { codeFromName } from "../../lib/code-from-name";
 import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
@@ -43,7 +44,6 @@ export function CardForm({
 	const queryClient = useQueryClient();
 
 	const [card, setCard] = useState<CreditCardItem | undefined>(initialCard);
-	const [code, setCode] = useState<string>(initialCard?.code ?? "");
 	const [displayName, setDisplayName] = useState<string>(
 		initialCard?.displayName ?? "",
 	);
@@ -83,7 +83,6 @@ export function CardForm({
 			void fetchCreditCard(cardId).then((res) => {
 				const c = res.card;
 				setCard(c);
-				setCode(c.code);
 				setDisplayName(c.displayName);
 				setIssuer(c.issuer);
 				setStatementDay(String(c.statementDay));
@@ -126,16 +125,6 @@ export function CardForm({
 		setErrorMessage(null);
 
 		// Validation
-		if (mode === "create") {
-			const codeTrimmed = code.trim();
-			if (!/^[A-Za-z0-9_-]{1,32}$/.test(codeTrimmed)) {
-				setErrorMessage(
-					"Kart kodu 1-32 karakter uzunluğunda, harf, rakam, tire veya alt çizgi içermelidir.",
-				);
-				return;
-			}
-		}
-
 		const nameTrimmed = displayName.trim();
 		if (!nameTrimmed || nameTrimmed.length > 120) {
 			setErrorMessage("Kart adı 1 ile 120 karakter arasında olmalıdır.");
@@ -187,7 +176,7 @@ export function CardForm({
 			if (mode === "create") {
 				const res = await createCreditCard(
 					{
-						code: code.trim(),
+						code: codeFromName(nameTrimmed, 32),
 						displayName: nameTrimmed,
 						issuer: issuerTrimmed,
 						statementDay: stmtDayNum,
@@ -284,29 +273,6 @@ export function CardForm({
 							En Güncel Bilgileri Yükle
 						</button>
 					)}
-				</div>
-			)}
-
-			{mode === "create" && (
-				<div className="form-group">
-					<label htmlFor="card-code" className="form-label">
-						Kart Kodu *
-					</label>
-					<input
-						id="card-code"
-						type="text"
-						className="form-input"
-						value={code}
-						onChange={(e) => setCode(e.target.value)}
-						placeholder="Örn: BONUS_GARANTI"
-						maxLength={32}
-						required
-						data-testid="card-code-input"
-					/>
-					<small className="form-help">
-						Kartın benzersiz sistem kodudur. Harf, rakam ve alt çizgi
-						içerebilir.
-					</small>
 				</div>
 			)}
 

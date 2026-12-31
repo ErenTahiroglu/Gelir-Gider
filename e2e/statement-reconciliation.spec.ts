@@ -36,7 +36,6 @@ test.describe("Statement reconciliation (S1c)", () => {
 
 		// --- card, purchase, statement through the normal screens
 		await load(page, "/cards/new");
-		await page.getByTestId("card-code-input").fill("DENEME");
 		await page.getByTestId("card-display-name-input").fill("Deneme Kartı");
 		await page.getByTestId("card-issuer-input").fill("Deneme Bankası");
 		await page.getByTestId("card-statement-day-input").fill("25");

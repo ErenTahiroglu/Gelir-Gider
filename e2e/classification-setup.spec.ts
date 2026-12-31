@@ -55,14 +55,12 @@ test.describe("Owner classification setup (S1b)", () => {
 
 		// --- support source, receipt and role
 		await load(page, "/income/sources/new");
-		await page.locator("#source-code").fill("AILE");
 		await page.locator("#source-name").fill("Aile Desteği");
 		await page.locator("#source-nature").selectOption("SUPPORT");
 		await page.getByRole("button", { name: /Hesab[ıi]? Oluştur/ }).click();
-		await page.locator("#provision-code").fill("DESTEK_GELIRI");
 		await page.locator("#provision-name").fill("Destek Geliri");
 		await page.getByTestId("btn-create-account-submit").click();
-		await expect(page.locator("#provision-code")).toHaveCount(0);
+		await expect(page.locator("#provision-name")).toHaveCount(0);
 		const incomeAccount = page.locator("#source-ledger-account");
 		if ((await incomeAccount.inputValue()) === "") {
 			await incomeAccount.selectOption({ index: 1 });

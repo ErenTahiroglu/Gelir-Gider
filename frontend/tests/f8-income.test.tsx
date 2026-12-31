@@ -157,12 +157,9 @@ describe("F8 Income Tests", () => {
 			render(<IncomeSourceForm />, { wrapper });
 
 			await waitFor(() => {
-				expect(screen.getByLabelText(/Kaynak Kodu/i)).toBeDefined();
+				expect(screen.getByLabelText(/Kaynak Adı/i)).toBeDefined();
 			});
 
-			fireEvent.change(screen.getByLabelText(/Kaynak Kodu/i), {
-				target: { value: "MAAS_GELIRI" },
-			});
 			fireEvent.change(screen.getByLabelText(/Kaynak Adı/i), {
 				target: { value: "Maaş Geliri" },
 			});
@@ -190,7 +187,7 @@ describe("F8 Income Tests", () => {
 			await waitFor(() => {
 				expect(incomeApi.createIncomeSource).toHaveBeenCalledWith(
 					expect.objectContaining({
-						code: "MAAS_GELIRI",
+						code: expect.stringMatching(/^[A-Z][A-Z0-9_]+_[0-9A-F]{8}$/),
 						name: "Maaş Geliri",
 						nature: "REGULAR",
 						referenceMethod: "FIXED_MONTHLY",
@@ -248,9 +245,6 @@ describe("F8 Income Tests", () => {
 				{ wrapper },
 			);
 
-			fireEvent.change(screen.getByLabelText(/Hesap Kodu/i), {
-				target: { value: "ANA_GELIR" },
-			});
 			fireEvent.change(screen.getByLabelText(/Hesap Adı/i), {
 				target: { value: "Ana Gelir Hesabı" },
 			});
@@ -259,7 +253,7 @@ describe("F8 Income Tests", () => {
 
 			await waitFor(() => {
 				expect(incomeApi.createProductLedgerAccount).toHaveBeenCalledWith({
-					code: "ANA_GELIR",
+					code: expect.stringMatching(/^[A-Z][A-Z0-9_]+_[0-9A-F]{8}$/),
 					name: "Ana Gelir Hesabı",
 					accountType: "INCOME",
 				});

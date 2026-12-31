@@ -256,7 +256,6 @@ export function MidasSetupCard({ onSetupSuccess }: MidasSetupCardProps) {
 					<LedgerAccountProvisionModal
 						isOpen
 						accountType="ASSET"
-						autoCode
 						onClose={() => setIsCreatingAccount(false)}
 						onAccountCreated={(account) => {
 							setSelectedAccountId(account.accountId);

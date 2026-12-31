@@ -11,12 +11,11 @@ import type {
 	ProductLedgerAccountItem,
 } from "../../api/income-types";
 import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
+import { codeFromName } from "../../lib/code-from-name";
 import { getIstanbulCalendarDate } from "../../lib/istanbul-date";
 import { parseMoneyToCents } from "../../lib/money";
 import { MoneyInput } from "../common/MoneyInput";
 import { LedgerAccountProvisionModal } from "./LedgerAccountProvisionModal";
-
-const SOURCE_CODE_REGEX = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 export function IncomeSourceForm() {
 	const navigate = useNavigate();
@@ -25,7 +24,6 @@ export function IncomeSourceForm() {
 	const todayIstanbul = getIstanbulCalendarDate().dateString;
 
 	// Form fields
-	const [code, setCode] = useState("");
 	const [name, setName] = useState("");
 	const [nature, setNature] = useState<IncomeSourceNature>("REGULAR");
 	const [referenceMethod, setReferenceMethod] =
@@ -66,10 +64,6 @@ export function IncomeSourceForm() {
 	const effectiveRefMethod: IncomeReferenceMethod =
 		nature === "EXTRA" || nature === "SUPPORT" ? "EXCLUDED" : referenceMethod;
 
-	const handleCodeChange = (val: string) => {
-		setCode(val.toUpperCase().replace(/[^A-Z0-9_]/g, ""));
-	};
-
 	const handleNatureChange = (newNature: IncomeSourceNature) => {
 		setNature(newNature);
 		if (newNature === "EXTRA" || newNature === "SUPPORT") {
@@ -85,14 +79,6 @@ export function IncomeSourceForm() {
 		e.preventDefault();
 		setFormError(null);
 		setUncertainWarning(null);
-
-		const normalizedCode = code.trim().toUpperCase();
-		if (!SOURCE_CODE_REGEX.test(normalizedCode)) {
-			setFormError(
-				"Kaynak kodu bir harfle başlamalı ve yalnızca büyük harf, rakam ve alt çizgi içermelidir (2-64 karakter).",
-			);
-			return;
-		}
 
 		const trimmedName = name.trim();
 		if (!trimmedName || trimmedName.length > 120) {
@@ -117,7 +103,7 @@ export function IncomeSourceForm() {
 
 		// Validation by method
 		const payload: CreateIncomeSourcePayload = {
-			code: normalizedCode,
+			code: codeFromName(trimmedName, 64),
 			name: trimmedName,
 			nature,
 			referenceMethod: effectiveRefMethod,
@@ -237,25 +223,6 @@ export function IncomeSourceForm() {
 				)}
 
 				<form onSubmit={handleSubmit} className="income-source-form">
-					<div className="form-group mb-3">
-						<label htmlFor="source-code" className="form-label">
-							Kaynak Kodu
-						</label>
-						<input
-							id="source-code"
-							type="text"
-							className="form-control"
-							value={code}
-							onChange={(e) => handleCodeChange(e.target.value)}
-							placeholder="MAAS, KYK_BURS, AILE_DESTEGI"
-							maxLength={64}
-							required
-						/>
-						<small className="form-text text-secondary">
-							Büyük harf, rakam ve alt çizgi (örn: MAAS, BURS_A)
-						</small>
-					</div>
-
 					<div className="form-group mb-3">
 						<label htmlFor="source-name" className="form-label">
 							Kaynak Adı
@@ -447,7 +414,7 @@ export function IncomeSourceForm() {
 								<option value="">Hesap Seçin...</option>
 								{eligibleIncomeAccounts.map((acc) => (
 									<option key={acc.accountId} value={acc.accountId}>
-										{acc.name} ({acc.code})
+										{acc.name}
 									</option>
 								))}
 							</select>
@@ -501,7 +468,7 @@ export function IncomeSourceForm() {
 							type="submit"
 							className="btn btn-primary"
 							data-testid="btn-submit-source"
-							disabled={submitting || !code || !name || !incomeLedgerAccountId}
+							disabled={submitting || !name || !incomeLedgerAccountId}
 						>
 							{submitting ? "Kaydediliyor..." : "Gelir Kaynağını Kaydet"}
 						</button>

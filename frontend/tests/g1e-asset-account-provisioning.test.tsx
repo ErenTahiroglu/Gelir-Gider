@@ -61,11 +61,8 @@ function wrap(ui: React.ReactElement) {
 	);
 }
 
-function openModalAndFill(code: string, name: string) {
+function openModalAndFill(name: string) {
 	fireEvent.click(screen.getByRole("button", { name: /Hesap Oluştur/i }));
-	fireEvent.change(screen.getByLabelText(/Hesap Kodu/i), {
-		target: { value: code },
-	});
 	fireEvent.change(screen.getByLabelText(/Hesap Adı/i), {
 		target: { value: name },
 	});
@@ -111,14 +108,14 @@ describe("G1-E Defect A: asset account provisioning from the receipt form", () =
 			newAsset,
 		]);
 
-		openModalAndFill("KASA_TEST", "Kasa Test");
+		openModalAndFill("Kasa Test");
 		fireEvent.click(screen.getByTestId("btn-create-account-submit"));
 
 		await waitFor(() =>
 			expect(incomeApi.createProductLedgerAccount).toHaveBeenCalledTimes(1),
 		);
 		expect(incomeApi.createProductLedgerAccount).toHaveBeenCalledWith({
-			code: "KASA_TEST",
+			code: expect.stringMatching(/^KASA_TEST_[0-9A-F]{8}$/),
 			name: "Kasa Test",
 			accountType: "ASSET",
 		});
@@ -145,7 +142,7 @@ describe("G1-E Defect A: asset account provisioning from the receipt form", () =
 				screen.getByRole("button", { name: /Hesap Oluştur/i }),
 			).toBeDefined(),
 		);
-		openModalAndFill("KASA_TEST", "x".repeat(101));
+		openModalAndFill("x".repeat(101));
 		fireEvent.click(screen.getByTestId("btn-create-account-submit"));
 		await waitFor(() =>
 			expect(screen.getByText(/Hesap adı 1-100 karakter/i)).toBeDefined(),
@@ -168,7 +165,7 @@ describe("G1-E Defect A: asset account provisioning from the receipt form", () =
 				screen.getByRole("button", { name: /Hesap Oluştur/i }),
 			).toBeDefined(),
 		);
-		openModalAndFill("KASA_TEST", "Kasa Test");
+		openModalAndFill("Kasa Test");
 		fireEvent.click(screen.getByTestId("btn-create-account-submit"));
 		await waitFor(() => expect(screen.getByRole("alert")).toBeDefined());
 		expect(screen.getByRole("alert").textContent).not.toMatch(/beklenmeyen/i);
@@ -188,7 +185,7 @@ describe("G1-E Defect A: asset account provisioning from the receipt form", () =
 				screen.getByRole("button", { name: /Hesap Oluştur/i }),
 			).toBeDefined(),
 		);
-		openModalAndFill("KASA_TEST", "Kasa Test");
+		openModalAndFill("Kasa Test");
 		const btn = screen.getByTestId("btn-create-account-submit");
 		fireEvent.click(btn);
 		fireEvent.click(btn);

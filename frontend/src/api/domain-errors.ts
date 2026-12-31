@@ -2,6 +2,22 @@ import { registerDomainErrorMessages } from "./errors";
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	CASH_FLOW_INVALID_INPUT: "Nakit akışı isteği geçersiz.",
+	CREDIT_CARD_INVALID_INPUT: "Kart bilgileri geçersiz.",
+	CREDIT_CARD_NOT_FOUND: "Kredi kartı bulunamadı.",
+	CREDIT_CARD_NOT_ACTIVE: "Bu kart aktif değil.",
+	CREDIT_CARD_FUTURE_DATE:
+		"İşlem zamanı gelecekte olamaz. Cihazınızın saatini kontrol edin.",
+	CREDIT_CARD_OPENING_BALANCE_CONFLICT:
+		"Bu kartın başlangıç borcu daha önce yazılmış. Sayfayı yenileyin.",
+	CREDIT_CARD_REVISION_CONFLICT: "Kayıt başka yerde değişti. Yeniden açın.",
+	CREDIT_CARD_IDEMPOTENCY_CONFLICT:
+		"Bu istek daha önce farklı bilgiyle gönderildi.",
+	CREDIT_CARD_PURCHASE_NOT_FOUND: "Kart kaydı bulunamadı.",
+	CREDIT_CARD_PURCHASE_NOT_ACTIVE: "Bu kart kaydı iptal edilmiş.",
+	CREDIT_CARD_PAYMENT_CONFLICT:
+		"Bu borcun ödenmiş kısmı var; bu değişiklik ödemeyle çelişiyor.",
+	CREDIT_CARD_LIABILITY_SHORTFALL:
+		"Bu borcun ödenmiş kısmı var; bu değişiklik ödemeyle çelişiyor.",
 	INSTALLMENT_INVALID_INPUT: "Taksit satırları geçersiz.",
 	INSTALLMENT_NOT_FOUND: "Kart harcaması bulunamadı.",
 	INSTALLMENT_PURCHASE_VOID: "Harcama iptal edilmiş.",
@@ -201,7 +217,7 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	INCOME_SOURCE_ARCHIVED:
 		"Bu gelir kaynağı arşivlenmiş ve üzerinde işlem yapılamaz.",
 	INCOME_SOURCE_CODE_CONFLICT:
-		"Bu kaynak koduyla tanımlı bir gelir kaynağı zaten mevcut.",
+		"Bu adla bir gelir kaynağı zaten var. Başka bir ad yazın.",
 	INCOME_LEDGER_ACCOUNT_INVALID:
 		"Seçilen muhasebe hesabı gelir kaynağı için uygun değil.",
 	INCOME_DESTINATION_ACCOUNT_INVALID:
@@ -291,7 +307,8 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"Bildirim servisiyle iletişim kurulamadı. Lütfen daha sonra tekrar deneyin.",
 
 	// Ledger
-	LEDGER_ACCOUNT_CODE_CONFLICT: "Bu kodla bir hesap zaten mevcut.",
+	LEDGER_ACCOUNT_CODE_CONFLICT:
+		"Bu adla bir hesap zaten var. Başka bir ad yazın.",
 	LEDGER_INVALID_INPUT: "Girilen hesap bilgileri geçersiz.",
 };
 

@@ -50,7 +50,7 @@ export function mapCreditCardError(err: unknown): string {
 			case "CREDIT_CARD_NOT_ACTIVE":
 				return "Bu kart aktif değil.";
 			case "CREDIT_CARD_CONFLICT":
-				return "Bu kart kodu zaten kullanımda veya çakışma var.";
+				return "Bu adla bir kart zaten var (arşivde olabilir). Başka bir ad yazın.";
 			case "CREDIT_CARD_REVISION_CONFLICT":
 				return "Kart bilgileri başka bir işlemle güncellenmiş. Lütfen sayfayı yenileyip tekrar deneyin.";
 			case "CREDIT_CARD_CANNOT_ARCHIVE_WITH_LIABILITY":
@@ -70,7 +70,7 @@ export function mapCreditCardError(err: unknown): string {
 			case "CREDIT_CARD_RESERVE_CONFLICT":
 				return "Kart rezervi tahsisinde çakışma oluştu.";
 			case "CREDIT_CARD_LIABILITY_SHORTFALL":
-				return "Kart yükümlülüğü ekstre tutarını karşılamıyor.";
+				return "Kayıtlı kart borcu bu ekstre tutarından az. Eksik harcamaları veya kartın başlangıç borcunu girin.";
 			case "CREDIT_CARD_PAYMENT_CONFLICT":
 				return "Ödeme işlemi sırasında bir çakışma oluştu.";
 			case "CREDIT_CARD_STATEMENT_RECONCILIATION_NOT_BALANCED":

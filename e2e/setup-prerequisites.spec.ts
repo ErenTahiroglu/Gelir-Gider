@@ -92,10 +92,9 @@ test.describe("Owner setup prerequisites (S1a)", () => {
 		// --- Midas account through the existing UI, then the empty emergency bucket
 		await load(page, "/income/receipts/new");
 		await page.getByRole("button", { name: "Hesap Oluştur" }).click();
-		await page.locator("#provision-code").fill("KASA_NAKIT");
 		await page.locator("#provision-name").fill("Ana Hesap");
 		await page.getByTestId("btn-create-account-submit").click();
-		await expect(page.locator("#provision-code")).toBeHidden();
+		await expect(page.locator("#provision-name")).toBeHidden();
 
 		await load(page, "/midas");
 		const select = page.getByTestId("midas-ledger-account-select");

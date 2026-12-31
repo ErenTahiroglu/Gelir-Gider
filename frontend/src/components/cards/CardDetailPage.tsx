@@ -14,6 +14,7 @@ import { useState } from "react";
 import { fetchCreditCard } from "../../api/credit-cards-api";
 import { formatMoneyToTry } from "../../lib/money";
 import { CardArchiveModal } from "./CardArchiveModal";
+import { CardOpeningDebt } from "./CardOpeningDebt";
 import { PurchaseList } from "./purchases/PurchaseList";
 import { StatementList } from "./statements/StatementList";
 
@@ -105,8 +106,7 @@ export function CardDetailPage({ cardId }: CardDetailPageProps) {
 							}}
 						>
 							{card.issuer}
-							{card.lastFour ? ` •••• ${card.lastFour}` : ""} • Kod:{" "}
-							<code>{card.code}</code>
+							{card.lastFour ? ` •••• ${card.lastFour}` : ""}
 						</div>
 					</div>
 
@@ -181,6 +181,8 @@ export function CardDetailPage({ cardId }: CardDetailPageProps) {
 					</div>
 				</div>
 			</div>
+
+			<CardOpeningDebt key={card.cardId} cardId={card.cardId} />
 
 			{/* Sub-sections: Statements & Purchases */}
 			<div

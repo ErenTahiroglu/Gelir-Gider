@@ -56,10 +56,9 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		// --- an account, and what it held at the start
 		await load(page, "/income/receipts/new");
 		await page.getByRole("button", { name: "Hesap Oluştur" }).click();
-		await page.locator("#provision-code").fill("ANA_HESAP");
 		await page.locator("#provision-name").fill("Ana Hesap");
 		await page.getByTestId("btn-create-account-submit").click();
-		await expect(page.locator("#provision-code")).toBeHidden();
+		await expect(page.locator("#provision-name")).toBeHidden();
 
 		await load(page, "/midas");
 		const own = page.getByRole("region", { name: "Hesaplarım arası kayıt" });
@@ -73,13 +72,11 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 
 		// --- income of the owner
 		await load(page, "/income/sources/new");
-		await page.locator("#source-code").fill("BURS");
 		await page.locator("#source-name").fill("Burs");
 		await page.getByRole("button", { name: /Hesab[ıi]? Oluştur/ }).click();
-		await page.locator("#provision-code").fill("BURS_GELIRI");
 		await page.locator("#provision-name").fill("Burs Geliri");
 		await page.getByTestId("btn-create-account-submit").click();
-		await expect(page.locator("#provision-code")).toHaveCount(0);
+		await expect(page.locator("#provision-name")).toHaveCount(0);
 		const incomeAccount = page.locator("#source-ledger-account");
 		if ((await incomeAccount.inputValue()) === "") {
 			await incomeAccount.selectOption({ index: 1 });
@@ -210,6 +207,41 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		await load(page, "/");
 		await expect(page.getByTestId("dashboard-page")).toBeVisible();
 		await audit(page, "dashboard with records");
+		expect(errors).toEqual([]);
+	});
+
+	test("a card starts with the debt it already had, and no code is asked", async ({
+		page,
+	}) => {
+		const errors: string[] = [];
+		page.on("pageerror", (err) => errors.push(err.message));
+		await attachVirtualAuthenticator(page);
+		await authenticateOrUnlock(page);
+		await load(page, "/cards/new");
+		await expect(page.getByLabel(/Kodu/)).toHaveCount(0);
+		await page.getByTestId("card-display-name-input").fill("Öğrenci Kartı 💳");
+		await page.getByTestId("card-issuer-input").fill("Deneme Bankası");
+		await page.getByTestId("card-statement-day-input").fill("25");
+		await page.getByTestId("card-due-day-input").fill("5");
+		await page.locator("#card-credit-limit").fill("10.000,00");
+		await page.getByTestId("card-submit-button").click();
+		await expect(page).toHaveURL(/\/cards\/[0-9a-f-]{36}$/);
+
+		const opening = page.getByRole("region", { name: "Başlangıç borcu" });
+		const debt = page.getByTestId("card-detail-live-liability");
+		await opening.getByLabel("Başlangıç günü").fill(`${month}-01`);
+		await opening.getByLabel("O gün başındaki borç (TL)").fill("1.250,00");
+		await opening.getByRole("button", { name: "Kaydet" }).click();
+		await expect(debt).toHaveText("₺1.250,00");
+		await opening.getByRole("button", { name: "Düzelt" }).click();
+		await opening.getByLabel("O gün başındaki borç (TL)").fill("900,00");
+		await audit(page, "card with an opening debt");
+		await opening.getByRole("button", { name: "Kaydet" }).click();
+		await expect(debt).toHaveText("₺900,00");
+		await opening.getByRole("button", { name: "İptal et" }).click();
+		await opening.getByRole("button", { name: "Evet, iptal et" }).click();
+		await expect(debt).toHaveText("₺0,00");
+		await expect(opening).toContainText("yeniden yazılamaz");
 		expect(errors).toEqual([]);
 	});
 });
