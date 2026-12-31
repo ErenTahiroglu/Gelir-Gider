@@ -236,7 +236,7 @@ export function EntitlementForm() {
 									<option value="">Kaynak Seçin...</option>
 									{eligibleSources.map((s) => (
 										<option key={s.sourceId} value={s.sourceId}>
-											{s.name} ({s.code})
+											{s.name}
 										</option>
 									))}
 								</select>

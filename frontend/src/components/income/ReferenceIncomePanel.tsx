@@ -123,9 +123,6 @@ export function ReferenceIncomePanel() {
 											<tr key={s.sourceId}>
 												<td>
 													<span className="font-medium block">{s.name}</span>
-													<span className="font-mono text-xs text-secondary">
-														{s.code}
-													</span>
 												</td>
 												<td>
 													<span className="badge badge-secondary">

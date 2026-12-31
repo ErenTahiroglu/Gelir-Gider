@@ -208,7 +208,7 @@ export function MidasSetupCard({ onSetupSuccess }: MidasSetupCardProps) {
 								<option value="">Hesap Seçin...</option>
 								{eligibleAccounts.map((acc) => (
 									<option key={acc.accountId} value={acc.accountId}>
-										{acc.name} ({acc.code}) — {formatMoneyToTry(acc.balance)}
+										{acc.name} — {formatMoneyToTry(acc.balance)}
 									</option>
 								))}
 							</select>

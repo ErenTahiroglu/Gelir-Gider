@@ -977,7 +977,7 @@ export function TemplateManagement() {
 								<option value="">Gelir Kaynağı Seçin...</option>
 								{activeIncomeSources.map((s) => (
 									<option key={s.sourceId} value={s.sourceId}>
-										{s.name} ({s.code})
+										{s.name}
 									</option>
 								))}
 							</select>
@@ -1166,7 +1166,7 @@ export function TemplateManagement() {
 								<option value="">Kart Seçin...</option>
 								{activeCards.map((c) => (
 									<option key={c.cardId} value={c.cardId}>
-										{c.displayName || c.issuer} ({c.code})
+										{c.displayName || c.issuer}
 									</option>
 								))}
 							</select>

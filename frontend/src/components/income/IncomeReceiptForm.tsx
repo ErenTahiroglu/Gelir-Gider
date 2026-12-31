@@ -255,7 +255,7 @@ export function IncomeReceiptForm({
 								<option value="">Kaynak Seçin...</option>
 								{eligibleSources.map((s) => (
 									<option key={s.sourceId} value={s.sourceId}>
-										{s.name} ({s.code})
+										{s.name}
 									</option>
 								))}
 							</select>
@@ -305,7 +305,7 @@ export function IncomeReceiptForm({
 								<option value="">Hesap Seçin...</option>
 								{eligibleAssetAccounts.map((acc) => (
 									<option key={acc.accountId} value={acc.accountId}>
-										{acc.name} ({acc.code})
+										{acc.name}
 									</option>
 								))}
 							</select>

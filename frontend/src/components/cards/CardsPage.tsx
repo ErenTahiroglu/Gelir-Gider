@@ -312,8 +312,7 @@ export function CardsPage() {
 												{selectedCard.issuer}
 												{selectedCard.lastFour
 													? ` •••• ${selectedCard.lastFour}`
-													: ""}{" "}
-												• Kod: <code>{selectedCard.code}</code>
+													: ""}
 											</div>
 										</div>
 

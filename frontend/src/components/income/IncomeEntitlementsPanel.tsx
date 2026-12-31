@@ -131,9 +131,6 @@ export function IncomeEntitlementsPanel() {
 												<span className="font-medium block">
 													{item.sourceName}
 												</span>
-												<span className="font-mono text-xs text-secondary">
-													{item.sourceCode}
-												</span>
 											</td>
 											<td className="font-bold">
 												{formatMoneyToTry(item.amount)}

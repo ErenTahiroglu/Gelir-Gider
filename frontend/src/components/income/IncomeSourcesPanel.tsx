@@ -177,7 +177,6 @@ export function IncomeSourcesPanel() {
 						<table className="table" data-testid="sources-desktop-table">
 							<thead>
 								<tr>
-									<th>Kod</th>
 									<th>Kaynak Adı</th>
 									<th>Tür</th>
 									<th>Referans Yöntemi</th>
@@ -196,7 +195,6 @@ export function IncomeSourcesPanel() {
 											className={isArchived ? "opacity-60" : ""}
 											data-testid={`source-row-${source.sourceId}`}
 										>
-											<td className="font-mono text-sm">{source.code}</td>
 											<td className="font-medium">{source.name}</td>
 											<td>
 												<span className="badge badge-secondary">
@@ -272,9 +270,6 @@ export function IncomeSourcesPanel() {
 								>
 									<div className="flex justify-between items-start gap-2 mb-2">
 										<div>
-											<span className="font-mono text-xs text-secondary block">
-												{source.code}
-											</span>
 											<h3 className="font-semibold text-base">{source.name}</h3>
 										</div>
 										<span

@@ -150,9 +150,6 @@ export function IncomeReceiptsPanel() {
 												<span className="font-semibold block">
 													{item.sourceName}
 												</span>
-												<span className="font-mono text-xs text-secondary">
-													{item.sourceCode}
-												</span>
 											</td>
 											<td className="font-bold text-success">
 												{formatMoneyToTry(item.amount)}

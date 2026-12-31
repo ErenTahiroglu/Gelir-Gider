@@ -387,10 +387,6 @@ export function EntitlementDetail({ entitlementId }: EntitlementDetailProps) {
 				<h3 className="font-semibold text-lg mb-3">Detay Bilgileri</h3>
 				<dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 text-sm">
 					<div>
-						<dt className="text-secondary">Gelir Kaynağı Kodu</dt>
-						<dd className="font-mono">{entitlement.sourceCode}</dd>
-					</div>
-					<div>
 						<dt className="text-secondary">Gelir Kaynağı Adı</dt>
 						<dd className="font-medium">{entitlement.sourceName}</dd>
 					</div>

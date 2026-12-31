@@ -527,7 +527,7 @@ export function StatementPayModal({
 								) : (
 									eligibleAccounts.map((acc: LedgerAccountItem) => (
 										<option key={acc.accountId} value={acc.accountId}>
-											{acc.name} ({acc.code})
+											{acc.name}
 										</option>
 									))
 								)}

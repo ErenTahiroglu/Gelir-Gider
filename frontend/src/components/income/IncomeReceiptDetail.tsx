@@ -391,7 +391,7 @@ export function IncomeReceiptDetail({
 						{formatIstanbulDateTimeTurkish(receipt.receivedAt)}
 					</span>
 					<span className="text-xs text-secondary mt-1 block">
-						Kaynak: {receipt.sourceName} ({receipt.sourceCode})
+						Kaynak: {receipt.sourceName}
 					</span>
 				</div>
 
@@ -599,7 +599,7 @@ export function IncomeReceiptDetail({
 							<option value="">Hesap Seçin...</option>
 							{eligibleAssetAccounts.map((acc) => (
 								<option key={acc.accountId} value={acc.accountId}>
-									{acc.name} ({acc.code})
+									{acc.name}
 								</option>
 							))}
 						</select>
