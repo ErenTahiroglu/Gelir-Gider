@@ -258,33 +258,34 @@ Nothing in this section is done or authorized by a green CI. Each step needs the
 ### Before the release
 
 1. **Know the target.** Read (do not change) which migrations the target database has. Compare with `migrations/meta/_journal.json`.
-2. **Back up, then restore the backup into an empty database** and compare the record counts. `npm run test:pg:real` proves the procedure with synthetic data only.
+2. **Back up, then restore the backup into an empty database** and compare the record counts. Use the restore tool and the migrations of the commit that made the backup: the tool refuses a backup with another schema. Keep that commit with the backup. `npm run test:pg:real` proves the procedure with synthetic data only.
 3. **Rotate the credentials** that section 11 lists, after the target is known.
-4. **Measure on a deployed Worker with a synthetic account**, never with real data. Local numbers of `scripts/capacity-profile.ts` (24 months, 1,440 purchases, PostgreSQL on the same machine):
+4. **Measure on a deployed Worker with a synthetic account**, never with real data. Local numbers of `scripts/capacity-profile.ts` (24 months, 1,440 purchases of which 240 are shared, one card, PostgreSQL on the same machine):
 
    | Read | Round trips | Processor time |
    | --- | --- | --- |
-   | Cash flow | 38 | about 15 ms |
-   | Suggestions | 40 | about 19 ms |
-   | Month close | 30 | about 7 ms |
+   | Cash flow | 44 | about 20 ms |
+   | Suggestions | 44 | about 20 ms |
+   | Month close | 34 | about 8 ms |
 
-   The Workers Free plan gives 10 ms of processor time for a request. A local number is not the number of the Worker, but two reads are above this limit here. Do not release on the free plan before the deployed measurement is below the limit. The number of round trips does not grow with the history; each one costs the distance between the Worker and the database.
+   The Workers Free plan gives 10 ms of processor time for a request. A local number is not the number of the Worker, but two reads are above this limit here. Do not release on the free plan before the deployed measurement is below the limit. The number of round trips does not grow with the history or with shared purchases. It grows with the number of cards and accounts. Each one costs the distance between the Worker and the database.
 5. **HSTS** is not sent by the app. Decide it for the zone when the final domain is known.
 
 ### One release, in this order
 
 The V3 budget, the reports and the month close read the same facts. Release the database, the Worker and the pages together:
 
-1. Stop writes (do not use the app).
+1. Stop writes. Do not use the app, and remove the cron triggers of the deployed Worker, or do steps 2 and 3 between two full hours and not near 02:17 UTC. The Worker writes by itself each hour.
 2. Apply all missing migrations up to `0097`, in order.
 3. Deploy the Worker and the static files of the same commit.
-4. Check `/health`, `/ready`, sign-in, and that `/` and `/income` send a `Content-Security-Policy` header.
-5. Open the installed app two times. The first start can still show the old pages; the second one must show the new ones.
+4. Check `/health`, `/ready`, sign-in, and that `/` and `/income`, asked with `Accept: text/html`, send a `Content-Security-Policy` that starts with `default-src 'self'`. (An API answer has `'none'`; that is not this check.)
+5. In the installed app, accept the update prompt, or close all its windows and open it again. Until then it shows the old pages.
 
 Do not deploy this Worker on a database without `0097`: the import review and other V3 writes then fail. If the Worker must go back to the version before it, keep the migrated database; do not remove migrations. Test this combination with synthetic data before the release.
 
 ### After the release, by the owner
 
 - Choose the cards that start a report. No card is chosen automatically, and no bank name is assumed.
-- Enter the opening amounts of own money, the financial context and the plan of the month. Until then the figures say that they are not available.
+- Enter the opening balance of each account first. Without it the figures are still shown, with the warning that an opening balance is missing, and they are wrong by that balance.
+- Enter the financial context and the plan of the month. Until then the figures that need them say that they are not available.
 - Months before the release have no reports. They are not made afterwards.
