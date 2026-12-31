@@ -12,6 +12,7 @@ import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
 import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import { recordFamilyMoney } from "../src/family-consumption/family-money.ts";
 import { createFamilyConsumption } from "../src/family-consumption/service.ts";
+import { createContextFact } from "../src/financial-context/service.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import { saveMonthPlan } from "../src/month-plan/service.ts";
 import {
@@ -150,11 +151,31 @@ eq(
 	"that does not say that records changed",
 );
 
+console.log("-- life in another currency");
+await recordedAt(next(8, 18), "financial_context_revisions", () =>
+	createContextFact(db, USER, {
+		dimension: "CURRENCY",
+		currencyCode: "EUR",
+		state: "ACTIVE",
+		certainty: "CONFIRMED",
+		effectiveDate: today,
+		idempotencyKey: key(),
+	}),
+);
+eq(await run(next(9)), [0, 1, 0], "a late record of it gives a new version");
+eq(
+	(await stored()).at(-1)?.report_json.reasons.includes(
+		"CONTEXT_CURRENCY_NOT_TRY",
+	),
+	true,
+	"which says that the figures are in lira only",
+);
+
 console.log("-- a check that fails");
 const name = "family_funded_consumption_revisions";
 await pg.exec(`alter table ${name} rename to hidden_for_test`);
 const failures = async () => (await listMonthReports(db, USER)).failures;
-eq(await run(next(9)), [0, 0, 1], "is counted");
+eq(await run(next(10)), [0, 0, 1], "is counted");
 eq(
 	(await failures()).map((f) => [f.kind, f.reportDay, f.hasReport]),
 	[["MONTH_END", `${month}-01`, true]],
@@ -166,10 +187,10 @@ const attempts = async () =>
 			"select count(*)::int as n from budget_v3_report_attempts",
 		)
 	).rows[0]?.n;
-for (let hour = 13; hour < 22; hour++) await run(next(9, hour));
+for (let hour = 13; hour < 22; hour++) await run(next(10, hour));
 eq(await attempts(), 5, "after five tries it waits for the next day");
 await pg.exec(`alter table hidden_for_test rename to ${name}`);
-eq(await run(next(10)), [0, 0, 0], "a good check a day later");
+eq(await run(next(11)), [0, 0, 0], "a good check a day later");
 eq(await failures(), [], "takes the warning away");
 
 await finish(close);

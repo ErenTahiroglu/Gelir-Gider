@@ -15,6 +15,7 @@ import {
 	voidContextFact,
 } from "../../api/context-api";
 import "../../api/domain-errors";
+import { fetchMidasLiquidity } from "../../api/f7-api";
 import { fetchIncomeSources } from "../../api/income-api";
 import { formatMoneyToTry, normalizeTurkishMoneyInput } from "../../lib/money";
 import { useExclusiveWrite } from "../../lib/use-exclusive-write";
@@ -27,6 +28,9 @@ const DIMENSIONS: Record<ContextDimension, string> = {
 	EDUCATION: "Eğitim durumu",
 	EMPLOYMENT: "Çalışma durumu",
 	HOUSING: "Konut durumu",
+	LOCATION: "Yaşadığım yer",
+	CURRENCY: "Günlük hayatın para birimi",
+	RESERVE: "Onayladığım ayrılan para",
 };
 const STATES: Record<ContextFactFields["state"], string> = {
 	PLANNED: "Planlanıyor",
@@ -43,6 +47,8 @@ const emptyForm = () => ({
 	effectiveDate: "",
 	untilDate: "",
 	amount: "",
+	midasBucketId: "",
+	currencyCode: "",
 	note: "",
 });
 
@@ -87,7 +93,14 @@ export function ContextPanel() {
 			setForm((current) => ({ ...current, [name]: value }));
 
 	const isEnd = form.dimension === "INCOME_END";
-	const isCeiling = form.dimension === "SUPPORT_CEILING";
+	const isCurrency = form.dimension === "CURRENCY";
+	const isReserve = form.dimension === "RESERVE";
+	const hasAmount = isReserve || form.dimension === "SUPPORT_CEILING";
+	const buckets = useQuery({
+		queryKey: ["midas-liquidity"],
+		queryFn: () => fetchMidasLiquidity(),
+		enabled: isReserve,
+	});
 
 	function submit(event: React.FormEvent) {
 		event.preventDefault();
@@ -99,12 +112,22 @@ export function ContextPanel() {
 			setError("Tarih girin.");
 			return;
 		}
-		const money = isCeiling ? normalizeTurkishMoneyInput(form.amount) : null;
+		const money = hasAmount ? normalizeTurkishMoneyInput(form.amount) : null;
 		if (money && !money.canonical) {
 			setError(money.error ?? "Geçersiz tutar");
 			return;
 		}
-		if (!isEnd && !isCeiling && !form.note.trim()) {
+		const code = form.currencyCode.trim().toUpperCase();
+		if (isCurrency && !/^[A-Z]{3}$/.test(code)) {
+			setError("Üç harfli para birimi kodunu yazın, örneğin EUR.");
+			return;
+		}
+		if (
+			!isEnd &&
+			!isCurrency &&
+			form.dimension !== "SUPPORT_CEILING" &&
+			!form.note.trim()
+		) {
 			setError("Kısa bir not yazın.");
 			return;
 		}
@@ -116,6 +139,9 @@ export function ContextPanel() {
 			effectiveDate: form.effectiveDate,
 			...(!isEnd && form.untilDate && { untilDate: form.untilDate }),
 			...(money?.canonical && { amount: money.canonical }),
+			...(isReserve &&
+				form.midasBucketId && { midasBucketId: form.midasBucketId }),
+			...(isCurrency && { currencyCode: code }),
 			...(form.note.trim() && { note: form.note.trim() }),
 		};
 		const key = crypto.randomUUID();
@@ -143,6 +169,8 @@ export function ContextPanel() {
 			effectiveDate: fact.effectiveDate,
 			untilDate: fact.untilDate ?? "",
 			amount: fact.amount?.replace(".", ",") ?? "",
+			midasBucketId: fact.midasBucketId ?? "",
+			currencyCode: fact.currencyCode ?? "",
 			note: fact.note ?? "",
 		});
 	};
@@ -235,10 +263,23 @@ export function ContextPanel() {
 								onChange={(e) => set("untilDate")(e.target.value)}
 							/>,
 						)}
-					{isCeiling &&
+					{isCurrency &&
+						field(
+							"context-currency",
+							"Günlük hayatın para birimi",
+							<input
+								id="context-currency"
+								className="form-input"
+								maxLength={3}
+								placeholder="EUR"
+								value={form.currencyCode}
+								onChange={(e) => set("currencyCode")(e.target.value)}
+							/>,
+						)}
+					{hasAmount &&
 						field(
 							"context-amount",
-							"Aylık tavan (TL)",
+							isReserve ? "Ayrılan tutar (TL)" : "Aylık tavan (TL)",
 							<input
 								id="context-amount"
 								inputMode="decimal"
@@ -246,6 +287,26 @@ export function ContextPanel() {
 								value={form.amount}
 								onChange={(e) => set("amount")(e.target.value)}
 							/>,
+						)}
+					{isReserve &&
+						field(
+							"context-bucket",
+							"Bu para nerede duruyor",
+							<select
+								id="context-bucket"
+								className="form-input"
+								value={form.midasBucketId}
+								onChange={(e) => set("midasBucketId")(e.target.value)}
+							>
+								<option value="">Belirtmiyorum</option>
+								{buckets.data?.liquidity.buckets
+									.filter((b) => b.bucketType !== "CREDIT_CARD_RESERVE")
+									.map((b) => (
+										<option key={b.bucketId} value={b.bucketId}>
+											{b.name}
+										</option>
+									))}
+							</select>,
 						)}
 					{field(
 						"context-state",
@@ -267,7 +328,7 @@ export function ContextPanel() {
 					)}
 					{field(
 						"context-note",
-						"Not",
+						form.dimension === "LOCATION" ? "Yer" : "Not",
 						<input
 							id="context-note"
 							className="form-input"
@@ -317,6 +378,7 @@ export function ContextPanel() {
 									? `: ${sourceName(fact.incomeSourceId)}`
 									: ""}
 								{fact.amount ? `: ${formatMoneyToTry(fact.amount)}` : ""}
+								{fact.currencyCode ? `: ${fact.currencyCode}` : ""}
 								{fact.untilDate ? ` (${fact.untilDate} gününe kadar)` : ""}
 								{fact.note ? ` — ${fact.note}` : ""} ·{" "}
 								{fact.certainty === "CONFIRMED" ? "Onaylı" : "Tahmin"} ·{" "}

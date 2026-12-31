@@ -26,6 +26,8 @@ const REASON: Record<string, string> = {
 	FAMILY_RECORDS_NOT_CONFIRMED:
 		"Aile ödemesi kayıtlarının tam olduğu doğrulanmadı.",
 	PAYMENT_REOPENED_LATER: "Bu gün yapılan bir ödeme sonradan geri alındı.",
+	CONTEXT_CURRENCY_NOT_TRY:
+		"Günlük hayatın başka bir para biriminde; rakamlar yalnız TL kayıtlardandır.",
 	SUPPORT_ROLE_MISSING: "Bir aile desteğinin türü belirtilmemiş.",
 };
 

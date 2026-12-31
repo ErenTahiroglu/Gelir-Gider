@@ -144,4 +144,19 @@ describe("financial context HTTP", () => {
 		);
 		expect(await res.json()).toEqual({ facts: [] });
 	});
+
+	it("passes the currency code and the bucket of a reserve on", async () => {
+		const create = vi
+			.spyOn(service, "createContextFact")
+			.mockResolvedValue({ idempotentReplay: false } as never);
+		for (const extra of [{ currencyCode: "EUR" }, { midasBucketId: ID }]) {
+			const res = await post("/financial-context", { ...fields, ...extra });
+			expect(res.status).toBe(201);
+			expect(create).toHaveBeenLastCalledWith(
+				expect.anything(),
+				USER,
+				expect.objectContaining(extra),
+			);
+		}
+	});
 });

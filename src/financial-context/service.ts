@@ -1,5 +1,9 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import type { Database, DatabaseTransaction } from "../db/client";
+import type {
+	Database,
+	DatabaseOrTransaction,
+	DatabaseTransaction,
+} from "../db/client";
 import { financialContextRevisions as revisions } from "../db/schema/financial-context";
 import {
 	incomeReceiptRevisions,
@@ -10,6 +14,7 @@ import {
 	incomeEntitlementRevisions,
 	incomeEntitlements,
 } from "../db/schema/income-entitlements";
+import { midasBuckets } from "../db/schema/midas";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { parsePositiveMoneyString } from "../ledger/money";
 import { recordedBefore } from "../lib/current-revisions";
@@ -47,7 +52,12 @@ export const CONTEXT_DIMENSIONS = [
 	"EDUCATION",
 	"EMPLOYMENT",
 	"HOUSING",
+	"LOCATION",
+	"CURRENCY",
+	"RESERVE",
 ] as const;
+/** These say enough without a note. */
+const SELF_EXPLAINING = new Set(["INCOME_END", "SUPPORT_CEILING", "CURRENCY"]);
 const STATES = ["PLANNED", "ACTIVE", "ENDED", "UNCERTAIN"] as const;
 const CERTAINTIES = ["CONFIRMED", "FORECAST"] as const;
 
@@ -59,6 +69,10 @@ export interface ContextFactFields {
 	effectiveDate: unknown;
 	untilDate?: unknown;
 	amount?: unknown;
+	/** RESERVE: the earmarked money that already holds it. */
+	midasBucketId?: unknown;
+	/** CURRENCY: ISO 4217. */
+	currencyCode?: unknown;
 	note?: unknown;
 	idempotencyKey: string;
 }
@@ -74,6 +88,8 @@ const toFact = (row: ContextRow) => ({
 	effectiveDate: row.effectiveDate,
 	untilDate: row.untilDate,
 	amount: row.amount,
+	midasBucketId: row.midasBucketId,
+	currencyCode: row.currencyCode,
 	note: row.note,
 });
 
@@ -119,7 +135,7 @@ function normalize(input: ContextFactFields) {
 		throw invalid();
 	}
 	let amount: string | null = null;
-	if (dimension === "SUPPORT_CEILING") {
+	if (dimension === "SUPPORT_CEILING" || dimension === "RESERVE") {
 		try {
 			amount = parsePositiveMoneyString(input.amount).normalized;
 		} catch {
@@ -128,6 +144,29 @@ function normalize(input: ContextFactFields) {
 	} else if (!missing(input.amount)) {
 		throw invalid();
 	}
+	let currencyCode: string | null = null;
+	if (dimension === "CURRENCY") {
+		if (
+			typeof input.currencyCode !== "string" ||
+			!/^[A-Za-z]{3}$/.test(input.currencyCode)
+		) {
+			throw invalid();
+		}
+		currencyCode = input.currencyCode.toUpperCase();
+	} else if (!missing(input.currencyCode)) {
+		throw invalid();
+	}
+	let midasBucketId: string | null = null;
+	if (!missing(input.midasBucketId)) {
+		if (
+			dimension !== "RESERVE" ||
+			typeof input.midasBucketId !== "string" ||
+			!UUID.test(input.midasBucketId)
+		) {
+			throw invalid();
+		}
+		midasBucketId = input.midasBucketId.toLowerCase();
+	}
 	if (
 		!missing(input.note) &&
 		(typeof input.note !== "string" || input.note.trim().length > 500)
@@ -135,9 +174,7 @@ function normalize(input: ContextFactFields) {
 		throw invalid();
 	}
 	const note = (input.note as string | undefined)?.trim() || null;
-	if (!note && dimension !== "INCOME_END" && dimension !== "SUPPORT_CEILING") {
-		throw invalid();
-	}
+	if (!note && !SELF_EXPLAINING.has(dimension)) throw invalid();
 	return {
 		dimension,
 		incomeSourceId,
@@ -146,6 +183,9 @@ function normalize(input: ContextFactFields) {
 		effectiveDate,
 		untilDate,
 		amount,
+		// Left out when empty, so the fingerprint of older requests is the same.
+		...(currencyCode && { currencyCode }),
+		...(midasBucketId && { midasBucketId }),
 		note,
 	};
 }
@@ -306,6 +346,19 @@ async function write(
 			await confirmedEndAfter(tx, next),
 		);
 	}
+	if (values.midasBucketId && values.operation !== "VOID") {
+		const [bucket] = await tx
+			.select({ type: midasBuckets.bucketType })
+			.from(midasBuckets)
+			.where(
+				and(
+					eq(midasBuckets.id, values.midasBucketId),
+					eq(midasBuckets.userId, values.userId),
+				),
+			);
+		// Money that waits for a card is not a reserve for something else.
+		if (!bucket || bucket.type === "CREDIT_CARD_RESERVE") throw invalid();
+	}
 	const [row] = await tx.insert(revisions).values(values).returning();
 	if (!row) throw new Error("financial context insert returned no row");
 	return { ...toFact(row), idempotentReplay: false };
@@ -449,7 +502,11 @@ export async function voidContextFact(
 	});
 }
 
-async function factsOf(db: Database, userId: string, knownUntil?: Date) {
+async function factsOf(
+	db: DatabaseOrTransaction,
+	userId: string,
+	knownUntil?: Date,
+) {
 	const rows = await db
 		.select()
 		.from(revisions)
@@ -464,6 +521,27 @@ async function factsOf(db: Database, userId: string, knownUntil?: Date) {
 
 export async function listContextFacts(db: Database, userId: string) {
 	return { facts: (await factsOf(db, userId)).map(toFact) };
+}
+
+/**
+ * Confirmed facts that hold on a day, side by side. An income end and a support
+ * ceiling have their own rules and their own readers.
+ */
+export async function contextInForce(
+	db: DatabaseOrTransaction,
+	userId: string,
+	day: string,
+	knownUntil?: Date,
+) {
+	return (await factsOf(db, userId, knownUntil)).filter(
+		(row) =>
+			row.dimension !== "INCOME_END" &&
+			row.dimension !== "SUPPORT_CEILING" &&
+			applies(row) &&
+			row.state !== "ENDED" &&
+			row.effectiveDate <= day &&
+			(row.untilDate === null || row.untilDate >= day),
+	);
 }
 
 /** The confirmed family support ceiling on a day; null when none is stated. */

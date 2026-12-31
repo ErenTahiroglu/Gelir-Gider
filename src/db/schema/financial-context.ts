@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "./auth";
 import { incomeSources } from "./income";
+import { midasBuckets } from "./midas";
 
 /**
  * Dated facts about the owner's situation (S3). Each fact is its own
@@ -40,6 +41,12 @@ export const financialContextRevisions = pgTable(
 		effectiveDate: date("effective_date").notNull(),
 		untilDate: date("until_date"),
 		amount: numeric("amount", { precision: 18, scale: 2 }),
+		// RESERVE only: the earmarked money that already holds it.
+		midasBucketId: uuid("midas_bucket_id").references(() => midasBuckets.id, {
+			onDelete: "restrict",
+		}),
+		// CURRENCY only: ISO 4217. The books stay in lira.
+		currencyCode: varchar("currency_code", { length: 3 }),
 		note: varchar("note", { length: 500 }),
 		idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
 		revisionFingerprint: varchar("revision_fingerprint", {
@@ -68,7 +75,7 @@ export const financialContextRevisions = pgTable(
 		),
 		check(
 			"financial_context_dimension_check",
-			sql`${table.dimension} IN ('INCOME_END', 'SUPPORT_CEILING', 'TRANSITION', 'EDUCATION', 'EMPLOYMENT', 'HOUSING')`,
+			sql`${table.dimension} IN ('INCOME_END', 'SUPPORT_CEILING', 'TRANSITION', 'EDUCATION', 'EMPLOYMENT', 'HOUSING', 'LOCATION', 'CURRENCY', 'RESERVE')`,
 		),
 		check(
 			"financial_context_state_check",
@@ -84,7 +91,15 @@ export const financialContextRevisions = pgTable(
 		),
 		check(
 			"financial_context_amount_check",
-			sql`(${table.dimension} = 'SUPPORT_CEILING') = (${table.amount} IS NOT NULL) AND (${table.amount} IS NULL OR ${table.amount} > 0)`,
+			sql`(${table.dimension} IN ('SUPPORT_CEILING', 'RESERVE')) = (${table.amount} IS NOT NULL) AND (${table.amount} IS NULL OR ${table.amount} > 0)`,
+		),
+		check(
+			"financial_context_currency_check",
+			sql`(${table.dimension} = 'CURRENCY') = (${table.currencyCode} IS NOT NULL) AND (${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$')`,
+		),
+		check(
+			"financial_context_bucket_check",
+			sql`${table.midasBucketId} IS NULL OR ${table.dimension} = 'RESERVE'`,
 		),
 		check(
 			"financial_context_range_check",
@@ -92,7 +107,7 @@ export const financialContextRevisions = pgTable(
 		),
 		check(
 			"financial_context_note_check",
-			sql`${table.dimension} IN ('INCOME_END', 'SUPPORT_CEILING') OR ${table.note} IS NOT NULL`,
+			sql`${table.dimension} IN ('INCOME_END', 'SUPPORT_CEILING', 'CURRENCY') OR ${table.note} IS NOT NULL`,
 		),
 	],
 );

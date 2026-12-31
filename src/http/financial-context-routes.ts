@@ -29,6 +29,8 @@ const FIELDS = [
 	"effectiveDate",
 	"untilDate",
 	"amount",
+	"midasBucketId",
+	"currencyCode",
 	"note",
 ];
 

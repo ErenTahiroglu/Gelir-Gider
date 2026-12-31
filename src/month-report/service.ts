@@ -41,7 +41,10 @@ import {
 import { familyFundedConsumptionRevisions } from "../db/schema/family-consumption";
 import { incomeSources } from "../db/schema/income";
 import { familyMoneyOf, heldOf } from "../family-consumption/family-money-read";
-import { supportCeilingFactAsOf } from "../financial-context/service";
+import {
+	contextInForce,
+	supportCeilingFactAsOf,
+} from "../financial-context/service";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { listIncomeReceipts } from "../income/receipts";
 import {
@@ -423,6 +426,12 @@ async function figures(
 		knownUntil,
 	);
 
+	// No figure is converted: other currencies are not in the books.
+	const currencies = (
+		await contextInForce(tx, userId, lastDay, knownUntil)
+	).filter((fact) => fact.currencyCode && fact.currencyCode !== "TRY");
+	if (currencies.length > 0) reasons.add("CONTEXT_CURRENCY_NOT_TRY");
+
 	return {
 		lines,
 		reasons,
@@ -450,6 +459,7 @@ async function figures(
 			supportRoleRevisionIds: roles.map((r) => r.revisionId).sort(),
 			supportCeilingFactId: ceilingFact?.id ?? null,
 			firstFamilyDay: family.firstRecordedDay,
+			contextRevisionIds: currencies.map((fact) => fact.id).sort(),
 		},
 	};
 }

@@ -3,10 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as contextApi from "../src/api/context-api";
 import { ApiError } from "../src/api/errors";
+import * as f7Api from "../src/api/f7-api";
 import * as incomeApi from "../src/api/income-api";
 import { ContextPanel } from "../src/components/income/ContextPanel";
 
 vi.mock("../src/api/context-api");
+vi.mock("../src/api/f7-api");
 vi.mock("../src/api/income-api");
 
 const ceiling = {
@@ -149,5 +151,60 @@ describe("context panel", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Evet, iptal et" }));
 		await screen.findByRole("status");
 		expect(screen.getByLabelText("Not")).toHaveValue("taslak");
+	});
+
+	it("records a place and the currency of daily life", async () => {
+		vi.mocked(contextApi.createContextFact).mockResolvedValue({} as never);
+		open();
+		set("Kayıt türü", "LOCATION");
+		set("Başlangıç günü", "2026-09-01");
+		set("Yer", "İzmir");
+		save();
+		await waitFor(() => expect(calls()).toHaveLength(1));
+		expect(calls()[0]?.[0]).toMatchObject({
+			dimension: "LOCATION",
+			note: "İzmir",
+		});
+		await screen.findByRole("status");
+		set("Kayıt türü", "CURRENCY");
+		set("Başlangıç günü", "2026-09-01");
+		save();
+		expect(await screen.findByRole("alert")).toHaveTextContent("Üç harfli");
+		set("Günlük hayatın para birimi", "eur");
+		save();
+		await waitFor(() => expect(calls()).toHaveLength(2));
+		expect(calls()[1]?.[0]).toMatchObject({
+			dimension: "CURRENCY",
+			currencyCode: "EUR",
+		});
+	});
+
+	it("records an approved reserve and the bucket that holds it", async () => {
+		vi.mocked(contextApi.createContextFact).mockResolvedValue({} as never);
+		vi.mocked(f7Api.fetchMidasLiquidity).mockResolvedValue({
+			liquidity: {
+				buckets: [
+					{ bucketId: "b-1", name: "Tampon", bucketType: "INCOME_BUFFER" },
+					{ bucketId: "b-2", name: "Kart", bucketType: "CREDIT_CARD_RESERVE" },
+				],
+			},
+		} as never);
+		open();
+		set("Kayıt türü", "RESERVE");
+		set("Başlangıç günü", "2026-09-01");
+		set("Ayrılan tutar (TL)", "300");
+		await screen.findByRole("option", { name: "Tampon" });
+		// Money for a card is not a reserve for something else.
+		expect(screen.queryByRole("option", { name: "Kart" })).toBeNull();
+		set("Bu para nerede duruyor", "b-1");
+		set("Not", "Taşınma");
+		save();
+		await waitFor(() => expect(calls()).toHaveLength(1));
+		expect(calls()[0]?.[0]).toMatchObject({
+			dimension: "RESERVE",
+			amount: "300.00",
+			midasBucketId: "b-1",
+			note: "Taşınma",
+		});
 	});
 });

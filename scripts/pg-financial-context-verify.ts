@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
 import {
+	contextInForce,
 	createContextFact,
 	listContextFacts,
 	supportCeilingAsOf,
@@ -28,6 +29,7 @@ import {
 import { getMonthlyReferenceIncome } from "../src/income/reference.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createLedgerAccount } from "../src/ledger/accounts.ts";
+import { createMidasAccount, createMidasBucket } from "../src/midas/service.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migDir = path.join(root, "migrations");
@@ -451,6 +453,128 @@ for (const [name, sql] of [
 	);
 	eq(got.includes("immutable"), true, `the database refuses ${name}`);
 }
+
+console.log("-- place, currency and reserve");
+const midas = await createMidasAccount({
+	db,
+	userId: USER,
+	ledgerAccountId: cash.id,
+});
+const bucket = (code: string, bucketType: string) =>
+	createMidasBucket({
+		db,
+		userId: USER,
+		midasAccountId: midas.id,
+		code,
+		name: code,
+		bucketType: bucketType as never,
+	});
+const buffer = await bucket("BUFFER", "INCOME_BUFFER");
+const cardReserve = await bucket("CARD", "CREDIT_CARD_RESERVE");
+const since = {
+	state: "ACTIVE",
+	certainty: "CONFIRMED",
+	effectiveDate: "2028-01-10",
+};
+const add = (over: Record<string, unknown>, idempotencyKey = key()) =>
+	createContextFact(db, USER, { ...since, ...over, idempotencyKey } as never);
+const place = await add({ dimension: "LOCATION", note: "Izmir" });
+const abroad = await add({ dimension: "CURRENCY", currencyCode: "eur" });
+eq(
+	[place.note, abroad.currencyCode, abroad.amount],
+	["Izmir", "EUR", null],
+	"a place, and the currency of daily life",
+);
+const reserve = await add({
+	dimension: "RESERVE",
+	amount: "300",
+	note: "Moving costs",
+	midasBucketId: buffer.id,
+});
+eq(
+	[reserve.amount, reserve.midasBucketId],
+	["300.00", buffer.id],
+	"an approved reserve can name the money that holds it",
+);
+for (const [name, input] of [
+	["a place without a name", { dimension: "LOCATION" }],
+	["a currency without a code", { dimension: "CURRENCY" }],
+	["a code of two letters", { dimension: "CURRENCY", currencyCode: "TL" }],
+	["a code on another record", { dimension: "LOCATION", note: "x", currencyCode: "EUR" }],
+	["a reserve without an amount", { dimension: "RESERVE", note: "x" }],
+	["a reserve without a purpose", { dimension: "RESERVE", amount: "1" }],
+	["a bucket on another record", { dimension: "LOCATION", note: "x", midasBucketId: buffer.id }],
+	["a bucket that waits for a card", { dimension: "RESERVE", note: "x", amount: "1", midasBucketId: cardReserve.id }],
+	["a bucket that does not exist", { dimension: "RESERVE", note: "x", amount: "1", midasBucketId: USER }],
+] as const) {
+	eq(await codeOf(() => add(input)), "CONTEXT_INVALID_INPUT", `${name} is refused`);
+}
+eq(
+	await codeOf(() =>
+		createContextFact(db, OTHER_USER, {
+			...since,
+			dimension: "RESERVE",
+			amount: "1",
+			note: "x",
+			midasBucketId: buffer.id,
+			idempotencyKey: key(),
+		} as never),
+	),
+	"CONTEXT_INVALID_INPUT",
+	"another user's bucket is refused",
+);
+const inForce = async (day: string) =>
+	(await contextInForce(db, USER, day)).map((f) => f.dimension).sort();
+eq(await inForce("2028-01-09"), [], "nothing before the start");
+eq(
+	await inForce("2028-01-10"),
+	["CURRENCY", "LOCATION", "RESERVE"],
+	"facts hold side by side from their own day",
+);
+await updateContextFact(db, USER, abroad.contextId, {
+	...since,
+	dimension: "CURRENCY",
+	currencyCode: "EUR",
+	untilDate: "2028-06-30",
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+} as never);
+await updateContextFact(db, USER, place.contextId, {
+	...since,
+	dimension: "LOCATION",
+	note: "Izmir",
+	certainty: "FORECAST",
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+} as never);
+eq(
+	[await inForce("2028-06-30"), await inForce("2028-07-01")],
+	[
+		["CURRENCY", "RESERVE"],
+		["RESERVE"],
+	],
+	"until their own last day; a forecast is not in force",
+);
+eq(
+	await Promise.all(
+		[
+			"'CURRENCY', null, null, null",
+			"'CURRENCY', null, 'eur', null",
+			"'RESERVE', null, null, 'x'",
+			"'LOCATION', null, 'EUR', 'x'",
+		].map((values) =>
+			codeOf(() =>
+				pg.query(
+					`insert into financial_context_revisions (context_id, user_id, revision_no, operation, state, certainty, effective_date, idempotency_key, revision_fingerprint, dimension, amount, currency_code, note)
+					 values (gen_random_uuid(), $1, 1, 'CREATE', 'ACTIVE', 'CONFIRMED', '2028-01-01', gen_random_uuid()::text, 'x', ${values})`,
+					[USER],
+				),
+			),
+		),
+	).then((codes) => codes.includes("OK")),
+	false,
+	"the database refuses the same",
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

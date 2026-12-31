@@ -7,7 +7,10 @@ export type ContextDimension =
 	| "TRANSITION"
 	| "EDUCATION"
 	| "EMPLOYMENT"
-	| "HOUSING";
+	| "HOUSING"
+	| "LOCATION"
+	| "CURRENCY"
+	| "RESERVE";
 
 export interface ContextFactFields {
 	dimension: ContextDimension;
@@ -17,6 +20,10 @@ export interface ContextFactFields {
 	effectiveDate: string;
 	untilDate?: string;
 	amount?: string;
+	/** The earmarked money that already holds a reserve. */
+	midasBucketId?: string;
+	/** ISO 4217. */
+	currencyCode?: string;
 	note?: string;
 }
 
@@ -30,6 +37,8 @@ export interface ContextFact {
 	effectiveDate: string;
 	untilDate: string | null;
 	amount: string | null;
+	midasBucketId: string | null;
+	currencyCode: string | null;
 	note: string | null;
 }
 
