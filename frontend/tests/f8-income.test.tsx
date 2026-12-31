@@ -1025,7 +1025,7 @@ describe("F8 Income Tests", () => {
 		});
 
 		it("replays exact Idempotency-Key and allocations on settlement create network uncertainty", async () => {
-			const { wrapper } = createWrapper();
+			const { wrapper, queryClient } = createWrapper();
 			const mockEntitlement: IncomeEntitlementItem = {
 				entitlementId: "ent-1",
 				sourceId: "src-1",
@@ -1111,6 +1111,18 @@ describe("F8 Income Tests", () => {
 				.calls[0]![0];
 			const firstPayload = vi.mocked(incomeApi.createIncomeSettlement).mock
 				.calls[0]![1];
+
+			// The record can only be left after it was read again.
+			expect(screen.getByLabelText(/Aktarılan Tutar/i)).toBeDisabled();
+			const queryKey = ["income-settlement", "rec-1"];
+			await queryClient
+				.fetchQuery({ queryKey, queryFn: () => Promise.reject(new Error()) })
+				.catch(() => {});
+			fireEvent.click(screen.getByRole("button", { name: "Yeni Deneme" }));
+			await waitFor(() =>
+				expect(screen.getByTestId("btn-retry-settlement")).toBeEnabled(),
+			);
+			expect(screen.getByLabelText(/Aktarılan Tutar/i)).toBeDisabled();
 
 			// Explicit retry
 			fireEvent.click(screen.getByTestId("btn-retry-settlement"));

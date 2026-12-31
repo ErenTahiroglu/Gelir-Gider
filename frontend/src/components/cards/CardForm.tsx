@@ -9,7 +9,7 @@
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { mapCreditCardError } from "../../api/credit-card-errors";
 import {
 	createCreditCard,
@@ -24,6 +24,7 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
 import { PostWriteError, requireId, runAfterWrite } from "../../lib/post-write";
+import { LockedFields, useSameRequest } from "../../lib/use-same-request";
 import { MoneyInput } from "../common/MoneyInput";
 
 export interface CardFormProps {
@@ -74,8 +75,7 @@ export function CardForm({
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [revisionConflict, setRevisionConflict] = useState<boolean>(false);
 
-	// Stable Idempotency-Key
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const write = useSameRequest(mapCreditCardError);
 
 	// If in edit mode and initialCard not provided, fetch fresh
 	useEffect(() => {
@@ -114,7 +114,6 @@ export function CardForm({
 			setNote(fresh.note ?? "");
 			setRevisionConflict(false);
 			setErrorMessage(null);
-			idempotencyKeyRef.current = crypto.randomUUID();
 		} catch (err) {
 			setErrorMessage(mapCreditCardError(err));
 		}
@@ -174,19 +173,21 @@ export function CardForm({
 
 		try {
 			if (mode === "create") {
-				const res = await createCreditCard(
-					{
-						code: codeFromName(nameTrimmed, 32),
-						displayName: nameTrimmed,
-						issuer: issuerTrimmed,
-						statementDay: stmtDayNum,
-						dueDay: dueDayNum,
-						creditLimit: creditLimitCanonical,
-						lastFour: lastFourTrimmed || undefined,
-						note: note.trim() || undefined,
-						occurredAt: occurredAtIso,
-					},
-					idempotencyKeyRef.current,
+				const res = await write.send((key) =>
+					createCreditCard(
+						{
+							code: codeFromName(nameTrimmed, 32),
+							displayName: nameTrimmed,
+							issuer: issuerTrimmed,
+							statementDay: stmtDayNum,
+							dueDay: dueDayNum,
+							creditLimit: creditLimitCanonical,
+							lastFour: lastFourTrimmed || undefined,
+							note: note.trim() || undefined,
+							occurredAt: occurredAtIso,
+						},
+						key,
+					),
 				);
 
 				await runAfterWrite(async () => {
@@ -206,21 +207,23 @@ export function CardForm({
 					throw new Error("Kart bilgisi eksik.");
 				}
 
-				const res = await updateCreditCard(
-					currentCardId,
-					{
-						expectedRevisionNo: card.revisionNo,
-						displayName: nameTrimmed,
-						issuer: issuerTrimmed,
-						statementDay: stmtDayNum,
-						dueDay: dueDayNum,
-						creditLimit: creditLimitCanonical,
-						lastFour: lastFourTrimmed || undefined,
-						note: note.trim() || undefined,
-						changeReason: changeReason.trim() || undefined,
-						occurredAt: occurredAtIso,
-					},
-					idempotencyKeyRef.current,
+				const res = await write.send((key) =>
+					updateCreditCard(
+						currentCardId,
+						{
+							expectedRevisionNo: card.revisionNo,
+							displayName: nameTrimmed,
+							issuer: issuerTrimmed,
+							statementDay: stmtDayNum,
+							dueDay: dueDayNum,
+							creditLimit: creditLimitCanonical,
+							lastFour: lastFourTrimmed || undefined,
+							note: note.trim() || undefined,
+							changeReason: changeReason.trim() || undefined,
+							occurredAt: occurredAtIso,
+						},
+						key,
+					),
 				);
 
 				await runAfterWrite(async () => {
@@ -246,7 +249,7 @@ export function CardForm({
 				setRevisionConflict(true);
 			}
 			setErrorMessage(
-				err instanceof PostWriteError ? err.message : mapCreditCardError(err),
+				err instanceof PostWriteError ? err.message : write.say(err),
 			);
 		} finally {
 			setIsSubmitting(false);
@@ -276,159 +279,160 @@ export function CardForm({
 				</div>
 			)}
 
-			<div className="form-group">
-				<label htmlFor="card-display-name" className="form-label">
-					Kart Adı *
-				</label>
-				<input
-					id="card-display-name"
-					type="text"
-					className="form-input"
-					value={displayName}
-					onChange={(e) => setDisplayName(e.target.value)}
-					placeholder="Örn: Garanti BBVA Bonus"
-					maxLength={120}
-					required
-					data-testid="card-display-name-input"
-				/>
-			</div>
-
-			<div className="form-group">
-				<label htmlFor="card-issuer" className="form-label">
-					Banka / Kuruluş *
-				</label>
-				<input
-					id="card-issuer"
-					type="text"
-					className="form-input"
-					value={issuer}
-					onChange={(e) => setIssuer(e.target.value)}
-					placeholder="Örn: Garanti BBVA"
-					maxLength={120}
-					required
-					data-testid="card-issuer-input"
-				/>
-			</div>
-
-			<div className="form-row">
-				<div className="form-group" style={{ flex: 1 }}>
-					<label htmlFor="card-statement-day" className="form-label">
-						Hesap Kesim Günü (1-31) *
-					</label>
-					<input
-						id="card-statement-day"
-						type="number"
-						min={1}
-						max={31}
-						className="form-input"
-						value={statementDay}
-						onChange={(e) => setStatementDay(e.target.value)}
-						required
-						data-testid="card-statement-day-input"
-					/>
-				</div>
-
-				<div className="form-group" style={{ flex: 1 }}>
-					<label htmlFor="card-due-day" className="form-label">
-						Son Ödeme Günü (1-31) *
-					</label>
-					<input
-						id="card-due-day"
-						type="number"
-						min={1}
-						max={31}
-						className="form-input"
-						value={dueDay}
-						onChange={(e) => setDueDay(e.target.value)}
-						required
-						data-testid="card-due-day-input"
-					/>
-				</div>
-			</div>
-
-			<div className="form-group">
-				<label htmlFor="card-credit-limit" className="form-label">
-					Kredi Limiti *
-				</label>
-				<MoneyInput
-					id="card-credit-limit"
-					value={creditLimitDisplay}
-					onChange={(canonical, raw, isValid) => {
-						setCreditLimitCanonical(canonical);
-						setCreditLimitDisplay(raw);
-						setCreditLimitValid(isValid);
-					}}
-					required
-				/>
-			</div>
-
-			<div className="form-row">
-				<div className="form-group" style={{ flex: 1 }}>
-					<label htmlFor="card-last-four" className="form-label">
-						Kartın Son 4 Hanesi
-					</label>
-					<input
-						id="card-last-four"
-						type="text"
-						className="form-input"
-						value={lastFour}
-						onChange={(e) => setLastFour(e.target.value)}
-						placeholder="1234"
-						maxLength={4}
-						data-testid="card-last-four-input"
-					/>
-				</div>
-
-				<div className="form-group" style={{ flex: 1 }}>
-					<label htmlFor="card-occurred-at" className="form-label">
-						Tarih / Saat *
-					</label>
-					<input
-						id="card-occurred-at"
-						type="datetime-local"
-						className="form-input"
-						value={occurredAtLocal}
-						onChange={(e) => setOccurredAtLocal(e.target.value)}
-						required
-						data-testid="card-occurred-at-input"
-					/>
-				</div>
-			</div>
-
-			<div className="form-group">
-				<label htmlFor="card-note" className="form-label">
-					Not
-				</label>
-				<textarea
-					id="card-note"
-					className="form-textarea"
-					value={note}
-					onChange={(e) => setNote(e.target.value)}
-					placeholder="Kartla ilgili opsiyonel notlar..."
-					maxLength={500}
-					rows={2}
-					data-testid="card-note-input"
-				/>
-			</div>
-
-			{mode === "edit" && (
+			<LockedFields locked={write.locked}>
 				<div className="form-group">
-					<label htmlFor="card-change-reason" className="form-label">
-						Değişiklik Nedeni
+					<label htmlFor="card-display-name" className="form-label">
+						Kart Adı *
 					</label>
 					<input
-						id="card-change-reason"
+						id="card-display-name"
 						type="text"
 						className="form-input"
-						value={changeReason}
-						onChange={(e) => setChangeReason(e.target.value)}
-						placeholder="Limit artışı, kesim günü değişikliği vb."
-						maxLength={500}
-						data-testid="card-change-reason-input"
+						value={displayName}
+						onChange={(e) => setDisplayName(e.target.value)}
+						placeholder="Örn: Garanti BBVA Bonus"
+						maxLength={120}
+						required
+						data-testid="card-display-name-input"
 					/>
 				</div>
-			)}
 
+				<div className="form-group">
+					<label htmlFor="card-issuer" className="form-label">
+						Banka / Kuruluş *
+					</label>
+					<input
+						id="card-issuer"
+						type="text"
+						className="form-input"
+						value={issuer}
+						onChange={(e) => setIssuer(e.target.value)}
+						placeholder="Örn: Garanti BBVA"
+						maxLength={120}
+						required
+						data-testid="card-issuer-input"
+					/>
+				</div>
+
+				<div className="form-row">
+					<div className="form-group" style={{ flex: 1 }}>
+						<label htmlFor="card-statement-day" className="form-label">
+							Hesap Kesim Günü (1-31) *
+						</label>
+						<input
+							id="card-statement-day"
+							type="number"
+							min={1}
+							max={31}
+							className="form-input"
+							value={statementDay}
+							onChange={(e) => setStatementDay(e.target.value)}
+							required
+							data-testid="card-statement-day-input"
+						/>
+					</div>
+
+					<div className="form-group" style={{ flex: 1 }}>
+						<label htmlFor="card-due-day" className="form-label">
+							Son Ödeme Günü (1-31) *
+						</label>
+						<input
+							id="card-due-day"
+							type="number"
+							min={1}
+							max={31}
+							className="form-input"
+							value={dueDay}
+							onChange={(e) => setDueDay(e.target.value)}
+							required
+							data-testid="card-due-day-input"
+						/>
+					</div>
+				</div>
+
+				<div className="form-group">
+					<label htmlFor="card-credit-limit" className="form-label">
+						Kredi Limiti *
+					</label>
+					<MoneyInput
+						id="card-credit-limit"
+						value={creditLimitDisplay}
+						onChange={(canonical, raw, isValid) => {
+							setCreditLimitCanonical(canonical);
+							setCreditLimitDisplay(raw);
+							setCreditLimitValid(isValid);
+						}}
+						required
+					/>
+				</div>
+
+				<div className="form-row">
+					<div className="form-group" style={{ flex: 1 }}>
+						<label htmlFor="card-last-four" className="form-label">
+							Kartın Son 4 Hanesi
+						</label>
+						<input
+							id="card-last-four"
+							type="text"
+							className="form-input"
+							value={lastFour}
+							onChange={(e) => setLastFour(e.target.value)}
+							placeholder="1234"
+							maxLength={4}
+							data-testid="card-last-four-input"
+						/>
+					</div>
+
+					<div className="form-group" style={{ flex: 1 }}>
+						<label htmlFor="card-occurred-at" className="form-label">
+							Tarih / Saat *
+						</label>
+						<input
+							id="card-occurred-at"
+							type="datetime-local"
+							className="form-input"
+							value={occurredAtLocal}
+							onChange={(e) => setOccurredAtLocal(e.target.value)}
+							required
+							data-testid="card-occurred-at-input"
+						/>
+					</div>
+				</div>
+
+				<div className="form-group">
+					<label htmlFor="card-note" className="form-label">
+						Not
+					</label>
+					<textarea
+						id="card-note"
+						className="form-textarea"
+						value={note}
+						onChange={(e) => setNote(e.target.value)}
+						placeholder="Kartla ilgili opsiyonel notlar..."
+						maxLength={500}
+						rows={2}
+						data-testid="card-note-input"
+					/>
+				</div>
+
+				{mode === "edit" && (
+					<div className="form-group">
+						<label htmlFor="card-change-reason" className="form-label">
+							Değişiklik Nedeni
+						</label>
+						<input
+							id="card-change-reason"
+							type="text"
+							className="form-input"
+							value={changeReason}
+							onChange={(e) => setChangeReason(e.target.value)}
+							placeholder="Limit artışı, kesim günü değişikliği vb."
+							maxLength={500}
+							data-testid="card-change-reason-input"
+						/>
+					</div>
+				)}
+			</LockedFields>
 			<div className="form-actions">
 				{onCancel && (
 					<button

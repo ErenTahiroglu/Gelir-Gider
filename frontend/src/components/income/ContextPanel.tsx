@@ -152,7 +152,10 @@ export function ContextPanel() {
 			return;
 		}
 		if (
-			NEEDS_LAST_DAY.has(form.dimension) &&
+			(NEEDS_LAST_DAY.has(form.dimension) ||
+				// A new one can say "no ceiling from this day"; one that was in force
+				// keeps its months.
+				(editing && form.dimension === "SUPPORT_CEILING")) &&
 			form.state === "ENDED" &&
 			!form.untilDate
 		) {

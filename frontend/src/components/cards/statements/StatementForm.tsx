@@ -10,7 +10,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import {
 	createCreditCardStatement,
@@ -33,6 +33,7 @@ import {
 	requireId,
 	runAfterWrite,
 } from "../../../lib/post-write";
+import { LockedFields, useSameRequest } from "../../../lib/use-same-request";
 import { MoneyInput } from "../../common/MoneyInput";
 
 export interface StatementFormProps {
@@ -100,7 +101,7 @@ export function StatementForm({
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [revisionConflict, setRevisionConflict] = useState<boolean>(false);
 
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const write = useSameRequest(mapCreditCardError);
 
 	useEffect(() => {
 		if (mode === "edit" && statementId && !statement) {
@@ -133,7 +134,6 @@ export function StatementForm({
 			setNote(s.note ?? "");
 			setRevisionConflict(false);
 			setErrorMessage(null);
-			idempotencyKeyRef.current = crypto.randomUUID();
 		} catch (err) {
 			setErrorMessage(mapCreditCardError(err));
 		}
@@ -180,17 +180,19 @@ export function StatementForm({
 					return;
 				}
 
-				const res = await createCreditCardStatement(
-					cardId,
-					{
-						midasAccountId,
-						cycleMonth,
-						statementAmount: amountCanonical,
-						reservePlacement,
-						note: note.trim() || undefined,
-						occurredAt: occurredAtIso,
-					},
-					idempotencyKeyRef.current,
+				const res = await write.send((key) =>
+					createCreditCardStatement(
+						cardId,
+						{
+							midasAccountId,
+							cycleMonth,
+							statementAmount: amountCanonical,
+							reservePlacement,
+							note: note.trim() || undefined,
+							occurredAt: occurredAtIso,
+						},
+						key,
+					),
 				);
 
 				await runAfterWrite(async () => {
@@ -213,18 +215,20 @@ export function StatementForm({
 					throw new Error("Ekstre bilgisi eksik.");
 				}
 
-				const res = await updateCreditCardStatement(
-					cardId,
-					targetId,
-					{
-						expectedRevisionNo: statement.revisionNo,
-						statementAmount: amountCanonical,
-						reservePlacement,
-						note: note.trim() || undefined,
-						reasonNote: reasonNote.trim() || undefined,
-						occurredAt: occurredAtIso,
-					},
-					idempotencyKeyRef.current,
+				const res = await write.send((key) =>
+					updateCreditCardStatement(
+						cardId,
+						targetId,
+						{
+							expectedRevisionNo: statement.revisionNo,
+							statementAmount: amountCanonical,
+							reservePlacement,
+							note: note.trim() || undefined,
+							reasonNote: reasonNote.trim() || undefined,
+							occurredAt: occurredAtIso,
+						},
+						key,
+					),
 				);
 
 				await runAfterWrite(async () => {
@@ -256,7 +260,7 @@ export function StatementForm({
 				setRevisionConflict(true);
 			}
 			setErrorMessage(
-				err instanceof PostWriteError ? err.message : mapCreditCardError(err),
+				err instanceof PostWriteError ? err.message : write.say(err),
 			);
 		} finally {
 			setIsSubmitting(false);
@@ -309,139 +313,140 @@ export function StatementForm({
 				</div>
 			)}
 
-			{mode === "create" && (
+			<LockedFields locked={write.locked}>
+				{mode === "create" && (
+					<div className="form-group">
+						<label htmlFor="statement-cycle-month" className="form-label">
+							Dönem (Yıl-Ay) *
+						</label>
+						<input
+							id="statement-cycle-month"
+							type="month"
+							className="form-input"
+							value={cycleMonth}
+							onChange={(e) => setCycleMonth(e.target.value)}
+							required
+							data-testid="statement-cycle-month-input"
+						/>
+					</div>
+				)}
+
 				<div className="form-group">
-					<label htmlFor="statement-cycle-month" className="form-label">
-						Dönem (Yıl-Ay) *
+					<label htmlFor="statement-amount" className="form-label">
+						Ekstre Tutarı *
 					</label>
-					<input
-						id="statement-cycle-month"
-						type="month"
-						className="form-input"
-						value={cycleMonth}
-						onChange={(e) => setCycleMonth(e.target.value)}
+					<MoneyInput
+						id="statement-amount"
+						value={amountDisplay}
+						onChange={(canonical, raw, isValid) => {
+							setAmountCanonical(canonical);
+							setAmountDisplay(raw);
+							setAmountValid(isValid);
+						}}
 						required
-						data-testid="statement-cycle-month-input"
 					/>
 				</div>
-			)}
 
-			<div className="form-group">
-				<label htmlFor="statement-amount" className="form-label">
-					Ekstre Tutarı *
-				</label>
-				<MoneyInput
-					id="statement-amount"
-					value={amountDisplay}
-					onChange={(canonical, raw, isValid) => {
-						setAmountCanonical(canonical);
-						setAmountDisplay(raw);
-						setAmountValid(isValid);
-					}}
-					required
-				/>
-			</div>
-
-			<div className="form-group">
-				<span className="form-label">Ödeme / Rezerv Yerleşimi *</span>
-				<div
-					className="radio-group"
-					style={{ display: "flex", gap: "1rem", marginTop: "0.25rem" }}
-				>
-					<label
-						style={{
-							display: "flex",
-							alignItems: "center",
-							gap: "0.5rem",
-							cursor: "pointer",
-						}}
-					>
-						<input
-							type="radio"
-							name="reservePlacement"
-							value="MIDAS_FUND"
-							checked={reservePlacement === "MIDAS_FUND"}
-							onChange={() => setReservePlacement("MIDAS_FUND")}
-							data-testid="reserve-placement-midas"
-						/>
-						<span>Kart Rezervi (Midas)</span>
-					</label>
-
-					<label
-						style={{
-							display: "flex",
-							alignItems: "center",
-							gap: "0.5rem",
-							cursor: "pointer",
-						}}
-					>
-						<input
-							type="radio"
-							name="reservePlacement"
-							value="OUTSIDE_MIDAS"
-							checked={reservePlacement === "OUTSIDE_MIDAS"}
-							onChange={() => setReservePlacement("OUTSIDE_MIDAS")}
-							data-testid="reserve-placement-outside"
-						/>
-						<span>Midas Dışı Ödeme</span>
-					</label>
-				</div>
-				<small className="form-help">
-					{reservePlacement === "MIDAS_FUND"
-						? "Ödeme Midas rezerv fonundan karşılanır."
-						: "Ödeme Midas dışındaki nakit veya banka hesabından karşılanır."}
-				</small>
-			</div>
-
-			<div className="form-group">
-				<label htmlFor="statement-occurred-at" className="form-label">
-					Tarih / Saat *
-				</label>
-				<input
-					id="statement-occurred-at"
-					type="datetime-local"
-					className="form-input"
-					value={occurredAtLocal}
-					onChange={(e) => setOccurredAtLocal(e.target.value)}
-					required
-					data-testid="statement-occurred-at-input"
-				/>
-			</div>
-
-			<div className="form-group">
-				<label htmlFor="statement-note" className="form-label">
-					Not (Opsiyonel)
-				</label>
-				<textarea
-					id="statement-note"
-					className="form-textarea"
-					value={note}
-					onChange={(e) => setNote(e.target.value)}
-					placeholder="Ekstre ile ilgili notlar..."
-					maxLength={500}
-					rows={2}
-					data-testid="statement-note-input"
-				/>
-			</div>
-
-			{mode === "edit" && (
 				<div className="form-group">
-					<label htmlFor="statement-reason-note" className="form-label">
-						Değişiklik Gerekçesi (Opsiyonel)
+					<span className="form-label">Ödeme / Rezerv Yerleşimi *</span>
+					<div
+						className="radio-group"
+						style={{ display: "flex", gap: "1rem", marginTop: "0.25rem" }}
+					>
+						<label
+							style={{
+								display: "flex",
+								alignItems: "center",
+								gap: "0.5rem",
+								cursor: "pointer",
+							}}
+						>
+							<input
+								type="radio"
+								name="reservePlacement"
+								value="MIDAS_FUND"
+								checked={reservePlacement === "MIDAS_FUND"}
+								onChange={() => setReservePlacement("MIDAS_FUND")}
+								data-testid="reserve-placement-midas"
+							/>
+							<span>Kart Rezervi (Midas)</span>
+						</label>
+
+						<label
+							style={{
+								display: "flex",
+								alignItems: "center",
+								gap: "0.5rem",
+								cursor: "pointer",
+							}}
+						>
+							<input
+								type="radio"
+								name="reservePlacement"
+								value="OUTSIDE_MIDAS"
+								checked={reservePlacement === "OUTSIDE_MIDAS"}
+								onChange={() => setReservePlacement("OUTSIDE_MIDAS")}
+								data-testid="reserve-placement-outside"
+							/>
+							<span>Midas Dışı Ödeme</span>
+						</label>
+					</div>
+					<small className="form-help">
+						{reservePlacement === "MIDAS_FUND"
+							? "Ödeme Midas rezerv fonundan karşılanır."
+							: "Ödeme Midas dışındaki nakit veya banka hesabından karşılanır."}
+					</small>
+				</div>
+
+				<div className="form-group">
+					<label htmlFor="statement-occurred-at" className="form-label">
+						Tarih / Saat *
 					</label>
 					<input
-						id="statement-reason-note"
-						type="text"
+						id="statement-occurred-at"
+						type="datetime-local"
 						className="form-input"
-						value={reasonNote}
-						onChange={(e) => setReasonNote(e.target.value)}
-						placeholder="Dönem güncellemesi, tutar düzeltmesi vb."
-						maxLength={500}
-						data-testid="statement-reason-note-input"
+						value={occurredAtLocal}
+						onChange={(e) => setOccurredAtLocal(e.target.value)}
+						required
+						data-testid="statement-occurred-at-input"
 					/>
 				</div>
-			)}
 
+				<div className="form-group">
+					<label htmlFor="statement-note" className="form-label">
+						Not (Opsiyonel)
+					</label>
+					<textarea
+						id="statement-note"
+						className="form-textarea"
+						value={note}
+						onChange={(e) => setNote(e.target.value)}
+						placeholder="Ekstre ile ilgili notlar..."
+						maxLength={500}
+						rows={2}
+						data-testid="statement-note-input"
+					/>
+				</div>
+
+				{mode === "edit" && (
+					<div className="form-group">
+						<label htmlFor="statement-reason-note" className="form-label">
+							Değişiklik Gerekçesi (Opsiyonel)
+						</label>
+						<input
+							id="statement-reason-note"
+							type="text"
+							className="form-input"
+							value={reasonNote}
+							onChange={(e) => setReasonNote(e.target.value)}
+							placeholder="Dönem güncellemesi, tutar düzeltmesi vb."
+							maxLength={500}
+							data-testid="statement-reason-note-input"
+						/>
+					</div>
+				)}
+			</LockedFields>
 			<div className="form-actions">
 				{onCancel && (
 					<button

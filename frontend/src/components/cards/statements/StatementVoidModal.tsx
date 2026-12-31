@@ -7,7 +7,7 @@
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import { voidCreditCardStatement } from "../../../api/credit-cards-api";
 import type { CreditCardStatementItem } from "../../../api/credit-cards-types";
@@ -15,6 +15,7 @@ import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
+import { LockedFields, useSameRequest } from "../../../lib/use-same-request";
 import { AccessibleModal } from "../../common/AccessibleModal";
 
 export interface StatementVoidModalProps {
@@ -41,7 +42,7 @@ export function StatementVoidModal({
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const write = useSameRequest(mapCreditCardError);
 
 	const handleVoid = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -58,15 +59,17 @@ export function StatementVoidModal({
 		}
 
 		try {
-			await voidCreditCardStatement(
-				cardId,
-				statement.statementId,
-				{
-					expectedRevisionNo: statement.revisionNo,
-					reasonNote: reasonNote.trim() || undefined,
-					occurredAt: occurredAtIso,
-				},
-				idempotencyKeyRef.current,
+			await write.send((key) =>
+				voidCreditCardStatement(
+					cardId,
+					statement.statementId,
+					{
+						expectedRevisionNo: statement.revisionNo,
+						reasonNote: reasonNote.trim() || undefined,
+						occurredAt: occurredAtIso,
+					},
+					key,
+				),
 			);
 
 			await Promise.all([
@@ -84,7 +87,7 @@ export function StatementVoidModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(write.say(err));
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -122,37 +125,38 @@ export function StatementVoidModal({
 					</div>
 				)}
 
-				<div className="form-group">
-					<label htmlFor="void-reason-note" className="form-label">
-						İptal Nedeni (Opsiyonel)
-					</label>
-					<input
-						id="void-reason-note"
-						type="text"
-						className="form-input"
-						value={reasonNote}
-						onChange={(e) => setReasonNote(e.target.value)}
-						placeholder="Hatalı dönem veya tutar kaydı vb."
-						maxLength={500}
-						data-testid="void-reason-input"
-					/>
-				</div>
+				<LockedFields locked={write.locked}>
+					<div className="form-group">
+						<label htmlFor="void-reason-note" className="form-label">
+							İptal Nedeni (Opsiyonel)
+						</label>
+						<input
+							id="void-reason-note"
+							type="text"
+							className="form-input"
+							value={reasonNote}
+							onChange={(e) => setReasonNote(e.target.value)}
+							placeholder="Hatalı dönem veya tutar kaydı vb."
+							maxLength={500}
+							data-testid="void-reason-input"
+						/>
+					</div>
 
-				<div className="form-group">
-					<label htmlFor="void-occurred-at" className="form-label">
-						İşlem Tarihi / Saati *
-					</label>
-					<input
-						id="void-occurred-at"
-						type="datetime-local"
-						className="form-input"
-						value={occurredAtLocal}
-						onChange={(e) => setOccurredAtLocal(e.target.value)}
-						required
-						data-testid="void-occurred-at-input"
-					/>
-				</div>
-
+					<div className="form-group">
+						<label htmlFor="void-occurred-at" className="form-label">
+							İşlem Tarihi / Saati *
+						</label>
+						<input
+							id="void-occurred-at"
+							type="datetime-local"
+							className="form-input"
+							value={occurredAtLocal}
+							onChange={(e) => setOccurredAtLocal(e.target.value)}
+							required
+							data-testid="void-occurred-at-input"
+						/>
+					</div>
+				</LockedFields>
 				<div
 					className="modal-actions"
 					style={{

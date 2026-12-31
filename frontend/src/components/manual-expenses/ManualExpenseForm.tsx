@@ -333,29 +333,10 @@ export function ManualExpenseForm({
 
 	// Map domain errors to natural Turkish
 	const mapFormError = (err: unknown): string => {
-		if (isNetworkUncertainError(err)) {
+		if (isNetworkUncertainError(err, canRetry)) {
 			return "Harcamanın kaydedilip kaydedilmediği doğrulanamadı.";
 		}
-		if (err instanceof ApiError) {
-			switch (err.code) {
-				case "MANUAL_EXPENSE_INVALID_INPUT":
-					return "Girdiğiniz bilgileri kontrol edin.";
-				case "MANUAL_EXPENSE_NOT_FOUND":
-					return "Harcama kaydı bulunamadı.";
-				case "MANUAL_EXPENSE_REVISION_CONFLICT":
-					return "Bu harcama başka bir işlemle güncellendi. Son hali yüklendi.";
-				case "MANUAL_EXPENSE_IDEMPOTENCY_CONFLICT":
-					return "Bu işlem daha önce farklı bilgilerle gönderilmiş. Lütfen formu gözden geçirin.";
-				case "MANUAL_EXPENSE_ALREADY_VOID":
-					return "Bu harcama zaten iptal edilmiş.";
-				case "MANUAL_EXPENSE_CONFLICT":
-					return "Çakışma oluştu. Lütfen tekrar deneyin.";
-				case "UNAUTHENTICATED":
-					return "Oturum süresi doldu. Lütfen tekrar giriş yapın.";
-				default:
-					return err.userMessage;
-			}
-		}
+		if (err instanceof ApiError) return err.userMessage;
 		return "Harcama kaydedilirken beklenmeyen bir hata oluştu.";
 	};
 
@@ -441,7 +422,7 @@ export function ManualExpenseForm({
 			const mapped = mapFormError(err);
 			setErrorMessage(mapped);
 
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, canRetry)) {
 				// Not known: offer retry with SAME key and payload
 				setCanRetry(true);
 			} else if (err instanceof ApiError) {

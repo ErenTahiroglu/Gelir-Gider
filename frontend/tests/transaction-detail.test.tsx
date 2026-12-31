@@ -74,6 +74,7 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 			payload: null,
 			headers: null,
 		};
+		const voids: (RequestInit | undefined)[] = [];
 
 		global.fetch = vi
 			.fn()
@@ -103,6 +104,15 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 					url.includes("/manual-expenses/tx-void-test-1/void") &&
 					init?.method === "POST"
 				) {
+					voids.push(init);
+					if (voids.length < 3) {
+						return Promise.resolve(
+							Response.json(
+								{ error: { code: "MANUAL_EXPENSE_ALREADY_VOID" } },
+								{ status: voids.length === 1 ? 500 : 409 },
+							),
+						);
+					}
 					capturedVoid.payload = JSON.parse(init.body as string);
 					capturedVoid.headers = new Headers(init.headers);
 					return Promise.resolve({
@@ -184,6 +194,15 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 		// Confirm void
 		const confirmBtn = screen.getByTestId("void-confirm-btn");
 		fireEvent.click(confirmBtn);
+		expect(
+			await screen.findByText(/tamamlanıp tamamlanmadığı doğrulanamadı/),
+		).toBeInTheDocument();
+		// A refusal says why.
+		fireEvent.click(screen.getByTestId("void-retry-btn"));
+		expect(
+			await screen.findByText(/harcama zaten iptal edilmiş/i),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByTestId("void-retry-btn"));
 
 		await waitFor(() => {
 			expect(capturedVoid.payload).not.toBeNull();

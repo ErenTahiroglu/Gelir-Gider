@@ -92,7 +92,7 @@ export function LongTermTaskForm({
 			}
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Görev kaydının tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",

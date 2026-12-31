@@ -234,4 +234,14 @@ describe("context panel", () => {
 		set("Durum", "PLANNED");
 		expect(screen.getByText(/kendiliğinden geçerli olmaz/)).toBeInTheDocument();
 	});
+
+	it("asks for the last day when a ceiling that was in force ends", async () => {
+		vi.mocked(contextApi.updateContextFact).mockResolvedValue({} as never);
+		open([ceiling]);
+		fireEvent.click(await screen.findByRole("button", { name: /Düzelt/ }));
+		set("Durum", "ENDED");
+		save();
+		expect(await screen.findByRole("alert")).toHaveTextContent("son gününü");
+		expect(contextApi.updateContextFact).not.toHaveBeenCalled();
+	});
 });

@@ -219,7 +219,7 @@ export function CreditCardQuickPurchaseForm({
 
 	// Map domain errors
 	const mapDomainError = (err: unknown): string => {
-		if (isNetworkUncertainError(err)) {
+		if (isNetworkUncertainError(err, canRetry)) {
 			return "Kart harcamasının kaydedilip kaydedilmediği doğrulanamadı.";
 		}
 		if (err instanceof ApiError) {
@@ -303,7 +303,7 @@ export function CreditCardQuickPurchaseForm({
 			const mapped = mapDomainError(err);
 			setErrorMessage(mapped);
 
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, canRetry)) {
 				// Section 50: Offer retry with same key and payload
 				setCanRetry(true);
 			} else {

@@ -10,6 +10,14 @@ const OTHER_REQUEST =
 
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	CASH_FLOW_INVALID_INPUT: "Nakit akışı isteği geçersiz.",
+	MANUAL_EXPENSE_INVALID_INPUT: "Girdiğiniz bilgileri kontrol edin.",
+	MANUAL_EXPENSE_NOT_FOUND: "Harcama kaydı bulunamadı.",
+	MANUAL_EXPENSE_REVISION_CONFLICT:
+		"Bu harcama başka bir işlemle güncellendi. Son hali yüklendi.",
+	MANUAL_EXPENSE_IDEMPOTENCY_CONFLICT:
+		"Bu işlem daha önce farklı bilgilerle gönderilmiş. Lütfen formu gözden geçirin.",
+	MANUAL_EXPENSE_ALREADY_VOID: "Bu harcama zaten iptal edilmiş.",
+	MANUAL_EXPENSE_CONFLICT: "Çakışma oluştu. Lütfen tekrar deneyin.",
 	CREDIT_CARD_INVALID_INPUT:
 		"Girdiğiniz kart, ekstre veya harcama bilgilerini kontrol edin.",
 	CREDIT_CARD_NOT_FOUND: "Kredi kartı bulunamadı.",

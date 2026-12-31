@@ -2,9 +2,9 @@ import { useState } from "react";
 import { ApiError, isNetworkUncertainError } from "../api/errors";
 
 /** The server may or may not have stored the write. */
-const outcomeUnknown = (error: unknown) =>
+const outcomeUnknown = (error: unknown, again: boolean) =>
 	!(error instanceof ApiError) ||
-	isNetworkUncertainError(error) ||
+	isNetworkUncertainError(error, again) ||
 	error.status === 429;
 
 /** One write with its body and idempotency key fixed, so a retry is identical. */
@@ -42,7 +42,7 @@ export function useExclusiveWrite({
 			write.done();
 			setSaved(true);
 		} catch (e) {
-			const unknown = outcomeUnknown(e);
+			const unknown = outcomeUnknown(e, pending !== null);
 			setError(
 				unknown
 					? "Sonuç alınamadı. Aynı bilgilerle tekrar deneyin; kayıt iki kez oluşmaz."

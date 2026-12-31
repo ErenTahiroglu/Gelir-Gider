@@ -7,7 +7,7 @@
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import { reopenCreditCardStatement } from "../../../api/credit-cards-api";
 import type { CreditCardStatementItem } from "../../../api/credit-cards-types";
@@ -15,6 +15,7 @@ import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
+import { LockedFields, useSameRequest } from "../../../lib/use-same-request";
 import { AccessibleModal } from "../../common/AccessibleModal";
 
 export interface StatementReopenModalProps {
@@ -41,7 +42,7 @@ export function StatementReopenModal({
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const write = useSameRequest(mapCreditCardError);
 
 	const handleReopen = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -58,15 +59,17 @@ export function StatementReopenModal({
 		}
 
 		try {
-			await reopenCreditCardStatement(
-				cardId,
-				statement.statementId,
-				{
-					expectedRevisionNo: statement.revisionNo,
-					reasonNote: reasonNote.trim() || undefined,
-					occurredAt: occurredAtIso,
-				},
-				idempotencyKeyRef.current,
+			await write.send((key) =>
+				reopenCreditCardStatement(
+					cardId,
+					statement.statementId,
+					{
+						expectedRevisionNo: statement.revisionNo,
+						reasonNote: reasonNote.trim() || undefined,
+						occurredAt: occurredAtIso,
+					},
+					key,
+				),
 			);
 
 			// Authoritative invalidation per Section 61
@@ -93,7 +96,7 @@ export function StatementReopenModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(write.say(err));
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -128,37 +131,38 @@ export function StatementReopenModal({
 					</div>
 				)}
 
-				<div className="form-group">
-					<label htmlFor="reopen-reason-note" className="form-label">
-						Geri Açma Nedeni (Opsiyonel)
-					</label>
-					<input
-						id="reopen-reason-note"
-						type="text"
-						className="form-input"
-						value={reasonNote}
-						onChange={(e) => setReasonNote(e.target.value)}
-						placeholder="Hatalı ödeme kaydı, hesap mutabakatı vb."
-						maxLength={500}
-						data-testid="reopen-reason-input"
-					/>
-				</div>
+				<LockedFields locked={write.locked}>
+					<div className="form-group">
+						<label htmlFor="reopen-reason-note" className="form-label">
+							Geri Açma Nedeni (Opsiyonel)
+						</label>
+						<input
+							id="reopen-reason-note"
+							type="text"
+							className="form-input"
+							value={reasonNote}
+							onChange={(e) => setReasonNote(e.target.value)}
+							placeholder="Hatalı ödeme kaydı, hesap mutabakatı vb."
+							maxLength={500}
+							data-testid="reopen-reason-input"
+						/>
+					</div>
 
-				<div className="form-group">
-					<label htmlFor="reopen-occurred-at" className="form-label">
-						İşlem Tarihi / Saati *
-					</label>
-					<input
-						id="reopen-occurred-at"
-						type="datetime-local"
-						className="form-input"
-						value={occurredAtLocal}
-						onChange={(e) => setOccurredAtLocal(e.target.value)}
-						required
-						data-testid="reopen-occurred-at-input"
-					/>
-				</div>
-
+					<div className="form-group">
+						<label htmlFor="reopen-occurred-at" className="form-label">
+							İşlem Tarihi / Saati *
+						</label>
+						<input
+							id="reopen-occurred-at"
+							type="datetime-local"
+							className="form-input"
+							value={occurredAtLocal}
+							onChange={(e) => setOccurredAtLocal(e.target.value)}
+							required
+							data-testid="reopen-occurred-at-input"
+						/>
+					</div>
+				</LockedFields>
 				<div
 					className="modal-actions"
 					style={{

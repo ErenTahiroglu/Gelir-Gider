@@ -119,7 +119,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
 			void queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] });
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Tamamlama işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
@@ -156,7 +156,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
 			void queryClient.invalidateQueries({ queryKey: ["midas-liquidity"] });
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"İptal işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",

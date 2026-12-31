@@ -135,8 +135,9 @@ export function PurchaseCorrection({
 		const key = crypto.randomUUID();
 		void write.run({
 			send: async () => {
+				let revised: Partial<typeof base> | null = null;
 				if (valuesChanged && split) {
-					await reviseSharedCreditCardPurchase(
+					const result = await reviseSharedCreditCardPurchase(
 						cardId,
 						id,
 						{
@@ -151,13 +152,28 @@ export function PurchaseCorrection({
 						},
 						key,
 					);
+					revised = {
+						purchase: { ...purchase, revisionNo: result.purchase?.revisionNo },
+						split: result.split,
+					};
 				} else if (valuesChanged) {
-					await updateCreditCardPurchase(
+					const result = await updateCreditCardPurchase(
 						cardId,
 						id,
 						{ ...body, expectedRevisionNo: purchase.revisionNo },
 						key,
 					);
+					revised = {
+						purchase: { ...purchase, revisionNo: result.revisionNo },
+					};
+				}
+				// If only the category is refused, only the category is sent again.
+				if (revised) {
+					setBase({
+						...base,
+						...revised,
+						before: { ...values, categoryId: oldCategory },
+					});
 				}
 				if (categoryChanged) {
 					await assignSpendingCategory({
@@ -173,7 +189,7 @@ export function PurchaseCorrection({
 
 	const classes = (Object.keys(SPENDING_CLASS) as SpendingClass[]).filter(
 		// A planned purchase belongs to a goal, which is chosen when it is made.
-		(c) => c !== "SHORT_TERM_PURCHASE" || purchase.purchaseCategory === c,
+		(c) => c !== "SHORT_TERM_PURCHASE" || base.purchase.purchaseCategory === c,
 	);
 	const categoryName = categories.data?.categories.find(
 		(c) => c.id === categoryId,
@@ -258,9 +274,14 @@ export function PurchaseCorrection({
 								value={form.categoryId}
 								onChange={(e) => edit({ categoryId: e.target.value })}
 							>
-								{!before.categoryId && <option value="">Seçilmemiş</option>}
+								{!base.before.categoryId && (
+									<option value="">Seçilmemiş</option>
+								)}
 								{(categories.data?.categories ?? [])
-									.filter((c) => c.status === "ACTIVE" || c.id === categoryId)
+									.filter(
+										(c) =>
+											c.status === "ACTIVE" || c.id === base.before.categoryId,
+									)
 									.map((c) => (
 										<option key={c.id} value={c.id}>
 											{c.name}
@@ -268,7 +289,7 @@ export function PurchaseCorrection({
 									))}
 							</select>
 						</label>
-						{Number(before.installmentCount) > 1 &&
+						{Number(base.before.installmentCount) > 1 &&
 							(form.amount !== base.before.amount ||
 								form.day !== base.before.day ||
 								form.installmentCount !== base.before.installmentCount) && (
@@ -277,7 +298,7 @@ export function PurchaseCorrection({
 									girilmiş bir plan kendiliğinden değişmez.
 								</p>
 							)}
-						{split && (
+						{base.split && (
 							<p>
 								Bu ortak bir harcama: paylar aynı kurala göre yeniden
 								hesaplanır.

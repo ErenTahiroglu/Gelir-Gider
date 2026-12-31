@@ -12,7 +12,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { User, Users } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import { createCreditCardPurchase } from "../../../api/credit-cards-api";
 import { fetchSpendingCategories } from "../../../api/manual-expenses-api";
@@ -25,6 +25,7 @@ import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
+import { LockedFields, useSameRequest } from "../../../lib/use-same-request";
 import { MoneyInput } from "../../common/MoneyInput";
 import { SpendingClassField } from "../../common/SpendingClassField";
 import { SharedPurchaseForm } from "./SharedPurchaseForm";
@@ -45,6 +46,7 @@ export function PurchaseForm({
 	const queryClient = useQueryClient();
 
 	const [isSharedMode, setIsSharedMode] = useState<boolean>(false);
+	const [sharedSent, setSharedSent] = useState<boolean>(false);
 
 	// Unshared form state
 	const [amountCanonical, setAmountCanonical] = useState<string>("");
@@ -63,7 +65,7 @@ export function PurchaseForm({
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const write = useSameRequest(mapCreditCardError);
 
 	// Categories
 	const { data: categoriesData } = useQuery({
@@ -124,10 +126,8 @@ export function PurchaseForm({
 				occurredAt: occurredAtIso,
 			};
 
-			const res = await createCreditCardPurchase(
-				cardId,
-				payload,
-				idempotencyKeyRef.current,
+			const res = await write.send((key) =>
+				createCreditCardPurchase(cardId, payload, key),
 			);
 
 			// Invalidate financial queries per Section 60
@@ -161,7 +161,7 @@ export function PurchaseForm({
 
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(write.say(err));
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -188,6 +188,7 @@ export function PurchaseForm({
 				<button
 					type="button"
 					className={`mode-btn ${!isSharedMode ? "active" : ""}`}
+					disabled={write.locked || sharedSent}
 					onClick={() => setIsSharedMode(false)}
 					data-testid="mode-unshared-btn"
 					style={{
@@ -214,6 +215,7 @@ export function PurchaseForm({
 				<button
 					type="button"
 					className={`mode-btn ${isSharedMode ? "active" : ""}`}
+					disabled={write.locked || sharedSent}
 					onClick={() => setIsSharedMode(true)}
 					data-testid="mode-shared-btn"
 					style={{
@@ -242,6 +244,7 @@ export function PurchaseForm({
 				<SharedPurchaseForm
 					cardId={cardId}
 					cardName={cardName}
+					onSent={setSharedSent}
 					onSuccess={onSuccess}
 					onCancel={onCancel}
 				/>
@@ -262,116 +265,117 @@ export function PurchaseForm({
 						</div>
 					)}
 
-					<div className="form-group">
-						<label htmlFor="unshared-amount" className="form-label">
-							Harcama Tutarı *
-						</label>
-						<MoneyInput
-							id="unshared-amount"
-							value={amountDisplay}
-							onChange={(canonical, raw, isValid) => {
-								setAmountCanonical(canonical);
-								setAmountDisplay(raw);
-								setAmountValid(isValid);
-							}}
-							required
-						/>
-					</div>
+					<LockedFields locked={write.locked}>
+						<div className="form-group">
+							<label htmlFor="unshared-amount" className="form-label">
+								Harcama Tutarı *
+							</label>
+							<MoneyInput
+								id="unshared-amount"
+								value={amountDisplay}
+								onChange={(canonical, raw, isValid) => {
+									setAmountCanonical(canonical);
+									setAmountDisplay(raw);
+									setAmountValid(isValid);
+								}}
+								required
+							/>
+						</div>
 
-					<div className="form-row">
-						<div className="form-group" style={{ flex: 1 }}>
-							<label htmlFor="unshared-merchant" className="form-label">
-								İşyeri / Satıcı
+						<div className="form-row">
+							<div className="form-group" style={{ flex: 1 }}>
+								<label htmlFor="unshared-merchant" className="form-label">
+									İşyeri / Satıcı
+								</label>
+								<input
+									id="unshared-merchant"
+									type="text"
+									className="form-input"
+									value={merchant}
+									onChange={(e) => setMerchant(e.target.value)}
+									placeholder="Örn: Market, Restoran"
+									maxLength={200}
+									data-testid="unshared-merchant-input"
+								/>
+							</div>
+
+							<div className="form-group" style={{ flex: 1 }}>
+								<label htmlFor="unshared-installment" className="form-label">
+									Taksit Sayısı
+								</label>
+								<input
+									id="unshared-installment"
+									type="number"
+									min={1}
+									max={60}
+									className="form-input"
+									value={installmentCount}
+									onChange={(e) => setInstallmentCount(e.target.value)}
+									placeholder="Tek çekim için 1"
+									data-testid="unshared-installment-input"
+								/>
+							</div>
+						</div>
+
+						<div className="form-group">
+							<label htmlFor="unshared-description" className="form-label">
+								Açıklama
 							</label>
 							<input
-								id="unshared-merchant"
+								id="unshared-description"
 								type="text"
 								className="form-input"
-								value={merchant}
-								onChange={(e) => setMerchant(e.target.value)}
-								placeholder="Örn: Market, Restoran"
-								maxLength={200}
-								data-testid="unshared-merchant-input"
+								value={description}
+								onChange={(e) => setDescription(e.target.value)}
+								placeholder="Örn: Haftalık market alışverişi"
+								maxLength={500}
+								data-testid="unshared-description-input"
 							/>
 						</div>
 
-						<div className="form-group" style={{ flex: 1 }}>
-							<label htmlFor="unshared-installment" className="form-label">
-								Taksit Sayısı
-							</label>
-							<input
-								id="unshared-installment"
-								type="number"
-								min={1}
-								max={60}
-								className="form-input"
-								value={installmentCount}
-								onChange={(e) => setInstallmentCount(e.target.value)}
-								placeholder="Tek çekim için 1"
-								data-testid="unshared-installment-input"
-							/>
-						</div>
-					</div>
+						<div className="form-row">
+							<div className="form-group" style={{ flex: 1 }}>
+								<label htmlFor="unshared-category" className="form-label">
+									Harcama Kategorisi
+								</label>
+								<select
+									id="unshared-category"
+									className="form-select"
+									value={spendingCategoryId}
+									onChange={(e) => handleCategoryChange(e.target.value)}
+									data-testid="unshared-category-select"
+								>
+									<option value="">Kategori Seçin (Opsiyonel)</option>
+									{activeCategories.map((c) => (
+										<option key={c.id} value={c.id}>
+											{c.name}
+										</option>
+									))}
+								</select>
+							</div>
 
-					<div className="form-group">
-						<label htmlFor="unshared-description" className="form-label">
-							Açıklama
-						</label>
-						<input
-							id="unshared-description"
-							type="text"
-							className="form-input"
-							value={description}
-							onChange={(e) => setDescription(e.target.value)}
-							placeholder="Örn: Haftalık market alışverişi"
-							maxLength={500}
-							data-testid="unshared-description-input"
+							<div className="form-group" style={{ flex: 1 }}>
+								<label htmlFor="unshared-occurred-at" className="form-label">
+									Tarih / Saat *
+								</label>
+								<input
+									id="unshared-occurred-at"
+									type="datetime-local"
+									className="form-input"
+									value={occurredAtLocal}
+									onChange={(e) => setOccurredAtLocal(e.target.value)}
+									required
+									data-testid="unshared-occurred-at-input"
+								/>
+							</div>
+						</div>
+
+						<SpendingClassField
+							value={purchaseCategory}
+							options={["MANDATORY_EXPENSE", "DISCRETIONARY_SPEND"]}
+							onChange={setPurchaseCategory}
 						/>
-					</div>
-
-					<div className="form-row">
-						<div className="form-group" style={{ flex: 1 }}>
-							<label htmlFor="unshared-category" className="form-label">
-								Harcama Kategorisi
-							</label>
-							<select
-								id="unshared-category"
-								className="form-select"
-								value={spendingCategoryId}
-								onChange={(e) => handleCategoryChange(e.target.value)}
-								data-testid="unshared-category-select"
-							>
-								<option value="">Kategori Seçin (Opsiyonel)</option>
-								{activeCategories.map((c) => (
-									<option key={c.id} value={c.id}>
-										{c.name}
-									</option>
-								))}
-							</select>
-						</div>
-
-						<div className="form-group" style={{ flex: 1 }}>
-							<label htmlFor="unshared-occurred-at" className="form-label">
-								Tarih / Saat *
-							</label>
-							<input
-								id="unshared-occurred-at"
-								type="datetime-local"
-								className="form-input"
-								value={occurredAtLocal}
-								onChange={(e) => setOccurredAtLocal(e.target.value)}
-								required
-								data-testid="unshared-occurred-at-input"
-							/>
-						</div>
-					</div>
-
-					<SpendingClassField
-						value={purchaseCategory}
-						options={["MANDATORY_EXPENSE", "DISCRETIONARY_SPEND"]}
-						onChange={setPurchaseCategory}
-					/>
-
+					</LockedFields>
 					<div className="form-actions" style={{ marginTop: "1.5rem" }}>
 						{onCancel && (
 							<button

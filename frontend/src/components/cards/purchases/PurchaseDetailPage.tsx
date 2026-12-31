@@ -12,7 +12,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Trash2, Users } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import {
 	fetchCreditCard,
@@ -22,6 +22,7 @@ import {
 	voidSharedCreditCardPurchase,
 } from "../../../api/credit-cards-api";
 import { formatMoneyToTry } from "../../../lib/money";
+import { useSameRequest } from "../../../lib/use-same-request";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { VoidIsNotRefund } from "../../common/VoidIsNotRefund";
 import { AttachSplitModal } from "./AttachSplitModal";
@@ -46,7 +47,7 @@ export function PurchaseDetailPage({
 	const [isSubmittingVoid, setIsSubmittingVoid] = useState<boolean>(false);
 	const [voidError, setVoidError] = useState<string | null>(null);
 
-	const voidIdempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const voiding = useSameRequest(mapCreditCardError);
 	// Frozen with the idempotency key: a retry after a lost response must send the
 	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
 	// definite rejection, because nothing was stored and a fresh time is correct.
@@ -124,26 +125,30 @@ export function PurchaseDetailPage({
 		try {
 			if (hasActiveSplit) {
 				// Section 53: Atomic shared void
-				await voidSharedCreditCardPurchase(
-					cardId,
-					targetPurchaseId,
-					{
-						expectedPurchaseRevisionNo: purchase.revisionNo,
-						expectedSplitRevisionNo: splitData?.split.revisionNo ?? 1,
-						reasonNote: voidReason.trim() || undefined,
-					},
-					voidIdempotencyKeyRef.current,
+				await voiding.send((key) =>
+					voidSharedCreditCardPurchase(
+						cardId,
+						targetPurchaseId,
+						{
+							expectedPurchaseRevisionNo: purchase.revisionNo,
+							expectedSplitRevisionNo: splitData?.split.revisionNo ?? 1,
+							reasonNote: voidReason.trim() || undefined,
+						},
+						key,
+					),
 				);
 			} else {
 				// Section 37: Unshared void
-				await voidCreditCardPurchase(
-					cardId,
-					targetPurchaseId,
-					{
-						expectedRevisionNo: purchase.revisionNo,
-						reasonNote: voidReason.trim() || undefined,
-					},
-					voidIdempotencyKeyRef.current,
+				await voiding.send((key) =>
+					voidCreditCardPurchase(
+						cardId,
+						targetPurchaseId,
+						{
+							expectedRevisionNo: purchase.revisionNo,
+							reasonNote: voidReason.trim() || undefined,
+						},
+						key,
+					),
 				);
 			}
 
@@ -161,7 +166,7 @@ export function PurchaseDetailPage({
 
 			setIsVoidModalOpen(false);
 		} catch (err) {
-			setVoidError(mapCreditCardError(err));
+			setVoidError(voiding.say(err));
 		} finally {
 			setIsSubmittingVoid(false);
 		}
@@ -217,7 +222,10 @@ export function PurchaseDetailPage({
 								<button
 									type="button"
 									className="btn btn-danger btn-sm"
-									onClick={() => setIsVoidModalOpen(true)}
+									onClick={() => {
+										voiding.reset();
+										setIsVoidModalOpen(true);
+									}}
 									data-testid="void-purchase-btn"
 								>
 									<Trash2 size={16} aria-hidden="true" />
@@ -502,6 +510,7 @@ export function PurchaseDetailPage({
 								className="form-input"
 								value={voidReason}
 								onChange={(e) => setVoidReason(e.target.value)}
+								disabled={voiding.locked}
 								placeholder="Yanlış tutar, iki kez girildi vb."
 								maxLength={500}
 								data-testid="void-purchase-reason-input"

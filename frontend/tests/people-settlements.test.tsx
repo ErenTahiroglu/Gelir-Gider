@@ -312,6 +312,8 @@ describe("F6 Settlements — Root Orchestrator, Waterfall, Cash vs Midas & Payab
 
 			// Natural copy per Section 47
 			expect(screen.getByTestId("network-uncertain-box")).toBeInTheDocument();
+			expect(screen.getByTestId("money-input")).toBeDisabled();
+			expect(screen.getByTestId("method-cash-radio")).toBeDisabled();
 
 			const firstCall = mockSettle.mock.calls[0]!;
 			const firstKey = firstCall[2];

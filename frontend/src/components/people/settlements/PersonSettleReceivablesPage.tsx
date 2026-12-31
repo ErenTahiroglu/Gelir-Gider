@@ -176,7 +176,7 @@ export function PersonSettleReceivablesPage({
 			setSettlementResult(result);
 		},
 		onError: (err) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setApiError(
 					"Ödemenin kaydedilip kaydedilmediği doğrulanamadı. Lütfen aynı bilgilerle tekrar deneyin.",
@@ -196,7 +196,8 @@ export function PersonSettleReceivablesPage({
 		},
 	});
 
-	const when = useOccurredAt(mutation.isPending || isNetworkUncertain);
+	const locked = mutation.isPending || isNetworkUncertain;
+	const when = useOccurredAt(locked);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
@@ -550,7 +551,7 @@ export function PersonSettleReceivablesPage({
 							id="settle-amount"
 							value={amount}
 							onChange={(val) => setAmount(val)}
-							disabled={mutation.isPending || hasZeroReceivable}
+							disabled={locked || hasZeroReceivable}
 							data-testid="settle-amount-input"
 							required
 						/>
@@ -575,7 +576,7 @@ export function PersonSettleReceivablesPage({
 									name="settleMethod"
 									checked={isCash}
 									onChange={() => setIsCash(true)}
-									disabled={mutation.isPending || hasZeroReceivable}
+									disabled={locked || hasZeroReceivable}
 									data-testid="method-cash-radio"
 								/>
 								<div className="option-title-row">
@@ -596,9 +597,7 @@ export function PersonSettleReceivablesPage({
 									name="settleMethod"
 									checked={!isCash}
 									onChange={() => setIsCash(false)}
-									disabled={
-										mutation.isPending || !isMidasAvailable || hasZeroReceivable
-									}
+									disabled={locked || !isMidasAvailable || hasZeroReceivable}
 									data-testid="method-midas-radio"
 								/>
 								<div className="option-title-row">
@@ -638,7 +637,7 @@ export function PersonSettleReceivablesPage({
 									className="form-control"
 									value={destinationAssetAccountId}
 									onChange={(e) => setDestinationAssetAccountId(e.target.value)}
-									disabled={mutation.isPending || hasZeroReceivable}
+									disabled={locked || hasZeroReceivable}
 									data-testid="settle-destination-account-select"
 									required
 								>
@@ -649,7 +648,7 @@ export function PersonSettleReceivablesPage({
 									))}
 								</select>
 							)}
-							{!mutation.isPending && (
+							{!locked && (
 								<NewMoneyAccount onCreated={setDestinationAssetAccountId} />
 							)}
 						</div>

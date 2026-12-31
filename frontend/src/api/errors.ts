@@ -100,8 +100,13 @@ export function mapErrorCodeToUserMessage(code: string): string {
 	);
 }
 
-export function isNetworkUncertainError(err: unknown): boolean {
+/**
+ * `again`: an earlier try of the same request had no known outcome. An answer
+ * that never reached the write (no session, a limit) does not settle that.
+ */
+export function isNetworkUncertainError(err: unknown, again = false): boolean {
 	if (err instanceof ApiError) {
+		if (again && [401, 403, 429].includes(err.status)) return true;
 		// UNPARSEABLE_RESPONSE is only raised for a successful (2xx) status whose
 		// body could not be read: the server may have committed the write, so the
 		// outcome is unknown, not rejected.

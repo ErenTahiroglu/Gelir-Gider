@@ -113,7 +113,7 @@ export function ObligationDetailPage({
 			void queryClient.invalidateQueries({ queryKey: ["spending-summary"] });
 		},
 		onError: (err) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isVoidUncertain)) {
 				setIsVoidUncertain(true);
 				setVoidError(null);
 				return;

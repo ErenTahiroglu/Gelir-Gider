@@ -230,7 +230,7 @@ The application origin is read from `WEBAUTHN_ORIGIN` config — never hard-code
 | :--- | :--- | :--- |
 | **BACKEND CORE** | **READY** | All domain calculations, invariants, and tests passing (185 suites, 2651 tests). |
 | **FINANCIAL DOMAIN SERVICES** | **READY** | Implemented as internal TypeScript domain services (see 7B.0 inventory). |
-| **DATABASE MIGRATIONS** | **READY through 0076** | 77 migration files verified and immutable. Future migrations start at 0077+. |
+| **DATABASE MIGRATIONS** | **READY through 0097** | 98 migration files verified and immutable. Future migrations start at 0098+. |
 | **AUTH CORE** | **READY** | WebAuthn / Passkey, session cookies, rate limiter, recovery. |
 | **SCHEDULED NOTIFICATIONS** | **READY** | Push notification queue and VAPID transport (`0 * * * *`). |
 | **SCHEDULED BUDGET CHECKPOINTS** | **READY** | Pending Budget V2 checkpoint processor (`0 * * * *`). |

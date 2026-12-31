@@ -86,7 +86,7 @@ export function LongTermLifecycleModal({
 			onClose();
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"İşlemin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
@@ -121,7 +121,7 @@ export function LongTermLifecycleModal({
 			onClose();
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Geri açma işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
@@ -156,7 +156,7 @@ export function LongTermLifecycleModal({
 			onClose();
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"İptal işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",

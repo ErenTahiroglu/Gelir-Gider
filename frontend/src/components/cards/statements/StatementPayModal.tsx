@@ -180,7 +180,7 @@ export function StatementPayModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, canRetry)) {
 				// Section 29: Uncertain network response, offer retry with same key
 				setCanRetry(true);
 				setErrorMessage(

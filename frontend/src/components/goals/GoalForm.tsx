@@ -125,7 +125,7 @@ export function GoalForm({ mode, goalId, onSuccess, onCancel }: GoalFormProps) {
 			}
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Hedef kaydının tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
@@ -175,7 +175,7 @@ export function GoalForm({ mode, goalId, onSuccess, onCancel }: GoalFormProps) {
 			}
 		},
 		onError: async (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Güncelleme kaydının tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",

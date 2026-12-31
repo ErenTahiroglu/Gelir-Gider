@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Edit, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { getApiErrorMessage } from "../../api/errors";
 import {
 	fetchAllLedgerAccounts,
 	fetchCategoryAssignment,
@@ -32,6 +33,7 @@ import type {
 import { formatIstanbulDateTimeTurkish } from "../../lib/istanbul-date";
 import { SPENDING_CLASS, type SpendingClass } from "../../lib/spending-class";
 import { getTransactionDisplayModel } from "../../lib/transaction-display";
+import { useSameRequest } from "../../lib/use-same-request";
 import { AccessibleModal } from "../common/AccessibleModal";
 import { ManualExpenseVoidDialog } from "../manual-expenses/ManualExpenseVoidDialog";
 
@@ -125,9 +127,7 @@ export function TransactionDetailDrawer({
 	const [isVoidDialogOpen, setIsVoidDialogOpen] = useState(false);
 	const [isVoiding, setIsVoiding] = useState(false);
 	const [voidError, setVoidError] = useState<string | null>(null);
-	const [voidIdempotencyKey, setVoidIdempotencyKey] = useState<string | null>(
-		null,
-	);
+	const voiding = useSameRequest(getApiErrorMessage);
 	const [lastVoidReason, setLastVoidReason] = useState<string | undefined>(
 		undefined,
 	);
@@ -159,7 +159,7 @@ export function TransactionDetailDrawer({
 	// Start Void Flow
 	const handleOpenVoidDialog = () => {
 		setVoidError(null);
-		setVoidIdempotencyKey(crypto.randomUUID());
+		voiding.reset();
 		setIsVoidDialogOpen(true);
 	};
 
@@ -170,13 +170,14 @@ export function TransactionDetailDrawer({
 		setLastVoidReason(reason);
 
 		try {
-			const key = voidIdempotencyKey ?? crypto.randomUUID();
 			const payload =
 				reason !== undefined
 					? { expectedRevisionNo: transaction.revisionNo, reason }
 					: { expectedRevisionNo: transaction.revisionNo };
 
-			await voidManualExpense(transaction.transactionId, payload, key);
+			await voiding.send((key) =>
+				voidManualExpense(transaction.transactionId, payload, key),
+			);
 
 			// Invalidate all affected queries per Section 49
 			await Promise.all([
@@ -197,10 +198,8 @@ export function TransactionDetailDrawer({
 			setIsVoidDialogOpen(false);
 			await refetchDetail();
 			await loadRevisions(transaction.transactionId);
-		} catch {
-			setVoidError(
-				"İptal işlemi gerçekleştirilemedi veya ağ hatası oluştu. Lütfen tekrar deneyin.",
-			);
+		} catch (error) {
+			setVoidError(voiding.say(error));
 		} finally {
 			setIsVoiding(false);
 		}
@@ -430,6 +429,7 @@ export function TransactionDetailDrawer({
 				onClose={() => setIsVoidDialogOpen(false)}
 				onConfirmVoid={executeVoid}
 				isPending={isVoiding}
+				isSent={voiding.locked}
 				errorMessage={voidError}
 				onRetry={() => executeVoid(lastVoidReason)}
 			/>

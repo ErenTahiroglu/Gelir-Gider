@@ -226,7 +226,7 @@ export function MonthCloseWizard() {
 
 			setIsClosedSuccess(true);
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, uncertainWarning !== null)) {
 				setUncertainWarning(
 					"Ağ bağlantısı belirsiz. İstek sunucuya ulaşmış olabilir. Lütfen 'Aynı Bilgilerle Tekrar Dene' ile yeniden deneyin.",
 				);
@@ -1053,7 +1053,12 @@ export function MonthCloseWizard() {
 								type="button"
 								className="btn btn-primary font-bold px-6"
 								onClick={() => void executeCommit(false)}
-								disabled={submitting || !isPeriodEnded || isAlreadyClosed}
+								disabled={
+									submitting ||
+									uncertainWarning !== null ||
+									!isPeriodEnded ||
+									isAlreadyClosed
+								}
 								data-testid="btn-commit-month-close"
 							>
 								{submitting

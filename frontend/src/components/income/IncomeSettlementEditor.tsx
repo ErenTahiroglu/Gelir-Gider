@@ -221,7 +221,7 @@ export function IncomeSettlementEditor({
 			await queryClient.invalidateQueries({ queryKey: ["income-receipts"] });
 			onSuccess();
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, uncertainWarning !== null)) {
 				setUncertainWarning(
 					"Eşleştirmenin temizlenip temizlenmediği doğrulanamadı.",
 				);
@@ -364,7 +364,7 @@ export function IncomeSettlementEditor({
 			await queryClient.invalidateQueries({ queryKey: ["income-receipts"] });
 			onSuccess();
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, uncertainWarning !== null)) {
 				setUncertainWarning(
 					attemptType === "CREATE"
 						? "Eşleştirmenin oluşturulup oluşturulmadığı doğrulanamadı."
@@ -389,6 +389,17 @@ export function IncomeSettlementEditor({
 		} finally {
 			setSubmitting(false);
 		}
+	};
+
+	/** Gives up the unknown write, but only once the settlement can be read. */
+	const startAgain = async () => {
+		setSubmitting(true);
+		const queryKey = ["income-settlement", incomeReceiptId];
+		await queryClient.invalidateQueries({ queryKey });
+		setSubmitting(false);
+		if (queryClient.getQueryState(queryKey)?.status === "error") return;
+		frozenAttemptRef.current = null;
+		setUncertainWarning(null);
 	};
 
 	const handleSubmit = (e: React.FormEvent) => {
@@ -437,10 +448,7 @@ export function IncomeSettlementEditor({
 						<button
 							type="button"
 							className="btn btn-sm btn-secondary"
-							onClick={() => {
-								frozenAttemptRef.current = null;
-								setUncertainWarning(null);
-							}}
+							onClick={() => void startAgain()}
 							disabled={submitting}
 						>
 							Yeni Deneme

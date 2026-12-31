@@ -17,6 +17,8 @@ export interface ManualExpenseVoidDialogProps {
 	onClose: () => void;
 	onConfirmVoid: (reason?: string) => Promise<void>;
 	isPending: boolean;
+	/** It was sent and has no known outcome: the reason cannot change. */
+	isSent?: boolean;
 	errorMessage?: string | null;
 	onRetry?: () => void;
 }
@@ -26,6 +28,7 @@ export function ManualExpenseVoidDialog({
 	onClose,
 	onConfirmVoid,
 	isPending,
+	isSent = false,
 	errorMessage,
 	onRetry,
 }: ManualExpenseVoidDialogProps) {
@@ -63,7 +66,7 @@ export function ManualExpenseVoidDialog({
 						value={reason}
 						onChange={(e) => setReason(e.target.value)}
 						placeholder="Örn: Yanlış tutar girildi"
-						disabled={isPending}
+						disabled={isPending || isSent}
 						className="form-input"
 						data-testid="void-reason-input"
 					/>

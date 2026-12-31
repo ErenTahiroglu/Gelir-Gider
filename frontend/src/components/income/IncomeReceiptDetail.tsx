@@ -194,7 +194,7 @@ export function IncomeReceiptDetail({
 			await queryClient.invalidateQueries({ queryKey: ["income-reference"] });
 			setIsEditModalOpen(false);
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, editUncertainWarning !== null)) {
 				setEditUncertainWarning(
 					"Güncellemenin tamamlanıp tamamlanmadığı doğrulanamadı.",
 				);
@@ -253,7 +253,7 @@ export function IncomeReceiptDetail({
 			await queryClient.invalidateQueries({ queryKey: ["income-reference"] });
 			setIsVoidModalOpen(false);
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, voidUncertainWarning !== null)) {
 				setVoidUncertainWarning(
 					"İptal işleminin tamamlanıp tamamlanmadığı doğrulanamadı.",
 				);

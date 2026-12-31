@@ -524,6 +524,11 @@ describe("F8 Month Close Tests", () => {
 				},
 			});
 
+			// The first answer is lost: only the same request can follow.
+			vi.mocked(monthCloseApi.commitMonthClose).mockRejectedValueOnce(
+				new ApiError({ status: 500, code: "X", message: "" }),
+			);
+
 			render(<MonthCloseWizard />, { wrapper });
 
 			await advanceToStep4();
@@ -537,6 +542,16 @@ describe("F8 Month Close Tests", () => {
 				expect(callPayload).not.toHaveProperty("decision");
 				expect(callPayload).not.toHaveProperty("partialAmount");
 			});
+			const again = await screen.findByRole("button", {
+				name: "Aynı Bilgilerle Tekrar Dene",
+			});
+			expect(screen.getByTestId("btn-commit-month-close")).toBeDisabled();
+			fireEvent.click(again);
+			await waitFor(() =>
+				expect(monthCloseApi.commitMonthClose).toHaveBeenCalledTimes(2),
+			);
+			const { calls } = vi.mocked(monthCloseApi.commitMonthClose).mock;
+			expect(calls[1]).toEqual(calls[0]);
 		});
 	});
 

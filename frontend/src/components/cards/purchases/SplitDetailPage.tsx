@@ -12,7 +12,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Edit3, Trash2, Users } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { apiPost } from "../../../api/client";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import {
@@ -21,6 +21,7 @@ import {
 	fetchPurchaseSplit,
 } from "../../../api/credit-cards-api";
 import { formatMoneyToTry } from "../../../lib/money";
+import { useSameRequest } from "../../../lib/use-same-request";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { ReviseSplitModal } from "./ReviseSplitModal";
 
@@ -42,10 +43,7 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 	const [isSubmittingVoid, setIsSubmittingVoid] = useState<boolean>(false);
 	const [voidError, setVoidError] = useState<string | null>(null);
 
-	const voidIdempotencyKeyRef = useRef<string>(crypto.randomUUID());
-	// Frozen with the idempotency key: a retry after a lost response must send the
-	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
-	// definite rejection, because nothing was stored and a fresh time is correct.
+	const voiding = useSameRequest(mapCreditCardError);
 
 	const { data: cardData } = useQuery({
 		queryKey: ["credit-card", cardId],
@@ -112,16 +110,18 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 		// "future" nor create a second timestamp.
 
 		try {
-			await apiPost(
-				`/credit-cards/${encodeURIComponent(cardId)}/purchases/${encodeURIComponent(purchaseId)}/split/void`,
-				{
-					expectedRevisionNo: split.revisionNo,
-				},
-				{
-					headers: {
-						"Idempotency-Key": voidIdempotencyKeyRef.current,
+			await voiding.send((key) =>
+				apiPost(
+					`/credit-cards/${encodeURIComponent(cardId)}/purchases/${encodeURIComponent(purchaseId)}/split/void`,
+					{
+						expectedRevisionNo: split.revisionNo,
 					},
-				},
+					{
+						headers: {
+							"Idempotency-Key": key,
+						},
+					},
+				),
 			);
 
 			await Promise.all([
@@ -137,7 +137,7 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 
 			setIsVoidOpen(false);
 		} catch (err) {
-			setVoidError(mapCreditCardError(err));
+			setVoidError(voiding.say(err));
 		} finally {
 			setIsSubmittingVoid(false);
 		}
@@ -213,7 +213,10 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 								<button
 									type="button"
 									className="btn btn-danger btn-sm"
-									onClick={() => setIsVoidOpen(true)}
+									onClick={() => {
+										voiding.reset();
+										setIsVoidOpen(true);
+									}}
 									data-testid="void-split-btn"
 								>
 									<Trash2 size={16} aria-hidden="true" />

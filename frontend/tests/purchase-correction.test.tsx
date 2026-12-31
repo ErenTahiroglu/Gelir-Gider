@@ -223,4 +223,41 @@ describe("correcting a card purchase", () => {
 		);
 		expect(cardsApi.updateCreditCardPurchase).not.toHaveBeenCalled();
 	});
+
+	it("shows in the open form what the form was filled from", async () => {
+		const client = new QueryClient();
+		const page = (withSplit?: unknown) => (
+			<QueryClientProvider client={client}>
+				<PurchaseCorrection
+					cardId="card-1"
+					purchase={purchase as never}
+					split={withSplit as never}
+				/>
+			</QueryClientProvider>
+		);
+		const { rerender } = render(page(split));
+		await screen.findByText("Market");
+		fireEvent.click(screen.getByRole("button", { name: "Düzelt" }));
+		rerender(page());
+		// It will still be sent as the shared purchase it was.
+		expect(screen.getByText(/Bu ortak bir harcama/)).toBeInTheDocument();
+	});
+
+	it("sends only the category again after the values were stored", async () => {
+		await open();
+		vi.mocked(cardsApi.updateCreditCardPurchase).mockResolvedValue({
+			revisionNo: 3,
+		} as never);
+		vi.mocked(quickApi.assignSpendingCategory).mockRejectedValueOnce(
+			new ApiError({ status: 404, code: "CATEGORY_NOT_FOUND", message: "" }),
+		);
+		type(/Tutar/, "10,00");
+		type(/Kategori/, "gift");
+		save();
+		await screen.findByRole("alert");
+		save();
+		await screen.findByText("Kaydedildi.");
+		expect(cardsApi.updateCreditCardPurchase).toHaveBeenCalledTimes(1);
+		expect(quickApi.assignSpendingCategory).toHaveBeenCalledTimes(2);
+	});
 });

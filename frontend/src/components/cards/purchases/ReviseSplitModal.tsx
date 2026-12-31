@@ -9,7 +9,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import {
 	fetchAllActivePeople,
@@ -26,6 +26,7 @@ import {
 	calculateManualSplitPreview,
 	calculateRatioSplitPreview,
 } from "../../../lib/split-math";
+import { LockedFields, useSameRequest } from "../../../lib/use-same-request";
 import { AccessibleModal } from "../../common/AccessibleModal";
 
 export interface ReviseSplitModalProps {
@@ -81,7 +82,7 @@ export function ReviseSplitModal({
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+	const write = useSameRequest(mapCreditCardError);
 
 	const unselectedPeople = activePeople.filter(
 		(p) => !participants.some((part) => part.personId === p.personId),
@@ -163,16 +164,18 @@ export function ReviseSplitModal({
 		setIsSubmitting(true);
 
 		try {
-			await revisePurchaseSplit(
-				cardId,
-				purchaseId,
-				{
-					expectedRevisionNo: split.revisionNo,
-					splitMethod,
-					userWeight: splitMethod === "RATIO" ? userWeight : undefined,
-					participants: payloadParticipants,
-				},
-				idempotencyKeyRef.current,
+			await write.send((key) =>
+				revisePurchaseSplit(
+					cardId,
+					purchaseId,
+					{
+						expectedRevisionNo: split.revisionNo,
+						splitMethod,
+						userWeight: splitMethod === "RATIO" ? userWeight : undefined,
+						participants: payloadParticipants,
+					},
+					key,
+				),
 			);
 
 			await Promise.all([
@@ -188,7 +191,7 @@ export function ReviseSplitModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(write.say(err));
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -217,168 +220,173 @@ export function ReviseSplitModal({
 					<strong>{formatMoneyToTry(grossAmount)}</strong>
 				</div>
 
-				<div
-					className="split-method-group"
-					style={{ display: "flex", gap: "1rem", marginBottom: "1rem" }}
-				>
-					<label
-						style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
+				<LockedFields locked={write.locked}>
+					<div
+						className="split-method-group"
+						style={{ display: "flex", gap: "1rem", marginBottom: "1rem" }}
 					>
-						<input
-							type="radio"
-							name="reviseSplitMethod"
-							value="EQUAL"
-							checked={splitMethod === "EQUAL"}
-							onChange={() => setSplitMethod("EQUAL")}
-						/>
-						<span>Eşit</span>
-					</label>
-					<label
-						style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
-					>
-						<input
-							type="radio"
-							name="reviseSplitMethod"
-							value="MANUAL"
-							checked={splitMethod === "MANUAL"}
-							onChange={() => setSplitMethod("MANUAL")}
-						/>
-						<span>Tutarla</span>
-					</label>
-					<label
-						style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
-					>
-						<input
-							type="radio"
-							name="reviseSplitMethod"
-							value="RATIO"
-							checked={splitMethod === "RATIO"}
-							onChange={() => setSplitMethod("RATIO")}
-						/>
-						<span>Oranla</span>
-					</label>
-				</div>
+						<label
+							style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
+						>
+							<input
+								type="radio"
+								name="reviseSplitMethod"
+								value="EQUAL"
+								checked={splitMethod === "EQUAL"}
+								onChange={() => setSplitMethod("EQUAL")}
+							/>
+							<span>Eşit</span>
+						</label>
+						<label
+							style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
+						>
+							<input
+								type="radio"
+								name="reviseSplitMethod"
+								value="MANUAL"
+								checked={splitMethod === "MANUAL"}
+								onChange={() => setSplitMethod("MANUAL")}
+							/>
+							<span>Tutarla</span>
+						</label>
+						<label
+							style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
+						>
+							<input
+								type="radio"
+								name="reviseSplitMethod"
+								value="RATIO"
+								checked={splitMethod === "RATIO"}
+								onChange={() => setSplitMethod("RATIO")}
+							/>
+							<span>Oranla</span>
+						</label>
+					</div>
 
-				{/* Add person */}
-				<div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
-					<select
-						className="form-select"
-						value={candidatePersonId}
-						onChange={(e) => setCandidatePersonId(e.target.value)}
-					>
-						<option value="">Kişi Seçin</option>
-						{unselectedPeople.map((p) => (
-							<option key={p.personId} value={p.personId}>
-								{p.displayName}
-							</option>
-						))}
-					</select>
-					<button
-						type="button"
-						className="btn btn-secondary"
-						onClick={handleAddParticipant}
-						disabled={!candidatePersonId}
-					>
-						<Plus size={16} aria-hidden="true" />
-						<span>Ekle</span>
-					</button>
-				</div>
+					{/* Add person */}
+					<div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+						<select
+							className="form-select"
+							value={candidatePersonId}
+							onChange={(e) => setCandidatePersonId(e.target.value)}
+						>
+							<option value="">Kişi Seçin</option>
+							{unselectedPeople.map((p) => (
+								<option key={p.personId} value={p.personId}>
+									{p.displayName}
+								</option>
+							))}
+						</select>
+						<button
+							type="button"
+							className="btn btn-secondary"
+							onClick={handleAddParticipant}
+							disabled={!candidatePersonId}
+						>
+							<Plus size={16} aria-hidden="true" />
+							<span>Ekle</span>
+						</button>
+					</div>
 
-				{/* List */}
-				{participants.map((part) => {
-					const person = activePeople.find((p) => p.personId === part.personId);
-					return (
+					{/* List */}
+					{participants.map((part) => {
+						const person = activePeople.find(
+							(p) => p.personId === part.personId,
+						);
+						return (
+							<div
+								key={part.personId}
+								style={{
+									display: "flex",
+									gap: "0.5rem",
+									alignItems: "center",
+									marginBottom: "0.5rem",
+								}}
+							>
+								<span style={{ flex: 2 }}>{person?.displayName}</span>
+								{splitMethod === "MANUAL" && (
+									<input
+										type="text"
+										className="form-input form-input-sm"
+										style={{ flex: 1 }}
+										value={part.shareAmount}
+										onChange={(e) =>
+											setParticipants((prev) =>
+												prev.map((p) =>
+													p.personId === part.personId
+														? { ...p, shareAmount: e.target.value }
+														: p,
+												),
+											)
+										}
+										placeholder="0.00"
+									/>
+								)}
+								{splitMethod === "RATIO" && (
+									<input
+										type="number"
+										min={1}
+										className="form-input form-input-sm"
+										style={{ flex: 1 }}
+										value={part.weight}
+										onChange={(e) =>
+											setParticipants((prev) =>
+												prev.map((p) =>
+													p.personId === part.personId
+														? {
+																...p,
+																weight: Math.max(
+																	1,
+																	Number.parseInt(e.target.value, 10) || 1,
+																),
+															}
+														: p,
+												),
+											)
+										}
+									/>
+								)}
+								<button
+									type="button"
+									style={{
+										background: "none",
+										border: "none",
+										color: "var(--text-danger)",
+										cursor: "pointer",
+									}}
+									onClick={() => handleRemoveParticipant(part.personId)}
+								>
+									<Trash2 size={16} aria-hidden="true" />
+								</button>
+							</div>
+						);
+					})}
+
+					{previewResult?.isValid && (
 						<div
-							key={part.personId}
 							style={{
-								display: "flex",
-								gap: "0.5rem",
-								alignItems: "center",
-								marginBottom: "0.5rem",
+								padding: "0.5rem",
+								borderRadius: "4px",
+								background: "rgba(37,99,235,0.08)",
+								marginBottom: "1rem",
+								fontSize: "0.85rem",
 							}}
 						>
-							<span style={{ flex: 2 }}>{person?.displayName}</span>
-							{splitMethod === "MANUAL" && (
-								<input
-									type="text"
-									className="form-input form-input-sm"
-									style={{ flex: 1 }}
-									value={part.shareAmount}
-									onChange={(e) =>
-										setParticipants((prev) =>
-											prev.map((p) =>
-												p.personId === part.personId
-													? { ...p, shareAmount: e.target.value }
-													: p,
-											),
-										)
-									}
-									placeholder="0.00"
-								/>
-							)}
-							{splitMethod === "RATIO" && (
-								<input
-									type="number"
-									min={1}
-									className="form-input form-input-sm"
-									style={{ flex: 1 }}
-									value={part.weight}
-									onChange={(e) =>
-										setParticipants((prev) =>
-											prev.map((p) =>
-												p.personId === part.personId
-													? {
-															...p,
-															weight: Math.max(
-																1,
-																Number.parseInt(e.target.value, 10) || 1,
-															),
-														}
-													: p,
-											),
-										)
-									}
-								/>
-							)}
-							<button
-								type="button"
-								style={{
-									background: "none",
-									border: "none",
-									color: "var(--text-danger)",
-									cursor: "pointer",
-								}}
-								onClick={() => handleRemoveParticipant(part.personId)}
-							>
-								<Trash2 size={16} aria-hidden="true" />
-							</button>
+							<div>
+								Senin Payın:{" "}
+								<strong>
+									{formatMoneyToTry(previewResult.userShareAmount)}
+								</strong>
+							</div>
+							<div>
+								Diğerlerinden Alacak:{" "}
+								<strong>
+									{formatMoneyToTry(previewResult.externalShareAmount)}
+								</strong>
+							</div>
 						</div>
-					);
-				})}
-
-				{previewResult?.isValid && (
-					<div
-						style={{
-							padding: "0.5rem",
-							borderRadius: "4px",
-							background: "rgba(37,99,235,0.08)",
-							marginBottom: "1rem",
-							fontSize: "0.85rem",
-						}}
-					>
-						<div>
-							Senin Payın:{" "}
-							<strong>{formatMoneyToTry(previewResult.userShareAmount)}</strong>
-						</div>
-						<div>
-							Diğerlerinden Alacak:{" "}
-							<strong>
-								{formatMoneyToTry(previewResult.externalShareAmount)}
-							</strong>
-						</div>
-					</div>
-				)}
-
+					)}
+				</LockedFields>
 				<div
 					className="modal-actions"
 					style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}

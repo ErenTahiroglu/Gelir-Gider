@@ -208,7 +208,7 @@ export function ImportRowResolver({
 			onClose();
 		},
 		onError: async (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Bu satırdaki kararın kaydedilip kaydedilmediği doğrulanamadı. Lütfen aynı kararı tekrar kontrol edin.",

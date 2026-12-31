@@ -109,7 +109,7 @@ export function GoalFundingModal({
 			onClose();
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Fonlama işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz. Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol edin.",
@@ -150,7 +150,7 @@ export function GoalFundingModal({
 			onClose();
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
 					"Serbest bırakma işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz. Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol edin.",

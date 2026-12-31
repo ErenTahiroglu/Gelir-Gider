@@ -118,7 +118,7 @@ export function PersonForm({
 			onSuccess?.(data.person);
 		},
 		onError: (err) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setApiError(null);
 				return;

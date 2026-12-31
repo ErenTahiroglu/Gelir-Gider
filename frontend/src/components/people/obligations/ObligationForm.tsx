@@ -202,7 +202,7 @@ export function ObligationForm({
 			onSuccess?.(data.obligation);
 		},
 		onError: (err) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setApiError(
 					"Kaydın tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar kontrol edebilirsiniz.",

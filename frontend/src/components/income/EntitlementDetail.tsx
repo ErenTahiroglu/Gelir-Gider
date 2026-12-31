@@ -156,7 +156,7 @@ export function EntitlementDetail({ entitlementId }: EntitlementDetailProps) {
 			});
 			setIsEditModalOpen(false);
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, editUncertainWarning !== null)) {
 				setEditUncertainWarning(
 					"Güncellemenin tamamlanıp tamamlanmadığı doğrulanamadı.",
 				);
@@ -214,7 +214,7 @@ export function EntitlementDetail({ entitlementId }: EntitlementDetailProps) {
 			});
 			setIsVoidModalOpen(false);
 		} catch (err) {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, voidUncertainWarning !== null)) {
 				setVoidUncertainWarning(
 					"İptal işleminin tamamlanıp tamamlanmadığı doğrulanamadı.",
 				);

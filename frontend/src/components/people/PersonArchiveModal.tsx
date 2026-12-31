@@ -69,7 +69,7 @@ export function PersonArchiveModal({
 			onSuccess?.();
 		},
 		onError: (err) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setError(null);
 				return;
