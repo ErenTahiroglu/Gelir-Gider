@@ -24,6 +24,7 @@ import { withConfirmedIncomeEnds } from "../financial-context/income-end";
 import { dueFacts, reservesUntil } from "../financial-context/service";
 import { computeSha256Hex } from "../imports/fingerprint";
 import { getIstanbulCalendarDate } from "../income/calendar";
+import { lostRace } from "../month-close-v3/service";
 import {
 	cents,
 	endOf,
@@ -41,6 +42,7 @@ import {
 	isHidden,
 	type Recommendation,
 } from "./candidates";
+import { monthsUntil, unexplained } from "./evidence";
 import { proposePlan } from "./proposal";
 
 export type RecommendationErrorCode =
@@ -162,9 +164,14 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 	if (measured.reasons.includes("UNMARKED_ACCOUNTS_HAVE_MONEY")) {
 		missing.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
 	}
-	if (!plan) missing.add("NO_PLAN");
+	// A plan that the owner removed is a decision, not a gap.
+	const removed = allPlans.has(month) && !plan;
+	if (!plan && !removed) missing.add("NO_PLAN");
 	if (!last?.closed) missing.add("MONTH_NOT_CLOSED");
-	if (behavior.months.some((m) => m.state === "CHANGED_SINCE_CLOSE")) {
+	if (
+		last?.changed ||
+		behavior.months.some((m) => m.state === "CHANGED_SINCE_CLOSE")
+	) {
 		missing.add("CLOSE_AGAIN");
 	}
 	if (lines.some((l) => l.category === "UNCLASSIFIED") || last?.unclassified) {
@@ -182,9 +189,7 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 		),
 	);
 	const later = await shortageIn(tx, userId, today, 90);
-	const windowMonths = [30, 60, 90].map((days) =>
-		addDays(today, days).slice(0, 7),
-	);
+	const windowMonths = monthsUntil(today, addDays(today, 90));
 
 	const support = await supportMonth(tx, userId, month, today);
 	const outlook = await supportOutlook(tx, userId, today);
@@ -198,18 +203,22 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 			id: end.sourceId,
 			name: names.get(end.sourceId) ?? "",
 			on: end.date,
-			reserve: (await reservesUntil(tx, userId, today, end.date)).length > 0,
+			// In force on the first day without the income.
+			reserve: (await reservesUntil(tx, userId, today, nextDay(end.date))).some(
+				(r) => r.untilDate === null || r.untilDate > end.date,
+			),
 		});
 	}
 
 	const lastPlan = last ? allPlans.get(last.month)?.plan : null;
 	const lastDay = last && lastDayOfMonth(`${last.month}-01`);
-	const target = !plan
-		? month
-		: Number(today.slice(8)) >= PLAN_AHEAD_FROM_DAY &&
-				!allPlans.get(nextMonth)?.plan
-			? nextMonth
-			: null;
+	const target =
+		!plan && !removed
+			? month
+			: Number(today.slice(8)) >= PLAN_AHEAD_FROM_DAY &&
+					!allPlans.get(nextMonth)?.plan
+				? nextMonth
+				: null;
 	const latest = [...allPlans].find(
 		([name, row]) => row.plan && target !== null && name < target,
 	);
@@ -261,7 +270,7 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 			},
 		},
 		lastClose:
-			last?.balance && last.supportUsed !== null && lastDay
+			last?.balance && !last.changed && last.supportUsed !== null && lastDay
 				? {
 						month: last.month,
 						balance: last.balance,
@@ -273,7 +282,15 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 									),
 								)
 							: null,
-						ownIncomeActive: regularOn(lastDay),
+						ownIncomeActive:
+							regularOn(lastDay) &&
+							!sources.some(
+								(s) =>
+									s.nature === "REGULAR" &&
+									s.activeUntil !== null &&
+									s.activeUntil >= `${last.month}-01` &&
+									s.activeUntil <= lastDay,
+							),
 						exact: last.state === "COMPARABLE",
 					}
 				: null,
@@ -325,30 +342,26 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 
 const max0 = (value: bigint) => (value > 0n ? value : 0n);
 
-/** A category explains a rise better than its budget, and a budget than all. */
-function risesOf(behavior: Awaited<ReturnType<typeof analyseBehavior>>) {
-	const rose = behavior.subjects.flatMap((s) =>
-		s.comparison?.state === "ROSE" && s.comparison.cause
-			? [
-					{
-						subject: s.subject,
-						name: s.name ?? "",
-						month: behavior.target,
-						value: s.value,
-						usual: s.comparison.median,
-						highest: s.comparison.highest,
-						difference: s.comparison.difference,
-						cause: s.comparison.cause,
-						months: s.comparison.months,
-					},
-				]
-			: [],
+const risesOf = (behavior: Awaited<ReturnType<typeof analyseBehavior>>) =>
+	unexplained(
+		behavior.subjects.flatMap(({ subject, name, value, comparison }) =>
+			comparison?.state === "ROSE" && comparison.cause
+				? [
+						{
+							subject,
+							name: name ?? "",
+							month: behavior.target,
+							value,
+							usual: comparison.median,
+							highest: comparison.highest,
+							difference: comparison.difference,
+							cause: comparison.cause,
+							months: comparison.months,
+						},
+					]
+				: [],
+		),
 	);
-	const own = rose.filter((s) => s.name !== "");
-	if (own.length > 0) return own;
-	const budget = rose.filter((s) => s.subject !== "TOTAL");
-	return budget.length > 0 ? budget : rose;
-}
 
 type AnswerRow = typeof answers.$inferSelect;
 const chainKey = (item: { kind: string; subject: string; context: string }) =>
@@ -449,55 +462,67 @@ export async function answerRecommendation(
 			expectedRevisionNo,
 		]),
 	);
-	return db.transaction(async (tx) => {
-		await tx.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${`recommendation-answers:${userId}`}, 0))`,
+	const attempt = () =>
+		db.transaction(
+			async (tx) => {
+				await tx.execute(
+					sql`select pg_advisory_xact_lock(hashtextextended(${`recommendation-answers:${userId}`}, 0))`,
+				);
+				const [replay] = await tx
+					.select()
+					.from(answers)
+					.where(
+						and(
+							eq(answers.userId, userId),
+							eq(answers.idempotencyKey, input.idempotencyKey),
+						),
+					);
+				if (replay) {
+					if (replay.requestFingerprint !== requestFingerprint) {
+						throw conflict("RECOMMENDATION_IDEMPOTENCY_CONFLICT");
+					}
+					return { revisionNo: replay.revisionNo, idempotentReplay: true };
+				}
+				// Amounts move each day; the owner answers the question, not the cent.
+				const { evidence } = await gather(tx, userId, getServerNow());
+				const item: Recommendation | undefined = candidates(evidence).find(
+					(i) =>
+						i.kind === kind &&
+						i.subject === subject &&
+						i.period === period &&
+						i.model === model,
+				);
+				if (!item) throw conflict("RECOMMENDATION_CHANGED");
+				const last = (await latestAnswers(tx, userId)).get(chainKey(item));
+				if ((last?.revisionNo ?? 0) !== expectedRevisionNo) {
+					throw conflict("RECOMMENDATION_REVISION_CONFLICT");
+				}
+				await tx.insert(answers).values({
+					userId,
+					kind: item.kind,
+					subjectKey: item.subject,
+					contextSignature: item.context,
+					period: item.period,
+					revisionNo: expectedRevisionNo + 1,
+					decision: decision as string,
+					recommendationJson: item,
+					recommendationFingerprint: await computeSha256Hex(
+						canonicalJsonStringify(item),
+					),
+					modelVersion: item.model,
+					idempotencyKey: input.idempotencyKey,
+					requestFingerprint,
+				});
+				return { revisionNo: expectedRevisionNo + 1, idempotentReplay: false };
+				// One snapshot, so the sealed evidence is of one moment.
+			},
+			{ isolationLevel: "repeatable read" },
 		);
-		const [replay] = await tx
-			.select()
-			.from(answers)
-			.where(
-				and(
-					eq(answers.userId, userId),
-					eq(answers.idempotencyKey, input.idempotencyKey),
-				),
-			);
-		if (replay) {
-			if (replay.requestFingerprint !== requestFingerprint) {
-				throw conflict("RECOMMENDATION_IDEMPOTENCY_CONFLICT");
-			}
-			return { revisionNo: replay.revisionNo, idempotentReplay: true };
-		}
-		// Amounts move each day; the owner answers the question, not the cent.
-		const { evidence } = await gather(tx, userId, getServerNow());
-		const item: Recommendation | undefined = candidates(evidence).find(
-			(i) =>
-				i.kind === kind &&
-				i.subject === subject &&
-				i.period === period &&
-				i.model === model,
-		);
-		if (!item) throw conflict("RECOMMENDATION_CHANGED");
-		const last = (await latestAnswers(tx, userId)).get(chainKey(item));
-		if ((last?.revisionNo ?? 0) !== expectedRevisionNo) {
-			throw conflict("RECOMMENDATION_REVISION_CONFLICT");
-		}
-		await tx.insert(answers).values({
-			userId,
-			kind: item.kind,
-			subjectKey: item.subject,
-			contextSignature: item.context,
-			period: item.period,
-			revisionNo: expectedRevisionNo + 1,
-			decision: decision as string,
-			recommendationJson: item,
-			recommendationFingerprint: await computeSha256Hex(
-				canonicalJsonStringify(item),
-			),
-			modelVersion: item.model,
-			idempotencyKey: input.idempotencyKey,
-			requestFingerprint,
-		});
-		return { revisionNo: expectedRevisionNo + 1, idempotentReplay: false };
-	});
+	try {
+		return await attempt();
+	} catch (error) {
+		// It waited for another answer, which its snapshot does not have.
+		if (!lostRace(error)) throw error;
+		return attempt();
+	}
 }

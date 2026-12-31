@@ -58,7 +58,15 @@ export const CONTEXT_DIMENSIONS = [
 ] as const;
 /** These say enough without a note. */
 const SELF_EXPLAINING = new Set(["INCOME_END", "SUPPORT_CEILING", "CURRENCY"]);
-const NEEDS_LAST_DAY = new Set(["LOCATION", "CURRENCY", "RESERVE"]);
+/** Without its last day an ended fact would also vanish from the past. */
+const NEEDS_LAST_DAY = new Set([
+	"EDUCATION",
+	"EMPLOYMENT",
+	"HOUSING",
+	"LOCATION",
+	"CURRENCY",
+	"RESERVE",
+]);
 const STATES = ["PLANNED", "ACTIVE", "ENDED", "UNCERTAIN"] as const;
 const CERTAINTIES = ["CONFIRMED", "FORECAST"] as const;
 
@@ -610,7 +618,14 @@ export async function reservesUntil(
 		row.state !== "ENDED" &&
 		row.effectiveDate <= lastDay &&
 		(row.untilDate === null || row.untilDate >= today)
-			? [{ id: row.id, amount: row.amount, midasBucketId: row.midasBucketId }]
+			? [
+					{
+						id: row.id,
+						amount: row.amount,
+						midasBucketId: row.midasBucketId,
+						untilDate: row.untilDate,
+					},
+				]
 			: [],
 	);
 }

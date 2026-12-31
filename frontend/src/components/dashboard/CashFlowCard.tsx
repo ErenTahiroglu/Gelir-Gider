@@ -8,36 +8,7 @@ import {
 	type SupportCeiling,
 } from "../../api/cash-flow-api";
 import { formatMoneyToTry } from "../../lib/money";
-
-const REASONS: Record<string, string> = {
-	ONLY_MIDAS_COUNTED: "Yalnız Midas hesabı sayılır.",
-	FAMILY_MONEY_HELD: "Aileye ait, sizde duran para düşüldü.",
-	STATEMENTS_ENTERED_BY_HAND: "Ekstre tutarları elle girilmiştir.",
-	STATEMENT_EXCEEDS_RECORDED_DEBT:
-		"Bir ekstre, kayıtlı kart borcundan büyüktür.",
-	DEBT_WITHOUT_DUE_DATE: "Vadesi olmayan borç tümüyle düşülür.",
-	NO_LIQUIDITY_ACCOUNT: "Midas hesabı kurulmamış.",
-	NO_LIVING_TARGET: "Temel yaşam hedefi girilmemiş.",
-	FORECAST: "Gelecek rakamları tahmindir.",
-	EXPECTED_INCOME_WITHOUT_DATE: "Tarihi olmayan beklenen gelir sayılmaz.",
-	INCOME_OVERDUE: "Geciken beklenen gelir sayılmaz.",
-	NO_RECURRING_INCOME_AMOUNT: "Düzenli gelir tutarı girilmemiş.",
-	SOURCE_WITHOUT_AMOUNT: "Bir gelir kaynağının tutarı yok.",
-	RECORDS_MAY_BE_INCOMPLETE: "Ay rakamları yalnız girilen kayıtlardandır.",
-	UNCLASSIFIED_SPENDING: "Sınıflandırılmamış harcama var.",
-	SPLIT_UNRESOLVED: "Bir ortak harcamanın payı okunamadı; tamamı sayıldı.",
-	SUPPORT_ROLE_MISSING: "Türü seçilmemiş aile desteği var.",
-	INSTALLMENTS_MISSING: "Taksit satırı eksik harcama var.",
-	ROWS_EXCEED_CARD_DEBT:
-		"Taksit satırları kartın ekstresiz borcundan büyük; borç kadarı sayıldı.",
-	ACCOUNTS_AS_RECORDED: "Hesap bakiyeleri kayıtlara göredir.",
-	CARD_DEBT_DATE_ESTIMATED:
-		"Ekstresi girilmemiş kart borcu, kartın sonraki ödeme gününde sayıldı (tahmin).",
-	UNMARKED_ACCOUNTS_HAVE_MONEY:
-		"Parası olan ama işaretlenmemiş hesap var; sayılmadı.",
-	OPENING_BALANCE_WITHOUT_ROWS:
-		"Açılış borcundaki taksitler satır olarak bilinmiyor.",
-};
+import { WHY } from "../month-close/report-text";
 
 const day = (iso: string) => iso.split("-").reverse().join(".");
 const percent = (bp: number) =>
@@ -81,7 +52,7 @@ function ShortFigures({ short }: { short: ShortWindow }) {
 			<ul>
 				{short.reasons.map((reason) => (
 					<li key={reason}>
-						<small>{REASONS[reason] ?? reason}</small>
+						<small>{WHY[reason] ?? reason}</small>
 					</li>
 				))}
 			</ul>
@@ -137,7 +108,7 @@ function SupportFigures({ support }: { support: SupportCeiling }) {
 			<ul>
 				{[...reasons].map((reason) => (
 					<li key={reason}>
-						<small>{REASONS[reason] ?? reason}</small>
+						<small>{WHY[reason] ?? reason}</small>
 					</li>
 				))}
 			</ul>
@@ -262,7 +233,7 @@ function Figures({ flow }: { flow: CashFlow }) {
 			<ul>
 				{[...reasons].map((reason) => (
 					<li key={reason}>
-						<small>{REASONS[reason] ?? reason}</small>
+						<small>{WHY[reason] ?? reason}</small>
 					</li>
 				))}
 			</ul>

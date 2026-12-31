@@ -139,6 +139,47 @@ describe("suggestions page", () => {
 		expect(await screen.findByText("Kaydedildi.")).toBeInTheDocument();
 	});
 
+	it("has words for every reason of a projection", async () => {
+		show([
+			item("SHORTAGE_PROJECTED", {
+				safety: true,
+				evidence: { on: null, minimum: "-1.00", days: 30 },
+				reasons: [
+					"CARD_DEBT_DATE_ESTIMATED",
+					"INSTALLMENTS_MISSING",
+					"OPENING_BALANCE_WITHOUT_ROWS",
+					"ROWS_EXCEED_CARD_DEBT",
+					"ACCOUNTS_AS_RECORDED",
+				],
+			}),
+		]);
+		expect(await screen.findByRole("article")).not.toHaveTextContent(
+			/[A-Z]+_[A-Z]+/,
+		);
+	});
+
+	it("says why a month is not compared, not only that it is not", async () => {
+		const subject = behavior.subjects[0];
+		show([], {
+			comparable: 4,
+			months: [{ ...behavior.months[0], month: "2026-04" }],
+			subjects: [
+				{ ...subject, comparison: null },
+				{
+					...subject,
+					subject: "MANDATORY_EXPENSE",
+					comparison: { state: "UNCLASSIFIED" },
+				},
+			],
+		});
+		const card = await screen.findByRole("region", {
+			name: "Harcama davranışım",
+		});
+		expect(card).not.toHaveTextContent(/yeterli ay yok/);
+		expect(card).toHaveTextContent(/Bu ay: kayıtların tamlığı onaylanmadı/);
+		expect(card).toHaveTextContent(/Kategorisi olmayan harcama var/);
+	});
+
 	it("a danger cannot be put aside", async () => {
 		show([
 			item("SHORTAGE_PROJECTED", {

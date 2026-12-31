@@ -6,6 +6,7 @@
  */
 import { and, desc, eq, gte } from "drizzle-orm";
 import { canonicalJsonStringify } from "../budget/checkpoint-canonical-v2";
+import { receiptsReader } from "../cash-flow/support-ceiling";
 import type { DatabaseTransaction } from "../db/client";
 import { budgetV3MonthCloses as closes } from "../db/schema/budget-v3";
 import {
@@ -107,6 +108,8 @@ const sealedTotals = (close: Close) =>
 		),
 	);
 
+const same = (sealed: string, live: bigint) => cents(sealed) === live;
+
 async function latestCloses(
 	tx: DatabaseTransaction,
 	userId: string,
@@ -151,7 +154,9 @@ export async function analyseBehavior(
 		lines: ConsumptionLine[];
 		close: Close | undefined;
 		unclassified: boolean;
+		changed: boolean;
 	}> = [];
+	const received = await receiptsReader(tx, userId);
 	for (const month of names) {
 		const own = lines.filter((l) => l.occurredOn.startsWith(month));
 		const row = sealed.get(month);
@@ -162,6 +167,15 @@ export async function analyseBehavior(
 			row !== undefined &&
 			(await computeSha256Hex(canonicalJsonStringify(row.closeJson))) ===
 				row.closeFingerprint;
+		const receipts = received(month);
+		const family = sumOf(own.filter((l) => l.source === "FAMILY"));
+		// Income and support change the balance of a month as spending does.
+		const changed =
+			close !== undefined &&
+			intact &&
+			(totals(own) !== sealedTotals(close) ||
+				!same(close.independentBalance.parts.income, receipts.independent) ||
+				!same(close.familySupport.used, receipts.support + family));
 		const state =
 			start !== end
 				? ("MIXED_CONTEXT" as const)
@@ -173,7 +187,7 @@ export async function analyseBehavior(
 							!row.recordsConfirmed ||
 							!row.familyRecordsConfirmed
 						? ("NOT_CONFIRMED" as const)
-						: totals(own) !== sealedTotals(close)
+						: changed
 							? ("CHANGED_SINCE_CLOSE" as const)
 							: close.independentBalance.reasons.some(
 										(reason) => reason !== "UNCLASSIFIED_SPENDING",
@@ -186,6 +200,7 @@ export async function analyseBehavior(
 			lines: own,
 			close: intact ? close : undefined,
 			unclassified: own.some((l) => l.category === "UNCLASSIFIED"),
+			changed,
 		});
 	}
 
@@ -208,6 +223,16 @@ export async function analyseBehavior(
 	);
 	const categoryOf = (line: ConsumptionLine) =>
 		line.spendingCategoryId ?? assigned.get(line.subjectId) ?? null;
+	/** Too much without a category to say what one category was. */
+	const unlabelled = (month: (typeof months)[number]) =>
+		sumOf(
+			month.lines.filter(
+				// A debt has no field for it.
+				(l) => l.source !== "DEBT" && categoryOf(l) === null,
+			),
+		) *
+			100n >
+		sumOf(month.lines) * MIN_PART_PERCENT;
 	const categoryNames = new Map(
 		(
 			await tx
@@ -221,23 +246,20 @@ export async function analyseBehavior(
 		subject: string,
 		name: string | null,
 		belongs: (line: ConsumptionLine) => boolean,
-		/** What has no budget category yet may belong here. */
-		needsClasses: boolean,
+		/** Months in which some spending may belong here without saying so. */
+		unknown: (month: (typeof months)[number]) => boolean,
 	) => {
 		const of = (month: (typeof months)[number]) => {
 			const own = month.lines.filter(belongs);
 			return { cents: sumOf(own), count: own.length };
 		};
 		const value = of(last);
-		const usable = needsClasses
-			? last.unclassified
-				? []
-				: earlier.filter((m) => !m.unclassified)
-			: earlier;
+		const usable = earlier.filter((m) => !unknown(m));
 		const values = usable.map(of);
 		const found = compareMonth(value, values);
-		const comparison =
-			found.state === "NOT_ENOUGH_MONTHS"
+		const comparison = unknown(last)
+			? { state: "UNCLASSIFIED" as const }
+			: found.state === "NOT_ENOUGH_MONTHS"
 				? found
 				: {
 						...found,
@@ -270,9 +292,19 @@ export async function analyseBehavior(
 			.filter((id) => id !== null),
 	);
 	const subjects = [
-		subjectOf("TOTAL", null, () => true, false),
+		subjectOf(
+			"TOTAL",
+			null,
+			() => true,
+			() => false,
+		),
 		...["MANDATORY_EXPENSE", "DISCRETIONARY_SPEND"].map((category) =>
-			subjectOf(category, null, (l) => l.category === category, true),
+			subjectOf(
+				category,
+				null,
+				(l) => l.category === category,
+				(m) => m.unclassified,
+			),
 		),
 		...[...seen]
 			.map((id) =>
@@ -280,7 +312,7 @@ export async function analyseBehavior(
 					id,
 					categoryNames.get(id) ?? "",
 					(l) => categoryOf(l) === id,
-					false,
+					unlabelled,
 				),
 			)
 			.sort((a, b) => (cents(a.value) < cents(b.value) ? 1 : -1)),
@@ -305,9 +337,11 @@ export async function analyseBehavior(
 		/** Confirmed months that can be compared, of the number that is needed. */
 		comparable: known.length,
 		needed: MIN_MONTHS + 1,
-		months: months.map(({ month, state, lines: own, close }) => ({
+		months: months.map(({ month, state, lines: own, close, changed }) => ({
 			month,
 			state,
+			/** Different from its close now; its sealed figures are old. */
+			changed,
 			total: money(sumOf(own)),
 			mandatory: money(
 				sumOf(own.filter((l) => l.category === "MANDATORY_EXPENSE")),

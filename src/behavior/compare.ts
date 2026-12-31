@@ -91,7 +91,15 @@ export function recurringPayments(
 			return gap * 100n <= before * SAME_AMOUNT_PERCENT;
 		});
 		return steady && cents * 2n > before && cents < before * 2n
-			? [{ label, cents, before, rose: cents > before }]
+			? [
+					{
+						label,
+						cents,
+						before,
+						// Back to an earlier amount is not a rise.
+						rose: [before, ...older].every((amount) => cents > amount),
+					},
+				]
 			: [];
 	});
 }

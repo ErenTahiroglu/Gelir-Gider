@@ -41,6 +41,13 @@ const STATES: Record<ContextFactFields["state"], string> = {
 
 /** These describe today, so they start as in force. */
 const NOW = new Set<ContextDimension>(["LOCATION", "CURRENCY", "RESERVE"]);
+/** An end without its last day would also change the past. */
+const NEEDS_LAST_DAY = new Set<ContextDimension>([
+	...NOW,
+	"EDUCATION",
+	"EMPLOYMENT",
+	"HOUSING",
+]);
 /** These have a date that counts by itself, also when they are planned. */
 const DATED = new Set<ContextDimension>([
 	"INCOME_END",
@@ -144,7 +151,11 @@ export function ContextPanel() {
 			);
 			return;
 		}
-		if (NOW.has(form.dimension) && form.state === "ENDED" && !form.untilDate) {
+		if (
+			NEEDS_LAST_DAY.has(form.dimension) &&
+			form.state === "ENDED" &&
+			!form.untilDate
+		) {
 			setError("Biten kaydın son gününü yazın.");
 			return;
 		}

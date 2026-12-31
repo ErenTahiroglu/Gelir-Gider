@@ -7,13 +7,14 @@
  * NON-PRODUCTION. Never reads Neon / private creds.
  * Run:  node --import tsx scripts/pg-recommendations-verify.ts [--real]
  */
+import { sql } from "drizzle-orm";
 import { analyseBehavior } from "../src/behavior/analysis.ts";
 import { createBasicLivingTarget } from "../src/budget/basic-living-config-v2.ts";
 import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
 import { createFamilyConsumption } from "../src/family-consumption/service.ts";
 import { createContextFact } from "../src/financial-context/service.ts";
 import { createIncomeEntitlement } from "../src/income/entitlements.ts";
-import { createIncomeReceipt } from "../src/income/receipts.ts";
+import { createIncomeReceipt, voidIncomeReceipt } from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import {
@@ -22,7 +23,11 @@ import {
 } from "../src/manual-expenses/service.ts";
 import { createMidasAccount } from "../src/midas/service.ts";
 import { closeMonth, getMonthClose } from "../src/month-close-v3/service.ts";
-import { getMonthPlan, saveMonthPlan } from "../src/month-plan/service.ts";
+import {
+	getMonthPlan,
+	saveMonthPlan,
+	voidMonthPlan,
+} from "../src/month-plan/service.ts";
 import { recordOwnMoney } from "../src/own-money/service.ts";
 import {
 	answerRecommendation,
@@ -134,22 +139,31 @@ const spend = (
 		...over,
 	} as never);
 const fun = { budgetCategory: "DISCRETIONARY_SPEND", spendingCategoryId: cafe };
+const receive = async (month: string, day: number, amount: string) =>
+	(
+		await createIncomeReceipt({
+			db,
+			userId: USER,
+			sourceId: salary.id,
+			idempotencyKey: key(),
+			receivedAt: at(month, day),
+			amount,
+			destinationAccountId: bank,
+			provenance: { type: "VERIFY", ref: key() },
+		})
+	).incomeReceipt.incomeReceiptId;
+const labelled: string[] = [];
 const fillMonth = async (month: string, coffees: number, music: string) => {
-	await createIncomeReceipt({
-		db,
-		userId: USER,
-		sourceId: salary.id,
-		idempotencyKey: key(),
-		receivedAt: at(month, 1),
-		amount: "2000.00",
-		destinationAccountId: bank,
-		provenance: { type: "VERIFY", ref: key() },
-	});
+	await receive(month, 1, "2000.00");
 	await spend(month, 3, "1000.00");
 	for (let i = 0; i < coffees; i++) {
 		await spend(month, 5 + i, "50.00", { ...fun, merchant: "Kahveci" });
 	}
-	await spend(month, 4, music, { ...fun, merchant: "Müzik" });
+	const { transactionId } = await spend(month, 4, music, {
+		...fun,
+		merchant: "Müzik",
+	});
+	labelled.push(transactionId);
 };
 for (const count of [5, 4, 3, 2]) await fillMonth(back(count), 2, "60.00");
 await fillMonth(back(1), 8, "90.00");
@@ -231,6 +245,31 @@ eq(
 	"the category explains the rise, so its budget does not show too",
 );
 
+console.log("\n== A LABEL IS NOT A CHANGE ==");
+const UNDO = new Error("undo");
+let unlabelled: string | undefined;
+await db
+	.transaction(async (tx) => {
+		await tx.execute(
+			sql`alter table spending_category_assignments disable trigger user`,
+		);
+		await tx.execute(
+			sql`delete from spending_category_assignments where subject_id = any(${sql.param(labelled.slice(0, 3))}::uuid[])`,
+		);
+		unlabelled = (await analyseBehavior(tx, USER, now)).subjects.find(
+			(s) => s.subject === cafe,
+		)?.comparison?.state;
+		throw UNDO;
+	})
+	.catch((error) => {
+		if (error !== UNDO) throw error;
+	});
+eq(
+	unlabelled,
+	"NOT_ENOUGH_MONTHS",
+	"months with purchases without a category cannot say that a category rose",
+);
+
 console.log("\n== LATE RECORDS, NEW CIRCUMSTANCES ==");
 const late = await spend(back(3), 20, "700.00");
 view = await analyse();
@@ -243,6 +282,40 @@ await voidManualExpense(db, USER, late.transactionId, {
 	expectedRevisionNo: 1,
 	idempotencyKey: key(),
 });
+const lateIncome = await receive(back(3), 21, "50.00");
+eq(
+	(await analyse()).months.at(-3)?.state,
+	"CHANGED_SINCE_CLOSE",
+	"income that came later changes the month too, though no spending did",
+);
+await voidIncomeReceipt({
+	db,
+	userId: USER,
+	incomeReceiptId: lateIncome,
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+	reasonCode: "WRONG_ENTRY",
+	provenance: { type: "VERIFY", ref: key() },
+} as never);
+eq(
+	(await analyse()).months.at(-3)?.state,
+	"COMPARABLE",
+	"after both are withdrawn the month is as it was closed",
+);
+eq(
+	await codeOf(() =>
+		createContextFact(db, USER, {
+			dimension: "HOUSING",
+			state: "ENDED",
+			certainty: "CONFIRMED",
+			effectiveDate: `${back(3)}-10`,
+			note: "Yurt",
+			idempotencyKey: key(),
+		}),
+	),
+	"CONTEXT_INVALID_INPUT",
+	"an ended circumstance needs its last day, or the past would lose it",
+);
 const move = await createContextFact(db, USER, {
 	dimension: "HOUSING",
 	state: "ACTIVE",
@@ -315,6 +388,33 @@ eq(
 	["DISCRETIONARY_SPEND", "40.00", "REVIEW_SPENDING"],
 	"a passed limit asks for a look at spending, not for a higher limit",
 );
+
+const { revisionNo: planNo } = await getMonthPlan(db, USER);
+await voidMonthPlan(db, USER, {
+	month: thisMonth,
+	expectedRevisionNo: planNo,
+	idempotencyKey: key(),
+});
+const without = (await list()).items;
+eq(
+	[
+		without.some(
+			(i) => i.kind === "BUDGET_PROPOSAL" && i.period === thisMonth,
+		),
+		without
+			.filter((i) => i.kind === "DATA_MISSING")
+			.some((i) => i.subject.includes("NO_PLAN")),
+	],
+	[false, false],
+	"a plan that the owner removed is not asked for again",
+);
+await saveMonthPlan(db, USER, {
+	month: thisMonth,
+	mandatoryCeiling: "1000.00",
+	discretionaryCeiling: "160.00",
+	expectedRevisionNo: planNo + 1,
+	idempotencyKey: key(),
+});
 
 console.log("\n== ANSWERS ==");
 const answer = (
@@ -436,6 +536,27 @@ eq(
 	false,
 	"and no surplus is offered beside a danger",
 );
+const reserve = (from: number, until: number) =>
+	createContextFact(db, USER, {
+		dimension: "RESERVE",
+		state: "ACTIVE",
+		certainty: "CONFIRMED",
+		amount: "100.00",
+		effectiveDate: addDays(today, from),
+		untilDate: addDays(today, until),
+		note: "Geçiş",
+		idempotencyKey: key(),
+	});
+const reserved = async () =>
+	(
+		(await list()).items.find((i) => i.kind === "INCOME_ENDING")?.evidence as {
+			reserve: boolean;
+		}
+	).reserve;
+await reserve(0, 10);
+eq(await reserved(), false, "a reserve that ends before the income is not one");
+await reserve(21, 60);
+eq(await reserved(), true, "a reserve from the first day without income is");
 const ending = danger.find((i) => i.kind === "INCOME_ENDING");
 if (!ending) throw new Error("no ending");
 await say(answer(ending, "NOT_FOR_ME"));

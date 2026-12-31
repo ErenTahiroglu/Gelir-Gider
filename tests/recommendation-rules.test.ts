@@ -5,6 +5,7 @@ import {
 	type Evidence,
 	isHidden,
 } from "../src/recommendations/candidates";
+import { monthsUntil, unexplained } from "../src/recommendations/evidence";
 import { proposePlan } from "../src/recommendations/proposal";
 
 const surplus = (over: object = {}) => ({
@@ -327,6 +328,38 @@ describe("what an answer hides", () => {
 		expect(isHidden({ ...item, safety: true }, answer("NOT_FOR_ME"), now)).toBe(
 			false,
 		);
+	});
+});
+
+describe("evidence", () => {
+	it("names every later month of a window, also a short one", () => {
+		expect(monthsUntil("2026-12-31", "2027-03-31")).toEqual([
+			"2027-01",
+			"2027-02",
+			"2027-03",
+		]);
+		expect(monthsUntil("2028-03-02", "2028-05-31")).toEqual([
+			"2028-04",
+			"2028-05",
+		]);
+	});
+
+	it("a small category does not hide a much larger rise", () => {
+		const rise = (subject: string, name: string, difference: string) => ({
+			subject,
+			name,
+			difference,
+		});
+		const total = rise("TOTAL", "", "10000.00");
+		const budget = rise("DISCRETIONARY_SPEND", "", "9000.00");
+		const small = rise("c1", "Kafe", "300.00");
+		const large = rise("c2", "Kira", "5000.00");
+		const of = (...list: object[]) =>
+			unexplained(list as (typeof total)[]).map((r) => r.subject);
+		expect(of(total, budget, small)).toEqual(["DISCRETIONARY_SPEND", "c1"]);
+		expect(of(total, budget, small, large)).toEqual(["c1", "c2"]);
+		expect(of(total, small)).toEqual(["TOTAL", "c1"]);
+		expect(of(total)).toEqual(["TOTAL"]);
 	});
 });
 

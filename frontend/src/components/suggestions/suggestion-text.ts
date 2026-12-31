@@ -150,7 +150,7 @@ export function sentences(item: Recommendation): {
 			return {
 				title: `${item.evidence.label}: tutar yükseldi`,
 				lines: [
-					`Her ay ${money(item.evidence.before)} ödüyordun, ${monthName(item.period)} ayında ${money(item.evidence.amount)} ödedin.`,
+					`Önceki ay ${money(item.evidence.before)} ödedin, ${monthName(item.period)} ayında ${money(item.evidence.amount)} ödedin.`,
 				],
 				link: { text: "Harcamalara bak", to: "/transactions" },
 			};

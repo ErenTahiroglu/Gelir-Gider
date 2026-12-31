@@ -24,7 +24,7 @@ export const REASON: Record<string, string> = {
 		"Günlük hayatın başka bir para biriminde; rakamlar yalnız TL kayıtlardandır.",
 	NOT_COUNTED_CONSUMPTION_EXISTS:
 		"Bu ayda puanla ödenen bir alışveriş veya kart ücreti ya da faizi var; tutarlara girmiyor.",
-	SUPPORT_ROLE_MISSING: "Bir aile desteğinin türü belirtilmemiş.",
+	SUPPORT_ROLE_MISSING: "Türü seçilmemiş aile desteği var.",
 };
 
 /** Also for figures of money and time. */
@@ -33,7 +33,7 @@ export const WHY: Record<string, string> = {
 	FORECAST: "Gelir tarihi ve yaşam gideri tahmindir.",
 	NO_MONEY_ACCOUNT: "Kayıtlı bir para hesabı yok.",
 	NO_LIQUIDITY_ACCOUNT: "Midas hesabı bağlı değil.",
-	NO_LIVING_TARGET: "Aylık temel yaşam gideri girilmemiş.",
+	NO_LIVING_TARGET: "Temel yaşam hedefi girilmemiş.",
 	NO_RELIABLE_INCOME_DATE:
 		"Önümüzde tarihi belli bir gelir yok; paranın ne kadar süre yeteceği bilinmiyor.",
 	UNMARKED_ACCOUNTS_HAVE_MONEY:
@@ -48,6 +48,21 @@ export const WHY: Record<string, string> = {
 		"Kapanıştan sonra kayıt eklendi veya değişti; onayın bu kaydı kapsamıyor.",
 	RECORDS_BEFORE_OPENING:
 		"Sayılan bir hesapta açılış bakiyesinden önceye ait kayıt var; bakiye bu kaydı zaten içeriyor olabilir.",
+	INSTALLMENTS_MISSING: "Taksit satırı eksik harcama var.",
+	ROWS_EXCEED_CARD_DEBT:
+		"Taksit satırları kartın ekstresiz borcundan büyük; borç kadarı sayıldı.",
+	ACCOUNTS_AS_RECORDED: "Hesap bakiyeleri kayıtlara göredir.",
+	CARD_DEBT_DATE_ESTIMATED:
+		"Ekstresi girilmemiş kart borcu, kartın sonraki ödeme gününde sayıldı (tahmin).",
+	OPENING_BALANCE_WITHOUT_ROWS:
+		"Açılış borcundaki taksitler satır olarak bilinmiyor.",
+	ONLY_MIDAS_COUNTED: "Yalnız Midas hesabı sayılır.",
+	FAMILY_MONEY_HELD: "Aileye ait, sizde duran para düşüldü.",
+	DEBT_WITHOUT_DUE_DATE: "Vadesi olmayan borç tümüyle düşülür.",
+	EXPECTED_INCOME_WITHOUT_DATE: "Tarihi olmayan beklenen gelir sayılmaz.",
+	INCOME_OVERDUE: "Geciken beklenen gelir sayılmaz.",
+	NO_RECURRING_INCOME_AMOUNT: "Düzenli gelir tutarı girilmemiş.",
+	SOURCE_WITHOUT_AMOUNT: "Bir gelir kaynağının tutarı yok.",
 	INCOME_ENDS_SOON: "Bir gelir kaynağın yakında bitiyor.",
 };
 

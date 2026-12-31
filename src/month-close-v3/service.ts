@@ -420,7 +420,8 @@ export async function listMonthCloses(db: Database, userId: string) {
 	};
 }
 
-function lostRace(error: unknown): boolean {
+/** Another transaction won; a new snapshot can answer. */
+export function lostRace(error: unknown): boolean {
 	const { code, cause } = error as { code?: unknown; cause?: unknown };
 	return (
 		code === "23505" || code === "40001" || (cause ? lostRace(cause) : false)

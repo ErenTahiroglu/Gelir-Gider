@@ -109,6 +109,12 @@ describe("recurring payments", () => {
 		).toEqual([{ label: "müzik", cents: 6200n, before: 6000n, rose: true }]);
 	});
 
+	it("an amount that only came back is not a rise", () => {
+		expect(
+			recurringPayments([100, 100, 96, 100].map((tl) => [line("a", tl)])),
+		).toEqual([{ label: "a", cents: 10000n, before: 9600n, rose: false }]);
+	});
+
 	it("a price that did not change is not a rise", () => {
 		expect(
 			recurringPayments([[line("a", 60)], [line("a", 60)], [line("a", 60)]]),

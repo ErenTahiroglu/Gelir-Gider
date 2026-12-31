@@ -93,6 +93,8 @@ export interface Behavior {
 		count: number;
 		comparison:
 			| { state: "NOT_ENOUGH_MONTHS"; months: number }
+			/** Spending without a category may belong here. */
+			| { state: "UNCLASSIFIED" }
 			| {
 					state: "ROSE" | "FELL" | "USUAL";
 					months: number;

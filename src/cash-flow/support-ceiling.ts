@@ -36,6 +36,49 @@ const lastDayOf = (month: string) => {
 const istanbulMonth = (at: Date) =>
 	new Date(at.getTime() + 3 * 3_600_000).toISOString().slice(0, 7);
 
+/** Own income and support that were received in a month, from one reading. */
+export async function receiptsReader(
+	tx: DatabaseTransaction,
+	userId: string,
+	knownUntil?: Date,
+) {
+	const db = tx as unknown as Database;
+	const natures = new Map(
+		(
+			await tx
+				.select({ id: incomeSources.id, nature: incomeSources.nature })
+				.from(incomeSources)
+				.where(eq(incomeSources.userId, userId))
+		).map((s) => [s.id, s.nature]),
+	);
+	const roles = new Map(
+		(await listSupportReceiptClassifications({ db, userId, knownUntil })).map(
+			(c) => [c.incomeReceiptId, c.supportRole],
+		),
+	);
+	const receipts = (
+		await listIncomeReceipts({ db, userId, knownUntil })
+	).filter((receipt) => receipt.status === "ACTIVE");
+	return (month: string, counted: (day: string) => boolean = () => true) => {
+		let independent = 0n;
+		let support = 0n;
+		let roleMissing = false;
+		for (const receipt of receipts) {
+			const day = formatIstanbulPurchaseDate(receipt.receivedAt);
+			if (!day.startsWith(month) || !counted(day)) continue;
+			const nature = natures.get(receipt.sourceId);
+			if (nature === "REGULAR" || nature === "EXTRA") {
+				independent += cents(receipt.amount);
+			}
+			if (nature !== "SUPPORT") continue;
+			const role = roles.get(receipt.incomeReceiptId);
+			if (!role) roleMissing = true;
+			else if (role !== "OTHER_GIFT") support += cents(receipt.amount);
+		}
+		return { independent, support, roleMissing };
+	};
+}
+
 /**
  * Support that was really given in a month: family money received as planned or
  * shortfall support, and what the family paid for the owner. Other gifts,
@@ -54,39 +97,12 @@ export async function supportMonth(
 	const counted = (day: string) => !through || day <= through;
 	const db = tx as unknown as Database;
 	const reasons = new Set(["RECORDS_MAY_BE_INCOMPLETE"]);
-	const supportSources = new Set(
-		(
-			await tx
-				.select({ id: incomeSources.id, nature: incomeSources.nature })
-				.from(incomeSources)
-				.where(eq(incomeSources.userId, userId))
-		)
-			.filter((s) => s.nature === "SUPPORT")
-			.map((s) => s.id),
+	const received = (await receiptsReader(tx, userId, knownUntil))(
+		month,
+		counted,
 	);
-	const roles = new Map(
-		(await listSupportReceiptClassifications({ db, userId, knownUntil })).map(
-			(c) => [c.incomeReceiptId, c.supportRole],
-		),
-	);
-	let used = 0n;
-	for (const receipt of await listIncomeReceipts({
-		db,
-		userId,
-		knownUntil,
-	})) {
-		if (
-			receipt.status !== "ACTIVE" ||
-			!supportSources.has(receipt.sourceId) ||
-			istanbulMonth(receipt.receivedAt) !== month ||
-			!counted(formatIstanbulPurchaseDate(receipt.receivedAt))
-		) {
-			continue;
-		}
-		const role = roles.get(receipt.incomeReceiptId);
-		if (!role) reasons.add("SUPPORT_ROLE_MISSING");
-		else if (role !== "OTHER_GIFT") used += cents(receipt.amount);
-	}
+	let used = received.support;
+	if (received.roleMissing) reasons.add("SUPPORT_ROLE_MISSING");
 	const paid = currentRevisions(
 		recordedBefore(
 			await tx

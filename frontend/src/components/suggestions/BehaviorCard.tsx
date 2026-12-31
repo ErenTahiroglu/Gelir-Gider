@@ -11,8 +11,17 @@ const STATE: Record<Behavior["months"][number]["state"], string> = {
 	DIFFERENT_CONTEXT: "başka yaşam koşulları",
 };
 
-function change({ comparison }: Behavior["subjects"][number]) {
-	if (!comparison || comparison.state === "NOT_ENOUGH_MONTHS") {
+function change(
+	{ comparison }: Behavior["subjects"][number],
+	last: Behavior["months"][number] | undefined,
+) {
+	if (!comparison) {
+		return last ? `Bu ay: ${STATE[last.state]}.` : "";
+	}
+	if (comparison.state === "UNCLASSIFIED") {
+		return "Kategorisi olmayan harcama var; karşılaştırılamaz.";
+	}
+	if (comparison.state === "NOT_ENOUGH_MONTHS") {
 		return "Karşılaştırmak için yeterli ay yok.";
 	}
 	const range = `Önceki ${comparison.months} ay: ${money(comparison.lowest)} – ${money(comparison.highest)}, ortancası ${money(comparison.median)}.`;
@@ -40,7 +49,8 @@ export function BehaviorCard({ behavior }: { behavior: Behavior }) {
 						<strong>
 							{subject.name ?? CATEGORY[subject.subject] ?? "Toplam"}
 						</strong>
-						: {money(subject.value)}, {subject.count} kayıt. {change(subject)}
+						: {money(subject.value)}, {subject.count} kayıt.{" "}
+						{change(subject, behavior.months.at(-1))}
 					</li>
 				))}
 			</ul>
