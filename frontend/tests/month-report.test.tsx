@@ -136,6 +136,68 @@ describe("period reports", () => {
 		expect(screen.getByText("SOMETHING_NEW")).toBeInTheDocument();
 	});
 
+	it("shows a report of the first form, also as an earlier version", async () => {
+		const { earlier: _, ...first } = row;
+		const old = {
+			...report,
+			cardDebt: { total: "390.00", asOf: "2090-06-16T01:00:00.000Z" },
+		};
+		list({
+			reports: [
+				{
+					...row,
+					id: "r2",
+					revisionNo: 2,
+					supersedeReason: "REPORT_FORMAT_CHANGED",
+					earlier: [{ ...first, report: old }],
+				},
+			],
+			failures: [],
+		});
+		open(<MonthReportsCard />);
+		expect(await screen.findByText(/390,00/)).toHaveTextContent(
+			"16.06.2090 04:00",
+		);
+		expect(screen.getByText(/Rapor biçimi yenilendi/)).toBeInTheDocument();
+	});
+
+	it("says when a report could not be compared with the records", async () => {
+		list({
+			reports: [row],
+			failures: [
+				{
+					kind: "PAYMENT",
+					reportDay: "2090-06-15",
+					reasonCode: "X",
+					hasReport: true,
+				},
+			],
+		});
+		open(<MonthReportsCard />);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Gösterilen rakamlar eski olabilir",
+		);
+	});
+
+	it("shows what the family paid for other people apart from the rest", async () => {
+		list({
+			reports: [
+				{
+					...row,
+					report: {
+						...report,
+						familyForOthers: { paid: "300.00", held: "120.00" },
+					},
+				},
+			],
+			failures: [],
+		});
+		open(<MonthReportsCard />);
+		const line = await screen.findByText(/başkaları için ödediği/);
+		expect(line).toHaveTextContent("300,00");
+		expect(line).toHaveTextContent("120,00");
+	});
+
 	it("shows a new version, why it came and the one it replaced", async () => {
 		const { earlier: _, ...first } = row;
 		list({
@@ -184,6 +246,7 @@ describe("period reports", () => {
 					kind: "MONTH_END",
 					reportDay: "2090-05-01",
 					reasonCode: "REPORT_BUILD_FAILED",
+					hasReport: false,
 				},
 			],
 		});

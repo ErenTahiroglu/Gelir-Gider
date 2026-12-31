@@ -305,6 +305,7 @@ eq(
 		liquidity: "2670.00",
 		emergency: "300.00",
 		otherEarmarks: "100.00",
+		familyMoneyHeld: "0.00",
 		statements: "450.00",
 		unbilledCardDebt: "120.00",
 		payables: "80.00",

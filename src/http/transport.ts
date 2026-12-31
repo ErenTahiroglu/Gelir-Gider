@@ -209,8 +209,15 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_INVALID_INPUT: "Invalid family purchase request",
 	FAMILY_CONSUMPTION_NOT_FOUND: "Family purchase not found",
 	FAMILY_CONSUMPTION_FUTURE_DATE: "The purchase date is in the future",
-	FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED:
-		"A purchase for another person cannot be recorded yet",
+	FAMILY_CONSUMPTION_HAS_REPAYMENTS:
+		"The purchase must cover what was already repaid",
+	FAMILY_MONEY_INVALID_INPUT: "Invalid family money request",
+	FAMILY_MONEY_NOT_FOUND: "Family money entry or purchase not found",
+	FAMILY_MONEY_EXCEEDS_PURCHASE: "More than the open part of the purchase",
+	FAMILY_MONEY_NOT_HELD: "More than the family money that is held",
+	FAMILY_MONEY_ALREADY_VOID: "Family money entry is already withdrawn",
+	FAMILY_MONEY_REVISION_CONFLICT: "Family money entry revision is stale",
+	FAMILY_MONEY_IDEMPOTENCY_CONFLICT: "Idempotency key was used with other data",
 	FAMILY_CONSUMPTION_ALREADY_VOID: "Family purchase is already cancelled",
 	FAMILY_CONSUMPTION_REVISION_CONFLICT: "Family purchase revision is stale",
 	FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT:

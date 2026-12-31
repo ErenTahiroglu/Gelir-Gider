@@ -37,8 +37,10 @@ export interface MonthReport {
 	}[];
 	independentIncome: string;
 	familySupport: { used: string; ceiling: string | null };
-	/** At the end of the day. */
-	cardDebt?: { total: string; through: string };
+	/** Purchases for other people, and their repayments still with the owner. */
+	familyForOthers?: { paid: string; held: string };
+	/** At the end of the day; the first reports measured it when they ran. */
+	cardDebt?: { total: string; through?: string; asOf?: string };
 	payments?: { creditCardId: string; paidAt: string }[];
 	reasons: string[];
 }
@@ -61,7 +63,13 @@ export interface MonthReportList {
 		/** The versions it replaced, newest first. */
 		earlier: MonthReportVersion[];
 	})[];
-	failures: { kind: Kind; reportDay: string; reasonCode: string }[];
+	failures: {
+		kind: Kind;
+		reportDay: string;
+		reasonCode: string;
+		/** There is a report, but it could not be compared with the records. */
+		hasReport: boolean;
+	}[];
 }
 
 export const fetchReportCards = () =>

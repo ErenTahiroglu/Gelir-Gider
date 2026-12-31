@@ -178,9 +178,9 @@ const refused: Array<[string, Record<string, unknown>, string]> = [
 	],
 	["zero", { amount: "0.00" }, "FAMILY_CONSUMPTION_INVALID_INPUT"],
 	[
-		"purchase for another person (OPEN-3)",
-		{ beneficiary: "OTHER" },
-		"FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED",
+		"an unknown beneficiary",
+		{ beneficiary: "FAMILY" },
+		"FAMILY_CONSUMPTION_INVALID_INPUT",
 	],
 	[
 		"unclassified budget category",

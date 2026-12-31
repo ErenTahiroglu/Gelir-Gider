@@ -23,6 +23,10 @@ import {
 	personSettlementRevisions,
 	personSettlements,
 } from "../db/schema";
+import {
+	familyMoneyOf,
+	heldInCounted,
+} from "../family-consumption/family-money-read";
 import { listIncomeEntitlements } from "../income/entitlements";
 import { listIncomeReceipts } from "../income/receipts";
 import { getMonthlyReferenceIncome } from "../income/reference";
@@ -229,6 +233,16 @@ async function unbilledByCardOf(
 	return { byCard, exceeds };
 }
 
+/** Money of the family that the counted accounts must cover (DEC-3P). */
+const familyMoneyIn = async (
+	tx: DatabaseTransaction,
+	userId: string,
+	counted: ReadonlySet<string>,
+) =>
+	heldInCounted(await familyMoneyOf(tx, userId), counted, (id) =>
+		assetBalance(tx, id),
+	);
+
 /** Money on the account that is set aside for something other than a card. */
 function earmarksOf(
 	buckets: Array<{ bucketId: string; bucketType: string; balance: string }>,
@@ -315,7 +329,12 @@ export async function projectShortWindow(
 		other -
 		emergency -
 		otherEarmarks -
-		laterReserves;
+		laterReserves -
+		(await familyMoneyIn(
+			tx,
+			userId,
+			new Set([midas.ledgerAccountId, ...marked]),
+		));
 
 	const debts = (await payablesOf(tx, userId)).filter(
 		(p) => !p.dueDate || p.dueDate <= end,
@@ -461,7 +480,10 @@ async function spendableNow(
 	payables: Awaited<ReturnType<typeof payablesOf>>,
 ) {
 	const [midas] = await tx
-		.select({ id: midasAccounts.id })
+		.select({
+			id: midasAccounts.id,
+			ledgerAccountId: midasAccounts.ledgerAccountId,
+		})
 		.from(midasAccounts)
 		.where(eq(midasAccounts.userId, userId))
 		.limit(1);
@@ -491,6 +513,12 @@ async function spendableNow(
 			.map((b) => cents(b.balance)),
 	);
 	const liquidity = cents(state.physicalBalance);
+	const familyMoney = await familyMoneyIn(
+		tx,
+		userId,
+		new Set([midas.ledgerAccountId]),
+	);
+	if (familyMoney > 0n) reasons.add("FAMILY_MONEY_HELD");
 	// All card debt counts in each horizon, so billing it cannot free cash. A
 	// reserve covers its statement; it is not a second claim.
 	const statements =
@@ -512,7 +540,13 @@ async function spendableNow(
 		return {
 			spendable: figure(
 				formatSignedCentsToMoney(
-					liquidity - emergency - otherEarmarks - statements - unbilled - owed,
+					liquidity -
+						emergency -
+						otherEarmarks -
+						familyMoney -
+						statements -
+						unbilled -
+						owed,
 				),
 				why,
 			),
@@ -520,6 +554,7 @@ async function spendableNow(
 				liquidity: money(liquidity),
 				emergency: money(emergency),
 				otherEarmarks: money(otherEarmarks),
+				familyMoneyHeld: money(familyMoney),
 				statements: money(statements),
 				unbilledCardDebt: money(unbilled),
 				payables: money(owed),

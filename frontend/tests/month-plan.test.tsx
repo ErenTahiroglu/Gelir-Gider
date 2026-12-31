@@ -152,4 +152,12 @@ describe("month plan card", () => {
 			expect(screen.queryByText("Kaydedildi.")).not.toBeInTheDocument(),
 		);
 	});
+
+	it("cannot be edited while a save runs", async () => {
+		vi.mocked(api.saveMonthPlan).mockReturnValue(new Promise(() => {}));
+		vi.mocked(api.fetchMonthPlan).mockResolvedValue(planned);
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+		await waitFor(async () => expect(await mandatory()).toBeDisabled());
+	});
 });

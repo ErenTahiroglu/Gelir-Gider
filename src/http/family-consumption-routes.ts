@@ -4,6 +4,10 @@ import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, getDatabaseUrl } from "../config/env";
 import { createDatabase } from "../db/client";
 import {
+	recordFamilyMoney,
+	voidFamilyMoney,
+} from "../family-consumption/family-money";
+import {
 	createFamilyConsumption,
 	FamilyConsumptionError,
 	listFamilyConsumption,
@@ -28,7 +32,18 @@ const FIELDS = [
 	"budgetCategory",
 	"description",
 	"beneficiary",
+	"beneficiaryName",
 	"instrumentLabel",
+];
+
+const MONEY_FIELDS = [
+	"kind",
+	"consumptionId",
+	"route",
+	"occurredOn",
+	"amount",
+	"assetAccountId",
+	"note",
 ];
 
 const fail = (c: Context<Env>, code: string, status: number) =>
@@ -86,6 +101,42 @@ familyConsumptionRouter.post("/", async (c) => {
 			input as never,
 		);
 		return c.json(result, result.idempotentReplay ? 200 : 201);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+// Before "/:id", which would read "money" as a purchase.
+familyConsumptionRouter.post("/money", async (c) => {
+	const input = await readWrite(c, MONEY_FIELDS);
+	if (!input) return fail(c, INVALID, 400);
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		const result = await recordFamilyMoney(
+			db,
+			c.get("auth").userId,
+			input as never,
+		);
+		return c.json(result, result.idempotentReplay ? 200 : 201);
+	} catch (err) {
+		return mapError(c, err);
+	}
+});
+
+familyConsumptionRouter.post("/money/:id/void", async (c) => {
+	const input = await readWrite(c, ["expectedRevisionNo"]);
+	if (!input) return fail(c, INVALID, 400);
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		return c.json(
+			await voidFamilyMoney(
+				db,
+				c.get("auth").userId,
+				c.req.param("id"),
+				input as never,
+			),
+			200,
+		);
 	} catch (err) {
 		return mapError(c, err);
 	}

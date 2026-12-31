@@ -6,7 +6,18 @@
  * new version; the old one stays. It moves no money, writes no plan and
  * computes no surplus. Version 2 tables are neither read nor written here.
  */
-import { and, asc, desc, eq, exists, gt, gte, lt, not, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	exists,
+	gt,
+	gte,
+	inArray,
+	not,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { canonicalJsonStringify } from "../budget/checkpoint-canonical-v2";
 import { listSupportReceiptClassifications } from "../budget/support-classification-v2";
@@ -29,6 +40,7 @@ import {
 } from "../db/schema/credit-cards";
 import { familyFundedConsumptionRevisions } from "../db/schema/family-consumption";
 import { incomeSources } from "../db/schema/income";
+import { familyMoneyOf, heldOf } from "../family-consumption/family-money-read";
 import { supportCeilingFactAsOf } from "../financial-context/service";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { listIncomeReceipts } from "../income/receipts";
@@ -279,16 +291,16 @@ const lineReasons = (lines: ConsumptionLine[]) => [
 /**
  * What the family records can say about a window. Days before the first record
  * are unknown, not zero; after it, the records still do not prove that every
- * purchase is there.
+ * purchase is there. Purchases for other people stand apart (DEC-3P).
  */
-async function familyCoverage(
+async function familyRecords(
 	tx: DatabaseTransaction,
 	userId: string,
 	from: string,
 	through: string,
 	knownUntil: Date,
 ) {
-	const first = currentRevisions(
+	const records = currentRevisions(
 		recordedBefore(
 			await tx
 				.select()
@@ -297,7 +309,8 @@ async function familyCoverage(
 			knownUntil,
 		),
 		(row) => row.consumptionId,
-	)
+	);
+	const first = records
 		.filter((row) => row.beneficiary === "SELF")
 		.map((row) => row.purchaseDate)
 		.sort()[0];
@@ -307,12 +320,28 @@ async function familyCoverage(
 			: first > from
 				? ("PARTIAL" as const)
 				: ("UNCONFIRMED" as const);
+	const paid = records
+		.filter(
+			(row) =>
+				row.beneficiary === "OTHER" &&
+				row.purchaseDate.startsWith(through.slice(0, 7)) &&
+				row.purchaseDate <= through,
+		)
+		.reduce((total, row) => total + cents(row.amount), 0n);
+	const held = heldOf(
+		(await familyMoneyOf(tx, userId, knownUntil)).filter(
+			(row) => row.occurredOn <= through,
+		),
+	);
 	return {
-		coverage: { state, firstRecordedDay: first ?? null },
-		reason:
-			state === "UNCONFIRMED"
-				? "FAMILY_RECORDS_NOT_CONFIRMED"
-				: "FAMILY_RECORDS_START_LATER",
+		coverage: { state },
+		firstRecordedDay: first ?? null,
+		reasons: [
+			...(state === "UNCONFIRMED" ? [] : ["FAMILY_RECORDS_START_LATER"]),
+			...(state === "NONE" ? [] : ["FAMILY_RECORDS_NOT_CONFIRMED"]),
+		],
+		forOthers:
+			paid || held ? { paid: money(paid), held: money(held) } : undefined,
 	};
 }
 
@@ -336,14 +365,14 @@ async function figures(
 	for (const reason of planReasons) reasons.add(reason);
 
 	const firstDay = `${month}-01`;
-	const family = await familyCoverage(
+	const family = await familyRecords(
 		tx,
 		userId,
 		since && since < firstDay ? since : firstDay,
 		lastDay,
 		knownUntil,
 	);
-	reasons.add(family.reason);
+	for (const reason of family.reasons) reasons.add(reason);
 
 	const independent = new Set(
 		(
@@ -401,6 +430,7 @@ async function figures(
 			model: MODEL,
 			knownUntil: knownUntil.toISOString(),
 			familyCoverage: family.coverage,
+			...(family.forOthers && { familyForOthers: family.forOthers }),
 			window: { from: `${month}-01`, through: lastDay },
 			plan,
 			categories: categoriesOf(lines, {
@@ -419,33 +449,12 @@ async function figures(
 			incomeRevisionIds: inWindow.map((r) => r.canonicalRevisionId).sort(),
 			supportRoleRevisionIds: roles.map((r) => r.revisionId).sort(),
 			supportCeilingFactId: ceilingFact?.id ?? null,
+			firstFamilyDay: family.firstRecordedDay,
 		},
 	};
 }
 
 type Request = typeof requests.$inferSelect;
-
-/** Whether this payment still stood, as recorded before `at`. */
-async function paidAt(tx: DatabaseTransaction, request: Request, at: Date) {
-	const [latest] = await tx
-		.select({
-			status: creditCardStatementRevisions.status,
-			paymentEventId: creditCardStatementRevisions.paymentEventId,
-		})
-		.from(creditCardStatementRevisions)
-		.where(
-			and(
-				eq(creditCardStatementRevisions.statementId, request.statementId),
-				lt(creditCardStatementRevisions.createdAt, at),
-			),
-		)
-		.orderBy(desc(creditCardStatementRevisions.revisionNo))
-		.limit(1);
-	return (
-		latest?.status === "PAID" &&
-		latest.paymentEventId === request.paymentEventId
-	);
-}
 
 const recordedOn = (request: Request) =>
 	getIstanbulCalendarDate(request.createdAt);
@@ -457,13 +466,44 @@ async function standingPayments(tx: DatabaseTransaction, userId: string) {
 		.from(requests)
 		.where(eq(requests.userId, userId))
 		.orderBy(asc(requests.createdAt), asc(requests.id));
-	const standing: Request[] = [];
-	for (const request of all) {
-		if (await paidAt(tx, request, endOf(recordedOn(request)))) {
-			standing.push(request);
-		}
+	const revisions = all.length
+		? await tx
+				.select({
+					statementId: creditCardStatementRevisions.statementId,
+					status: creditCardStatementRevisions.status,
+					paymentEventId: creditCardStatementRevisions.paymentEventId,
+					createdAt: creditCardStatementRevisions.createdAt,
+				})
+				.from(creditCardStatementRevisions)
+				.where(
+					inArray(creditCardStatementRevisions.statementId, [
+						...new Set(all.map((r) => r.statementId)),
+					]),
+				)
+				.orderBy(asc(creditCardStatementRevisions.revisionNo))
+		: [];
+	const byStatement = new Map<string, typeof revisions>();
+	for (const revision of revisions) {
+		const chain = byStatement.get(revision.statementId);
+		if (chain) chain.push(revision);
+		else byStatement.set(revision.statementId, [revision]);
 	}
-	return { all, standing };
+	/** Whether this payment still stood, as recorded before `at`. */
+	const paidAt = (request: Request, at: Date) => {
+		const latest = byStatement
+			.get(request.statementId)
+			?.filter((revision) => revision.createdAt < at)
+			.at(-1);
+		return (
+			latest?.status === "PAID" &&
+			latest.paymentEventId === request.paymentEventId
+		);
+	};
+	return {
+		all,
+		standing: all.filter((r) => paidAt(r, endOf(recordedOn(r)))),
+		paidAt,
+	};
 }
 
 /** Null when every payment of the day was reopened on that day. */
@@ -473,7 +513,7 @@ async function paymentReport(
 	day: string,
 	knownUntil: Date,
 ) {
-	const { all, standing } = await standingPayments(tx, userId);
+	const { all, standing, paidAt } = await standingPayments(tx, userId);
 	const today = standing.filter((r) => recordedOn(r) === day);
 	if (!today.length) return null;
 
@@ -503,7 +543,7 @@ async function paymentReport(
 	for (const reason of lineReasons(sinceLines)) reasons.add(reason);
 	const payments = [];
 	for (const r of today) {
-		const stillPaid = await paidAt(tx, r, knownUntil);
+		const stillPaid = paidAt(r, knownUntil);
 		if (!stillPaid) reasons.add("PAYMENT_REOPENED_LATER");
 		payments.push({
 			creditCardId: r.creditCardId,
@@ -632,9 +672,9 @@ async function dueSubjects(db: Database, now: Date): Promise<Subject[]> {
 		}
 	}
 	const today = getIstanbulCalendarDate(now);
-	// Before the fourth day, the month before is still open for late records.
+	// Until the fourth day has settled, the month before is open for late records.
 	const open = getIstanbulCalendarDate(
-		new Date(now.getTime() - (MONTH_END_DAY - 1) * DAY_MS),
+		new Date(now.getTime() - (MONTH_END_DAY - 1) * DAY_MS - SETTLE_MS),
 	).slice(0, 7);
 	for (const plan of await db
 		.select({ userId: plans.userId, day: plans.periodMonth })
@@ -729,7 +769,9 @@ function build(db: Database, subject: Subject, knownUntil: Date) {
 					supersedesReportId: latest.id,
 					supersedeReason: damaged
 						? "STORED_REPORT_DAMAGED"
-						: "RECORDS_CHANGED",
+						: (latest.reportJson as { model?: unknown }).model !== report.model
+							? "REPORT_FORMAT_CHANGED"
+							: "RECORDS_CHANGED",
 				}),
 			});
 			return true;
@@ -740,16 +782,18 @@ function build(db: Database, subject: Subject, knownUntil: Date) {
 }
 
 async function recordFailure(db: Database, subject: Subject, err: unknown) {
-	const code = (err as { code?: unknown }).code;
+	const { code, cause } = err as { code?: unknown; cause?: { code?: unknown } };
+	const reason = code ?? cause?.code;
 	await db.insert(attempts).values({
 		userId: subject.userId,
 		kind: subject.kind,
 		reportDay: subject.day,
 		// A code only: an error message can carry amounts or names.
 		reasonCode:
-			typeof code === "string" && /^[A-Z0-9_]{1,64}$/.test(code)
-				? code
+			typeof reason === "string" && /^[A-Z0-9_]{1,64}$/.test(reason)
+				? reason
 				: "REPORT_BUILD_FAILED",
+		createdAt: getServerNow(),
 	});
 }
 
@@ -792,15 +836,35 @@ async function checkReports(db: Database, now: Date) {
 		const subject = { ...row, kind: row.kind as Kind };
 		byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), subject]);
 	}
+	// A report that keeps failing does not make every run read all of them.
+	const failing = new Map<string, Subject>();
+	for (const row of await db
+		.select()
+		.from(attempts)
+		.where(gte(attempts.createdAt, knownUntil))) {
+		const subject = {
+			userId: row.userId,
+			kind: row.kind as Kind,
+			day: row.reportDay,
+		};
+		if (byUser.get(row.userId)?.some((s) => keyOf(s) === keyOf(subject))) {
+			failing.set(keyOf(subject), subject);
+		}
+	}
+	for (const subject of failing.values()) {
+		if (!(await mayTry(db, subject, now))) byUser.delete(subject.userId);
+	}
 	for (const [userId, subjects] of byUser) {
 		let failed = 0;
 		for (const subject of subjects) {
 			try {
 				if (await build(db, subject, knownUntil)) result.superseded += 1;
-			} catch {
+			} catch (err) {
 				// Another run wrote it while this one waited: not a failure.
 				const latest = await latestReport(db, subject).catch(() => undefined);
-				if (!latest || latest.knownUntil < knownUntil) failed += 1;
+				if (latest && latest.knownUntil >= knownUntil) continue;
+				failed += 1;
+				await recordFailure(db, subject, err).catch(() => undefined);
 			}
 		}
 		result.failed += failed;
@@ -902,14 +966,25 @@ export async function listMonthReports(db: Database, userId: string) {
 		})),
 	);
 	// Every written report counts, not only the ones listed.
-	const done = new Set(
+	const done = new Map(
 		(
 			await db
-				.select({ kind: reports.kind, day: reports.reportDay })
+				.select({
+					kind: reports.kind,
+					day: reports.reportDay,
+					at: reports.createdAt,
+				})
 				.from(reports)
 				.where(eq(reports.userId, userId))
-		).map((r) => `${r.kind}|${r.day}`),
+				.orderBy(asc(reports.revisionNo))
+		).map((r) => [`${r.kind}|${r.day}`, r.at]),
 	);
+	const [lastCheck] = await db
+		.select({ day: checks.checkDay })
+		.from(checks)
+		.where(eq(checks.userId, userId))
+		.orderBy(desc(checks.checkDay))
+		.limit(1);
 	// A day on which every payment was reopened has nothing to report.
 	const paidDays = new Set(
 		(await db.transaction((tx) => standingPayments(tx, userId))).standing.map(
@@ -918,7 +993,7 @@ export async function listMonthReports(db: Database, userId: string) {
 	);
 	const failures = new Map<
 		string,
-		{ kind: Kind; reportDay: string; reasonCode: string }
+		{ kind: Kind; reportDay: string; reasonCode: string; hasReport: boolean }
 	>();
 	for (const row of await db
 		.select()
@@ -926,12 +1001,21 @@ export async function listMonthReports(db: Database, userId: string) {
 		.where(eq(attempts.userId, userId))
 		.orderBy(asc(attempts.createdAt))) {
 		const key = `${row.kind}|${row.reportDay}`;
-		if (done.has(key)) continue;
+		const written = done.get(key);
+		// A later version or a good check of all reports made up for it.
+		if (
+			written &&
+			(row.createdAt <= written ||
+				getIstanbulCalendarDate(row.createdAt) <= (lastCheck?.day ?? ""))
+		) {
+			continue;
+		}
 		if (row.kind === "PAYMENT" && !paidDays.has(row.reportDay)) continue;
 		failures.set(key, {
 			kind: row.kind as Kind,
 			reportDay: row.reportDay,
 			reasonCode: row.reasonCode,
+			hasReport: written !== undefined,
 		});
 	}
 	return { reports: list, failures: [...failures.values()] };

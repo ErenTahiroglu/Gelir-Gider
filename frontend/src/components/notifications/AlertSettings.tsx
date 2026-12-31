@@ -33,8 +33,12 @@ function SettingsForm({ saved }: { saved: AlertSettingsView }) {
 	// its number. The result messages stay.
 	if (form.revisionNo !== saved.revisionNo) setForm(seed());
 	const { days, marked } = form;
-	const setDays = (next: AlertWindows) => setForm({ ...form, days: next });
-	const setMarked = (next: string[]) => setForm({ ...form, marked: next });
+	const edit = (next: Partial<typeof form>) => {
+		save.reset();
+		setForm({ ...form, ...next });
+	};
+	const setDays = (next: AlertWindows) => edit({ days: next });
+	const setMarked = (next: string[]) => edit({ marked: next });
 	// One key for one set of values, so a retry cannot write twice.
 	const attempt = useRef({ body: "", key: "" });
 	const save = useMutation({
@@ -74,6 +78,7 @@ function SettingsForm({ saved }: { saved: AlertSettingsView }) {
 						min={1}
 						max={max}
 						required
+						disabled={save.isPending}
 						value={days[name]}
 						onChange={(e) =>
 							setDays({ ...days, [name]: Number(e.target.value) })
@@ -81,7 +86,7 @@ function SettingsForm({ saved }: { saved: AlertSettingsView }) {
 					/>
 				</label>
 			))}
-			<fieldset>
+			<fieldset disabled={save.isPending}>
 				<legend>Kullanılabilir para sayılan hesaplar</legend>
 				<p>
 					Midas her zaman sayılır. Yalnız kendi paran olan ve harcayabileceğin
@@ -108,7 +113,9 @@ function SettingsForm({ saved }: { saved: AlertSettingsView }) {
 			<button type="submit" className="btn" disabled={save.isPending}>
 				Kaydet
 			</button>
-			{save.isError && <p role="alert">Kaydedilemedi. Yeniden dene.</p>}
+			{save.isError && (
+				<p role="alert">Kaydedilemedi. Güncel değerlere bakıp yeniden dene.</p>
+			)}
 			{save.isSuccess && <p>Kaydedildi.</p>}
 		</form>
 	);

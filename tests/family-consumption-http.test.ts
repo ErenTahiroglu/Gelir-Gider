@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbClientModule from "../src/db/client";
+import * as money from "../src/family-consumption/family-money";
 import * as service from "../src/family-consumption/service";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -139,16 +140,63 @@ describe("family consumption HTTP", () => {
 		});
 	});
 
+	it("records and withdraws family money, not a purchase with that id", async () => {
+		const update = vi.spyOn(service, "updateFamilyConsumption");
+		const record = vi
+			.spyOn(money, "recordFamilyMoney")
+			.mockResolvedValue({ idempotentReplay: false } as never);
+		const withdraw = vi
+			.spyOn(money, "voidFamilyMoney")
+			.mockResolvedValue({} as never);
+		const body = {
+			kind: "REPAYMENT",
+			consumptionId: ID,
+			route: "DIRECT_TO_FAMILY",
+			occurredOn: "2026-06-15",
+			amount: "10.00",
+		};
+		expect((await post("/family-consumption/money", body)).status).toBe(201);
+		expect(record).toHaveBeenCalledWith(expect.anything(), USER, {
+			...body,
+			idempotencyKey: "k-1",
+		});
+		expect(
+			(await post("/family-consumption/money", { ...body, userId: ID })).status,
+		).toBe(400);
+		await post(`/family-consumption/money/${ID}/void`, {
+			expectedRevisionNo: 1,
+		});
+		expect(withdraw).toHaveBeenCalledWith(expect.anything(), USER, ID, {
+			expectedRevisionNo: 1,
+			idempotencyKey: "k-1",
+		});
+		expect(update).not.toHaveBeenCalled();
+		record.mockRejectedValue(
+			new service.FamilyConsumptionError("FAMILY_MONEY_NOT_HELD", 409),
+		);
+		const refused = await post("/family-consumption/money", body);
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toEqual({
+			error: {
+				code: "FAMILY_MONEY_NOT_HELD",
+				message: "More than the family money that is held",
+			},
+		});
+	});
+
 	it("lists with the coverage start", async () => {
-		vi.spyOn(service, "listFamilyConsumption").mockResolvedValue({
+		const list = {
 			records: [],
 			coverageStartDate: null,
-		});
+			familyMoney: [],
+			heldForFamily: "0.00",
+		};
+		vi.spyOn(service, "listFamilyConsumption").mockResolvedValue(list);
 		const res = await app.request(
 			"/family-consumption",
 			{ headers: { Cookie: "__Host-gg_session=t" } },
 			env,
 		);
-		expect(await res.json()).toEqual({ records: [], coverageStartDate: null });
+		expect(await res.json()).toEqual(list);
 	});
 });

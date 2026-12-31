@@ -27,14 +27,35 @@ const record = {
 	budgetCategory: "MANDATORY_EXPENSE",
 	description: "Haftalık alışveriş",
 	beneficiary: "SELF",
+	beneficiaryName: null,
 	fundingSource: "FAMILY_DIRECT",
 	instrumentLabel: null,
+	repaid: "0.00",
+};
+const forFriend = {
+	...record,
+	beneficiary: "OTHER",
+	beneficiaryName: "Deniz",
+	repaid: "30.00",
+};
+const received = {
+	entryId: "m-1",
+	revisionNo: 1,
+	kind: "REPAYMENT",
+	consumptionId: "c-1",
+	route: "VIA_OWNER",
+	occurredOn: "2026-06-02",
+	amount: "30.00",
+	assetAccountId: "acc-bank",
+	note: null,
 };
 
-function open(records: unknown[] = []) {
+function open(records: unknown[] = [], familyMoney: unknown[] = []) {
 	vi.mocked(familyApi.fetchFamilySpending).mockResolvedValue({
 		records,
 		coverageStartDate: records.length ? "2026-06-01" : null,
+		familyMoney,
+		heldForFamily: familyMoney.length ? "30.00" : "0.00",
 	} as never);
 	render(
 		<QueryClientProvider
@@ -69,6 +90,26 @@ describe("family-paid spending page", () => {
 				category("cat-gift", "Hediye", "ASK"),
 			],
 		} as never);
+		vi.mocked(expensesApi.fetchAllLedgerAccounts).mockResolvedValue([
+			{
+				accountId: "acc-bank",
+				code: "USR_BANK",
+				name: "Banka",
+				accountType: "ASSET",
+			},
+			{
+				accountId: "acc-inc",
+				code: "USR_INC",
+				name: "Maaş",
+				accountType: "INCOME",
+			},
+			{
+				accountId: "acc-sys",
+				code: "PRCV_1",
+				name: "Alacak",
+				accountType: "ASSET",
+			},
+		] as never);
 	});
 
 	it("says that history is unknown before anything is recorded", async () => {
@@ -184,6 +225,112 @@ describe("family-paid spending page", () => {
 			expect(familyApi.updateFamilySpending).toHaveBeenCalledWith(
 				"c-1",
 				expect.objectContaining({ amount: "90.00", expectedRevisionNo: 2 }),
+				expect.any(String),
+			),
+		);
+	});
+
+	it("does not say that the days after the first record are complete", async () => {
+		open([record]);
+		expect(
+			await screen.findByText(/yalnız girdiğiniz harcamalar/),
+		).toBeInTheDocument();
+	});
+
+	it("records a purchase for another person, with a name", async () => {
+		open();
+		await fill("100");
+		fireEvent.change(screen.getByLabelText("Kimin için"), {
+			target: { value: "OTHER" },
+		});
+		fireEvent.change(screen.getByLabelText("Kişi (isteğe bağlı)"), {
+			target: { value: " Deniz " },
+		});
+		save();
+		await waitFor(() => expect(calls()).toHaveLength(1));
+		expect(calls()[0]?.[0]).toMatchObject({
+			beneficiary: "OTHER",
+			beneficiaryName: "Deniz",
+		});
+	});
+
+	it("records a repayment that came through the owner's account", async () => {
+		open([forFriend], [received]);
+		expect(await screen.findByText(/Deniz için/)).toHaveTextContent(
+			"kalan ₺50,00",
+		);
+		fireEvent.click(screen.getByRole("button", { name: /Geri ödeme ekle/ }));
+		// The whole open amount is offered.
+		expect(screen.getByLabelText("Geri ödenen tutar (TL)")).toHaveValue(
+			"50,00",
+		);
+		fireEvent.change(screen.getByLabelText("Nasıl ödendi"), {
+			target: { value: "VIA_OWNER" },
+		});
+		const account = await screen.findByLabelText("Hangi hesaba geldi");
+		await screen.findByRole("option", { name: "Banka" });
+		// Only accounts that hold the owner's money.
+		expect(account.querySelectorAll("option")).toHaveLength(2);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Geri ödemeyi kaydet" }),
+		);
+		expect(await screen.findByRole("alert")).toHaveTextContent("Hesap seçin");
+		fireEvent.change(account, { target: { value: "acc-bank" } });
+		fireEvent.click(
+			screen.getByRole("button", { name: "Geri ödemeyi kaydet" }),
+		);
+		await waitFor(() =>
+			expect(familyApi.recordFamilyMoney).toHaveBeenCalledWith(
+				{
+					kind: "REPAYMENT",
+					consumptionId: "c-1",
+					route: "VIA_OWNER",
+					occurredOn: getIstanbulCalendarDate().dateString,
+					amount: "50.00",
+					assetAccountId: "acc-bank",
+				},
+				expect.any(String),
+			),
+		);
+	});
+
+	it("shows money held for the family and hands it over", async () => {
+		open([forFriend], [received]);
+		expect(
+			await screen.findByText(/Aileye ait, sizde duran para/),
+		).toHaveTextContent("₺30,00");
+		fireEvent.click(
+			screen.getByRole("button", { name: "Aileye verdiğimi kaydet" }),
+		);
+		await screen.findByRole("option", { name: "Banka" });
+		fireEvent.change(screen.getByLabelText("Hangi hesaptan verildi"), {
+			target: { value: "acc-bank" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Kaydı tamamla" }));
+		await waitFor(() =>
+			expect(familyApi.recordFamilyMoney).toHaveBeenCalledWith(
+				{
+					kind: "HANDOVER",
+					occurredOn: getIstanbulCalendarDate().dateString,
+					amount: "30.00",
+					assetAccountId: "acc-bank",
+				},
+				expect.any(String),
+			),
+		);
+	});
+
+	it("withdraws a money entry only after a second confirmation", async () => {
+		open([forFriend], [received]);
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Geri al: 2026-06-02/ }),
+		);
+		expect(familyApi.voidFamilyMoney).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Evet, geri al" }));
+		await waitFor(() =>
+			expect(familyApi.voidFamilyMoney).toHaveBeenCalledWith(
+				"m-1",
+				1,
 				expect.any(String),
 			),
 		);

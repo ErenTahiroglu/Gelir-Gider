@@ -9,6 +9,7 @@ import {
 } from "../../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../../src/credit-cards/service.ts";
 import type { Database } from "../../src/db/client.ts";
+import { recordFamilyMoney } from "../../src/family-consumption/family-money.ts";
 import {
 	createFamilyConsumption,
 	updateFamilyConsumption,
@@ -26,6 +27,7 @@ import {
 } from "../../src/history/service.ts";
 import { saveInstallmentSchedule } from "../../src/installments/service.ts";
 import { createLedgerAccount } from "../../src/ledger/accounts.ts";
+import { createProductLedgerAccount } from "../../src/ledger/product-accounts.ts";
 
 export const RESTORE_USER = "11111111-aaaa-4aaa-8aaa-555555555555";
 
@@ -62,6 +64,37 @@ export async function seedCorrectedRecords(
 		amount: "260.00",
 		expectedRevisionNo: 1,
 		idempotencyKey: "r-2",
+	});
+
+	// Family money: its rows need the purchase and each other in order.
+	const wallet = await createProductLedgerAccount({
+		db,
+		userId: USER,
+		code: "WALLET_R",
+		name: "Wallet",
+		accountType: "ASSET",
+	});
+	const friends = await createFamilyConsumption(db, USER, {
+		...fields,
+		beneficiary: "OTHER",
+		beneficiaryName: "Friend",
+		amount: "50.00",
+		idempotencyKey: "r-3",
+	});
+	const passed = { occurredOn: "2026-06-02", amount: "50.00" };
+	await recordFamilyMoney(db, USER, {
+		...passed,
+		kind: "REPAYMENT",
+		consumptionId: friends.consumptionId,
+		route: "VIA_OWNER",
+		assetAccountId: wallet.account.id,
+		idempotencyKey: "r-m1",
+	});
+	await recordFamilyMoney(db, USER, {
+		...passed,
+		kind: "HANDOVER",
+		assetAccountId: wallet.account.id,
+		idempotencyKey: "r-m2",
 	});
 
 	const fact = {

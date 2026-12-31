@@ -597,8 +597,9 @@ eq(
 		report?.reasons.includes("PLAN_RAISED_IN_MONTH"),
 		report?.plan.firstMandatoryCeiling,
 		report?.reasons.includes("FAMILY_RECORDS_START_LATER"),
+		report?.reasons.includes("FAMILY_RECORDS_NOT_CONFIRMED"),
 	],
-	[true, true, "900.00", !today.endsWith("-01")],
+	[true, true, "900.00", !today.endsWith("-01"), true],
 	"the reasons say what to trust less",
 );
 eq(
@@ -624,10 +625,7 @@ eq(
 );
 eq(
 	report?.familyCoverage,
-	{
-		state: today.endsWith("-01") ? "UNCONFIRMED" : "PARTIAL",
-		firstRecordedDay: today,
-	},
+	{ state: today.endsWith("-01") ? "UNCONFIRMED" : "PARTIAL" },
 	"a first family record never proves that all are there",
 );
 

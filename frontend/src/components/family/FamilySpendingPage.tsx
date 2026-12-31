@@ -1,6 +1,7 @@
 /**
- * Purchases the family paid directly (DEC-7). They count as the owner's
- * consumption and as family support; no money of the owner moves.
+ * Purchases the family paid directly (DEC-7). The owner's own ones count as
+ * consumption and as family support; no money of the owner moves. A purchase
+ * for another person is neither, and its repayment belongs to the family.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,6 +18,11 @@ import { getIstanbulCalendarDate } from "../../lib/istanbul-date";
 import { formatMoneyToTry, normalizeTurkishMoneyInput } from "../../lib/money";
 import { useExclusiveWrite } from "../../lib/use-exclusive-write";
 import { WriteStatus } from "../common/WriteStatus";
+import {
+	FamilyMoneyEntries,
+	type MoneyTarget,
+	RepaymentForm,
+} from "./FamilyMoney";
 
 const today = () => getIstanbulCalendarDate().dateString;
 const emptyForm = () => ({
@@ -24,9 +30,13 @@ const emptyForm = () => ({
 	amount: "",
 	spendingCategoryId: "",
 	budgetCategory: "",
+	beneficiary: "SELF" as FamilySpendingFields["beneficiary"],
+	beneficiaryName: "",
 	description: "",
 	instrumentLabel: "",
 });
+/** Exact cents of a server amount. */
+const cents = (amount: string) => Math.round(Number(amount) * 100);
 
 export function FamilySpendingPage() {
 	const queryClient = useQueryClient();
@@ -45,6 +55,7 @@ export function FamilySpendingPage() {
 	const [form, setForm] = useState(emptyForm);
 	const [editing, setEditing] = useState<FamilySpendingRecord | null>(null);
 	const [cancelling, setCancelling] = useState<string | null>(null);
+	const [target, setTarget] = useState<MoneyTarget | null>(null);
 	const chosen = active.find((c) => c.id === form.spendingCategoryId);
 	const fixedType =
 		chosen?.defaultBudgetCategory === "MANDATORY_EXPENSE" ||
@@ -59,6 +70,7 @@ export function FamilySpendingPage() {
 		setForm(emptyForm());
 		setEditing(null);
 		setCancelling(null);
+		setTarget(null);
 	};
 
 	const write = useExclusiveWrite({
@@ -90,7 +102,11 @@ export function FamilySpendingPage() {
 			amount: money.canonical,
 			spendingCategoryId: form.spendingCategoryId,
 			budgetCategory: budgetCategory as FamilySpendingFields["budgetCategory"],
-			beneficiary: "SELF",
+			beneficiary: form.beneficiary,
+			...(form.beneficiary === "OTHER" &&
+				form.beneficiaryName.trim() && {
+					beneficiaryName: form.beneficiaryName.trim(),
+				}),
 			...(form.description.trim() && {
 				description: form.description.trim(),
 			}),
@@ -99,13 +115,13 @@ export function FamilySpendingPage() {
 			}),
 		};
 		const key = crypto.randomUUID();
-		const target = editing;
+		const edited = editing;
 		void run({
 			send: () =>
-				target
+				edited
 					? updateFamilySpending(
-							target.consumptionId,
-							{ ...fields, expectedRevisionNo: target.revisionNo },
+							edited.consumptionId,
+							{ ...fields, expectedRevisionNo: edited.revisionNo },
 							key,
 						)
 					: createFamilySpending(fields, key),
@@ -120,6 +136,8 @@ export function FamilySpendingPage() {
 			amount: record.amount.replace(".", ","),
 			spendingCategoryId: record.spendingCategoryId,
 			budgetCategory: record.budgetCategory,
+			beneficiary: record.beneficiary,
+			beneficiaryName: record.beneficiaryName ?? "",
 			description: record.description ?? "",
 			instrumentLabel: record.instrumentLabel ?? "",
 		});
@@ -132,9 +150,10 @@ export function FamilySpendingPage() {
 		<div className="page-container">
 			<h1>Ailenin Ödediği Harcamalar</h1>
 			<p>
-				Ailenizin doğrudan ödediği harcamaları buraya yazın. Kendi tüketiminiz
-				ve aile desteği olarak sayılır; hesabınızdan para çıkmaz, kart borcu
-				oluşmaz. Ailenizin bankaya yaptığı ödemeyi ayrıca girmeyin.
+				Ailenizin doğrudan ödediği harcamaları buraya yazın. Sizin için
+				yapılanlar kendi tüketiminiz ve aile desteği sayılır; hesabınızdan para
+				çıkmaz, kart borcu oluşmaz. Ailenizin bankaya yaptığı ödemeyi ayrıca
+				girmeyin.
 			</p>
 
 			<form onSubmit={submit} noValidate>
@@ -205,6 +224,39 @@ export function FamilySpendingPage() {
 						</select>
 					</div>
 					<div className="form-group">
+						<label className="form-label" htmlFor="family-beneficiary">
+							Kimin için
+						</label>
+						<select
+							id="family-beneficiary"
+							className="form-input"
+							value={form.beneficiary}
+							onChange={(e) => set("beneficiary")(e.target.value)}
+						>
+							<option value="SELF">Benim için</option>
+							<option value="OTHER">Başka biri için</option>
+						</select>
+					</div>
+					{form.beneficiary === "OTHER" && (
+						<div className="form-group">
+							<label className="form-label" htmlFor="family-person">
+								Kişi (isteğe bağlı)
+							</label>
+							<input
+								id="family-person"
+								className="form-input"
+								maxLength={100}
+								aria-describedby="family-person-note"
+								value={form.beneficiaryName}
+								onChange={(e) => set("beneficiaryName")(e.target.value)}
+							/>
+							<p id="family-person-note">
+								Tüketiminize ve aile desteğine sayılmaz. O kişinin geri ödediği
+								para ailenindir; geliriniz veya serbest paranız olmaz.
+							</p>
+						</div>
+					)}
+					<div className="form-group">
 						<label className="form-label" htmlFor="family-note">
 							Açıklama (isteğe bağlı)
 						</label>
@@ -251,19 +303,40 @@ export function FamilySpendingPage() {
 			{list.data && (
 				<p>
 					{list.data.coverageStartDate
-						? `${list.data.coverageStartDate} tarihinden önceki harcamalar bilinmiyor.`
+						? `${list.data.coverageStartDate} tarihinden önceki harcamalar bilinmiyor. Sonrasında da yalnız girdiğiniz harcamalar görünür.`
 						: "Henüz kayıt yok. Geçmiş bilinmiyor; sıfır sayılmaz."}
 				</p>
 			)}
 			<ul>
 				{list.data?.records.map((record) => {
 					const label = `${record.purchaseDate} ${nameOf(record.spendingCategoryId)}`;
+					const other = record.beneficiary === "OTHER";
+					const open = (cents(record.amount) - cents(record.repaid)) / 100;
 					return (
 						<li key={record.consumptionId}>
 							<span>
 								{label}: {formatMoneyToTry(record.amount)}
 								{record.description ? ` (${record.description})` : ""}
+								{other &&
+									` · ${record.beneficiaryName ?? "Başka biri"} için; geri ödenen ${formatMoneyToTry(record.repaid)}, kalan ${formatMoneyToTry(open.toFixed(2))}`}
 							</span>{" "}
+							{other && open > 0 && (
+								<button
+									type="button"
+									className="btn btn-sm btn-secondary"
+									aria-label={`Geri ödeme ekle: ${label}`}
+									disabled={locked}
+									onClick={() =>
+										setTarget({
+											consumptionId: record.consumptionId,
+											label,
+											amount: open.toFixed(2),
+										})
+									}
+								>
+									Geri ödeme ekle
+								</button>
+							)}{" "}
 							<button
 								type="button"
 								className="btn btn-sm btn-secondary"
@@ -313,6 +386,23 @@ export function FamilySpendingPage() {
 					);
 				})}
 			</ul>
+
+			{target && (
+				<RepaymentForm
+					key={target.consumptionId}
+					target={target}
+					write={write}
+					done={reset}
+				/>
+			)}
+			{list.data && list.data.familyMoney.length > 0 && (
+				<FamilyMoneyEntries
+					entries={list.data.familyMoney}
+					held={list.data.heldForFamily}
+					write={write}
+					done={reset}
+				/>
+			)}
 		</div>
 	);
 }

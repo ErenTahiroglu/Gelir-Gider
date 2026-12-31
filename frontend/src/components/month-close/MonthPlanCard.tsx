@@ -80,7 +80,7 @@ function PlanForm({ view }: { view: MonthPlanView }) {
 				inputMode="decimal"
 				className="form-input"
 				required
-				disabled={!view.editable}
+				disabled={!view.editable || busy}
 				value={form[name]}
 				onChange={(e) => {
 					save.reset();

@@ -11,6 +11,7 @@ import { formatMoneyToTry } from "../../lib/money";
 
 const REASONS: Record<string, string> = {
 	ONLY_MIDAS_COUNTED: "Yalnız Midas hesabı sayılır.",
+	FAMILY_MONEY_HELD: "Aileye ait, sizde duran para düşüldü.",
 	STATEMENTS_ENTERED_BY_HAND: "Ekstre tutarları elle girilmiştir.",
 	STATEMENT_EXCEEDS_RECORDED_DEBT:
 		"Bir ekstre, kayıtlı kart borcundan büyüktür.",

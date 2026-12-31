@@ -31,6 +31,8 @@ const REASON: Record<string, string> = {
 
 const REPLACED: Record<string, string> = {
 	RECORDS_CHANGED: "Kayıtlar sonradan değişti; bu yeni sürüm hazırlandı.",
+	REPORT_FORMAT_CHANGED:
+		"Rapor biçimi yenilendi; bu sürüm güncel kayıtlardan hazırlandı.",
 	STORED_REPORT_DAMAGED:
 		"Önceki sürüm bozulmuştu; bu yeni sürüm kayıtlardan hazırlandı.",
 };
@@ -86,10 +88,20 @@ function Figures({ report }: { report: MonthReport }) {
 				{support.ceiling !== null && ` (üst sınır ${money(support.ceiling)})`}.
 				Ailenin ödedikleri bu tutarın içindedir.
 			</p>
+			{report.familyForOthers && (
+				<p>
+					Ailenin başkaları için ödediği: {money(report.familyForOthers.paid)}.
+					Geri ödemelerden sizde duran: {money(report.familyForOthers.held)}.
+					Bunlar tüketim, destek veya gelir sayılmaz.
+				</p>
+			)}
 			{report.cardDebt && (
 				<p>
-					Kart borcu ({date(report.cardDebt.through)} sonunda):{" "}
-					{money(report.cardDebt.total)}
+					Kart borcu (
+					{report.cardDebt.through
+						? `${date(report.cardDebt.through)} sonunda`
+						: moment(report.cardDebt.asOf ?? report.reportDay)}
+					): {money(report.cardDebt.total)}
 				</p>
 			)}
 			{report.sincePrevious && (
@@ -135,7 +147,10 @@ function Reports({ reports, failures }: MonthReportList) {
 		<>
 			{failures.map((f) => (
 				<p role="alert" key={`${f.kind}-${f.reportDay}`}>
-					{title(f.kind, f.reportDay)} hazırlanamadı. Sistem yeniden deneyecek.
+					{title(f.kind, f.reportDay)}{" "}
+					{f.hasReport
+						? "kayıtlarla karşılaştırılamadı. Gösterilen rakamlar eski olabilir."
+						: "hazırlanamadı. Sistem yeniden deneyecek."}
 				</p>
 			))}
 			{reports.length === 0 && failures.length === 0 && <p>Henüz rapor yok.</p>}

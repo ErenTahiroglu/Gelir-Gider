@@ -199,7 +199,7 @@ export const budgetV3Reports = pgTable(
 		check(
 			"budget_v3_report_supersede_check",
 			sql`(${table.revisionNo} = 1 AND ${table.supersedesReportId} IS NULL AND ${table.supersedeReason} IS NULL)
-				OR (${table.revisionNo} > 1 AND ${table.supersedesReportId} IS NOT NULL AND ${table.supersedeReason} IN ('RECORDS_CHANGED', 'STORED_REPORT_DAMAGED') AND ${table.supersedeReason} IS NOT NULL)`,
+				OR (${table.revisionNo} > 1 AND ${table.supersedesReportId} IS NOT NULL AND ${table.supersedeReason} IN ('RECORDS_CHANGED', 'REPORT_FORMAT_CHANGED', 'STORED_REPORT_DAMAGED') AND ${table.supersedeReason} IS NOT NULL)`,
 		),
 		check(
 			"budget_v3_report_kind_check",

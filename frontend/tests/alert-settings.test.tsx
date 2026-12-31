@@ -100,4 +100,34 @@ describe("alert settings", () => {
 			expect(screen.getByLabelText(/Nakit açığı/)).toHaveValue(60),
 		);
 	});
+
+	it("says that newer values are on screen, and stops saying saved on an edit", async () => {
+		vi.mocked(api.saveAlertSettings)
+			.mockRejectedValueOnce(new Error("conflict"))
+			.mockResolvedValue(undefined);
+		open();
+		const save = await screen.findByRole("button", { name: "Kaydet" });
+		fireEvent.click(save);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Güncel değerlere bakıp yeniden dene",
+		);
+		fireEvent.click(save);
+		await screen.findByText("Kaydedildi.");
+		fireEvent.change(screen.getByLabelText(/Nakit açığı/), {
+			target: { value: "20" },
+		});
+		await waitFor(() =>
+			expect(screen.queryByText("Kaydedildi.")).not.toBeInTheDocument(),
+		);
+	});
+
+	it("cannot be edited while a save runs", async () => {
+		vi.mocked(api.saveAlertSettings).mockReturnValue(new Promise(() => {}));
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "Kaydet" }));
+		await waitFor(() =>
+			expect(screen.getByLabelText(/Nakit açığı/)).toBeDisabled(),
+		);
+		expect(screen.getByLabelText("Birikim")).toBeDisabled();
+	});
 });

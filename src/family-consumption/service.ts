@@ -4,16 +4,29 @@ import { getServerNow } from "../credit-cards/clock";
 import type { Database, DatabaseTransaction } from "../db/client";
 import { familyFundedConsumptionRevisions as revisions } from "../db/schema/family-consumption";
 import { spendingCategories } from "../db/schema/spending-categories";
-import { parsePositiveMoneyString } from "../ledger/money";
+import { formatCentsToMoney, parsePositiveMoneyString } from "../ledger/money";
+import {
+	familyMoneyOf,
+	heldOf,
+	repaidOf,
+	toFamilyMoney,
+} from "./family-money-read";
 
 export type FamilyConsumptionErrorCode =
 	| "FAMILY_CONSUMPTION_INVALID_INPUT"
 	| "FAMILY_CONSUMPTION_NOT_FOUND"
 	| "FAMILY_CONSUMPTION_FUTURE_DATE"
-	| "FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED"
+	| "FAMILY_CONSUMPTION_HAS_REPAYMENTS"
 	| "FAMILY_CONSUMPTION_ALREADY_VOID"
 	| "FAMILY_CONSUMPTION_REVISION_CONFLICT"
-	| "FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT";
+	| "FAMILY_CONSUMPTION_IDEMPOTENCY_CONFLICT"
+	| "FAMILY_MONEY_INVALID_INPUT"
+	| "FAMILY_MONEY_NOT_FOUND"
+	| "FAMILY_MONEY_EXCEEDS_PURCHASE"
+	| "FAMILY_MONEY_NOT_HELD"
+	| "FAMILY_MONEY_ALREADY_VOID"
+	| "FAMILY_MONEY_REVISION_CONFLICT"
+	| "FAMILY_MONEY_IDEMPOTENCY_CONFLICT";
 
 export class FamilyConsumptionError extends Error {
 	constructor(
@@ -37,6 +50,8 @@ export interface FamilyConsumptionFields {
 	budgetCategory: unknown;
 	description?: unknown;
 	beneficiary: unknown;
+	/** Who the purchase was for; only with beneficiary OTHER. */
+	beneficiaryName?: unknown;
 	instrumentLabel?: unknown;
 	idempotencyKey: string;
 }
@@ -52,6 +67,7 @@ export interface FamilyConsumptionRecord {
 	budgetCategory: string;
 	description: string | null;
 	beneficiary: string;
+	beneficiaryName: string | null;
 	fundingSource: string;
 	instrumentLabel: string | null;
 }
@@ -69,6 +85,7 @@ const toRecord = (row: Row): FamilyConsumptionRecord => ({
 	budgetCategory: row.budgetCategory,
 	description: row.description,
 	beneficiary: row.beneficiary,
+	beneficiaryName: row.beneficiaryName,
 	fundingSource: row.fundingSource,
 	instrumentLabel: row.instrumentLabel,
 });
@@ -105,13 +122,8 @@ function normalize(input: FamilyConsumptionFields) {
 	if (input.beneficiary !== "SELF" && input.beneficiary !== "OTHER") {
 		throw invalid();
 	}
-	// OPEN-3 is not decided: a purchase for another person cannot be recorded.
-	if (input.beneficiary === "OTHER") {
-		throw new FamilyConsumptionError(
-			"FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED",
-			400,
-		);
-	}
+	const beneficiaryName = optionalText(input.beneficiaryName, 100);
+	if (beneficiaryName && input.beneficiary !== "OTHER") throw invalid();
 	let money: string;
 	try {
 		money = parsePositiveMoneyString(amount).normalized;
@@ -125,13 +137,15 @@ function normalize(input: FamilyConsumptionFields) {
 		budgetCategory,
 		description: optionalText(input.description, 500),
 		beneficiary: input.beneficiary,
+		// Left out when empty, so the fingerprint of older requests is the same.
+		...(beneficiaryName && { beneficiaryName }),
 		instrumentLabel: optionalText(input.instrumentLabel, 100),
 	};
 }
 
 type Fields = ReturnType<typeof normalize>;
 
-async function hash(value: unknown): Promise<string> {
+export async function hash(value: unknown): Promise<string> {
 	const bytes = await crypto.subtle.digest(
 		"SHA-256",
 		new TextEncoder().encode(JSON.stringify(value)),
@@ -142,7 +156,7 @@ async function hash(value: unknown): Promise<string> {
 }
 
 /** One writer per user, so replay and revision checks cannot race. */
-function locked<T>(
+export function locked<T>(
 	db: Database,
 	userId: string,
 	work: (tx: DatabaseTransaction) => Promise<T>,
@@ -204,6 +218,21 @@ async function assertWritable(
 		fields.spendingCategoryId !== keptCategoryId
 	) {
 		throw invalid();
+	}
+}
+
+const parseMoney = (amount: string) => parsePositiveMoneyString(amount).cents;
+
+/** What another person already paid back must stay covered by the purchase. */
+async function assertRepayments(
+	tx: DatabaseTransaction,
+	userId: string,
+	consumptionId: string,
+	most: bigint,
+) {
+	const repaid = repaidOf(await familyMoneyOf(tx, userId), consumptionId);
+	if (repaid > most) {
+		throw new FamilyConsumptionError("FAMILY_CONSUMPTION_HAS_REPAYMENTS", 409);
 	}
 }
 
@@ -318,6 +347,12 @@ export async function updateFamilyConsumption(
 			input.expectedRevisionNo,
 		);
 		await assertWritable(tx, userId, fields, row.spendingCategoryId);
+		await assertRepayments(
+			tx,
+			userId,
+			consumptionId,
+			fields.beneficiary === "OTHER" ? parseMoney(fields.amount) : 0n,
+		);
 		return insert(tx, {
 			...fields,
 			consumptionId,
@@ -357,6 +392,7 @@ export async function voidFamilyConsumption(
 			consumptionId,
 			input.expectedRevisionNo,
 		);
+		await assertRepayments(tx, userId, consumptionId, 0n);
 		const { id: _id, createdAt: _createdAt, ...copied } = row;
 		return insert(tx, {
 			...copied,
@@ -369,8 +405,10 @@ export async function voidFamilyConsumption(
 }
 
 /**
- * Current, not-void records. History before the first recorded date is unknown,
- * not empty, so the coverage start is stated (null: nothing is known).
+ * Current, not-void records and the family money that belongs to them. History
+ * before the first purchase of the owner is unknown, not empty, so the coverage
+ * start is stated (null: nothing is known). A purchase for another person says
+ * nothing about it.
  */
 export async function listFamilyConsumption(db: Database, userId: string) {
 	const rows = await db
@@ -388,8 +426,16 @@ export async function listFamilyConsumption(db: Database, userId: string) {
 				b.createdAt.getTime() - a.createdAt.getTime(),
 		)
 		.map(toRecord);
+	const money = await familyMoneyOf(db, userId);
 	return {
-		records,
-		coverageStartDate: records.at(-1)?.purchaseDate ?? null,
+		records: records.map((record) => ({
+			...record,
+			repaid: formatCentsToMoney(repaidOf(money, record.consumptionId)),
+		})),
+		coverageStartDate:
+			records.filter((record) => record.beneficiary === "SELF").at(-1)
+				?.purchaseDate ?? null,
+		familyMoney: money.map(toFamilyMoney),
+		heldForFamily: formatCentsToMoney(heldOf(money)),
 	};
 }

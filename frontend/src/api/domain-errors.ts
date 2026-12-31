@@ -29,8 +29,18 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_INVALID_INPUT: "Harcama bilgileri geçersiz.",
 	FAMILY_CONSUMPTION_NOT_FOUND: "Kayıt bulunamadı.",
 	FAMILY_CONSUMPTION_FUTURE_DATE: "Harcama tarihi gelecekte olamaz.",
-	FAMILY_CONSUMPTION_BENEFICIARY_UNSUPPORTED:
-		"Başkası adına yapılan harcama henüz kaydedilemiyor.",
+	FAMILY_CONSUMPTION_HAS_REPAYMENTS:
+		"Bu harcama için geri ödeme kaydı var. Önce onu geri alın.",
+	FAMILY_MONEY_INVALID_INPUT: "Geri ödeme bilgileri geçersiz.",
+	FAMILY_MONEY_NOT_FOUND: "Kayıt bulunamadı.",
+	FAMILY_MONEY_EXCEEDS_PURCHASE: "Tutar, harcamanın kalanından fazla.",
+	FAMILY_MONEY_NOT_HELD:
+		"Bu kadar aile parası sizde görünmüyor. Paranın aileye verildiği kaydı önce geri alın.",
+	FAMILY_MONEY_ALREADY_VOID: "Bu kayıt zaten geri alınmış.",
+	FAMILY_MONEY_REVISION_CONFLICT:
+		"Kayıt başka bir yerde değişmiş. Listeyi yenileyip tekrar deneyin.",
+	FAMILY_MONEY_IDEMPOTENCY_CONFLICT:
+		"Bu istek farklı bilgilerle daha önce gönderildi. Sayfayı yenileyin.",
 	FAMILY_CONSUMPTION_ALREADY_VOID: "Bu kayıt zaten iptal edilmiş.",
 	FAMILY_CONSUMPTION_REVISION_CONFLICT:
 		"Kayıt başka bir yerde değişmiş. Listeyi yenileyip tekrar deneyin.",
