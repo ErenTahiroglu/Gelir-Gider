@@ -26,7 +26,7 @@ export function inSnapshot<T>(
 			const known = new Map<string, Promise<unknown>>();
 			session.client = {
 				query(...args) {
-					const [query, params] = args;
+					const [query] = args;
 					const text =
 						typeof query === "string"
 							? query
@@ -37,6 +37,7 @@ export function inSnapshot<T>(
 					}
 					if (NEVER_THE_SAME.test(text)) return client.query(...args);
 					const { rowMode } = (args[2] ?? query) as { rowMode?: string };
+					const params = args[1] ?? (query as { values?: unknown }).values;
 					const key = JSON.stringify([text, rowMode, params], (_, value) =>
 						typeof value === "bigint" ? `${value}n` : value,
 					);
