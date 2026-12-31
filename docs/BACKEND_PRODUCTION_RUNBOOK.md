@@ -151,8 +151,13 @@ The Worker defines two automated cron triggers in `wrangler.jsonc` and `src/inde
 > 2. **Always test restore on a disposable database target first.**
 > 3. The restore utility requires `--confirm-empty-target` AND checks that every backup table in the target has zero rows. It refuses to run otherwise. There is no override option.
 
+> 4. The database role must own the tables (it need not be a superuser). The tool switches the application triggers off and on again inside its one transaction (`ALTER TABLE ... DISABLE/ENABLE TRIGGER USER`). A role that only has data privileges stops with error `42501` and writes nothing.
+> 5. All migrations of the backup's schema version must be applied to the target first. The tool refuses another table schema, and a target on which an application trigger is already off.
+
+`scripts/pg-restore-cli-real-verify.ts` proves these rules in CI on real PostgreSQL with synthetic records: a non-superuser owner restores an encrypted backup with this tool; a wrong key, a changed header, a non-owner role, a refused row and a content difference each leave the target empty with its triggers on. The test replaces only the database driver (the production driver uses WebSocket). Timestamps in a backup have millisecond precision.
+
 Restore Flow:
-1. Provision a clean, empty disposable PostgreSQL instance.
+1. Provision a clean, empty disposable PostgreSQL instance and apply all migrations with the role that will run the restore.
 2. Fetch encrypted backup object from R2.
 3. Decrypt the snapshot with the key that matches the backup's `keyId` (supplied by the operator in `BACKUP_ENCRYPTION_KEY`; optionally check with `--expect-key-id`).
 4. Verify the ciphertext SHA-256, the manifest hash, the table schema fingerprint and the per-table row counts.

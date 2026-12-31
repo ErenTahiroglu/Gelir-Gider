@@ -457,6 +457,18 @@ export async function insertSnapshotRows(
 			);
 		}
 	};
+	// They are all switched on afterwards, so one that is off now would change.
+	const off = await tx.execute(sql`
+		SELECT 1 FROM pg_trigger
+		WHERE NOT tgisinternal AND tgenabled <> 'O'
+			AND tgrelid IN (${sql.join(
+				restoreOrder.map((name) => sql`${`public.${name}`}::regclass`),
+				sql`, `,
+			)})
+	`);
+	if (off.rows.length > 0) {
+		throw new Error("The target is not a clean migrated database: a guard is off");
+	}
 	await setTriggers("DISABLE");
 	for (const tableName of restoreOrder) {
 		const snapshot = tableByName.get(tableName);
