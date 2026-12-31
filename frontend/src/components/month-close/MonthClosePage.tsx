@@ -87,22 +87,9 @@ export function MonthClosePage() {
 							style={{ color: "var(--color-primary-600)" }}
 							aria-hidden="true"
 						/>
-						<span>Ayı Tamamla — Kapanış Geçmişi</span>
+						<span>Ayı Tamamla</span>
 					</h1>
-					<p className="page-subtitle">
-						Tamamlanan dönemlerin muhasebe kapanış özetleri ve fazlalık
-						dağıtımları.
-					</p>
-				</div>
-				<div className="header-actions">
-					<Link
-						to="/month-close/wizard"
-						className="btn btn-primary"
-						data-testid="btn-open-wizard"
-					>
-						<CalendarCheck size={18} aria-hidden="true" />
-						<span>Ayı Tamamla Sihirbazı</span>
-					</Link>
+					<p className="page-subtitle">Ayın planı, kapanışı ve raporları.</p>
 				</div>
 			</div>
 
@@ -137,25 +124,15 @@ export function MonthClosePage() {
 						<span>Tekrar Dene</span>
 					</button>
 				</div>
-			) : allCloses.length === 0 ? (
-				<div className="empty-state-card card" data-testid="empty-month-closes">
-					<CalendarCheck size={36} aria-hidden="true" className="empty-icon" />
-					<h3 className="empty-title">Henüz Tamamlanmış Dönem Yok</h3>
-					<p className="empty-message">
-						Henüz tamamlanmış bir dönem kapanışı bulunmuyor. Geçmiş ayların
-						fazlalıklarını değerlendirmek için sihirbazı başlatın.
-					</p>
-					<Link
-						to="/month-close/wizard"
-						className="btn btn-primary"
-						style={{ marginTop: "var(--space-2)" }}
-					>
-						<CalendarCheck size={16} aria-hidden="true" />
-						<span>Geçmiş Bir Ayı Tamamlayın</span>
-					</Link>
-				</div>
-			) : (
+			) : allCloses.length === 0 ? null : (
 				<>
+					<h2>Eski yöntemle kapanan aylar</h2>
+					<p className="text-secondary">
+						Bu kayıtlar değişmedi. Eski yöntem harcama tavanından kalanı
+						"fazlalık" sayıyordu; gerçek nakit fazlası için yukarıdaki kapanışı
+						kullan.{" "}
+						<Link to="/month-close/wizard">Eski kapanış sihirbazını aç</Link>
+					</p>
 					{/* Desktop table */}
 					<div className="desktop-only table-responsive card mb-4">
 						<table className="table" data-testid="month-closes-desktop-table">
