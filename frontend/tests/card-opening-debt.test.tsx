@@ -13,12 +13,14 @@ const opening = {
 	amount: "1250.00",
 	occurredAt: "2026-05-31T21:00:00.000Z",
 };
+let client: QueryClient;
 const open = async (openingBalance: unknown) => {
+	client = new QueryClient();
 	vi.mocked(api.fetchCardOpening).mockResolvedValue({
 		openingBalance,
 	} as never);
 	render(
-		<QueryClientProvider client={new QueryClient()}>
+		<QueryClientProvider client={client}>
 			<CardOpeningDebt cardId="card-1" />
 		</QueryClientProvider>,
 	);
@@ -88,6 +90,18 @@ describe("what a card owed at the start", () => {
 			"event-1",
 			{ expectedRevisionNo: 3, occurredAt: expect.any(String) },
 			expect.any(String),
+		);
+	});
+
+	it("makes every screen read again", async () => {
+		await open(null);
+		vi.mocked(api.recordCardOpening).mockResolvedValue({} as never);
+		client.setQueryData(["any-other-screen"], 1);
+		type(/O gün başındaki borç/, "10,00");
+		press("Kaydet");
+		await screen.findByText("Kaydedildi.");
+		expect(client.getQueryState(["any-other-screen"])?.isInvalidated).toBe(
+			true,
 		);
 	});
 

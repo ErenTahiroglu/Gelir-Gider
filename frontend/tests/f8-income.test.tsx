@@ -199,6 +199,31 @@ describe("F8 Income Tests", () => {
 			});
 		});
 
+		it("does not take an archived source of the same name for a new one", async () => {
+			vi.mocked(incomeApi.createIncomeSource).mockResolvedValue({
+				archivedAt: "2026-01-02T00:00:00.000Z",
+				idempotentReplay: true,
+			} as never);
+			const { wrapper } = createWrapper();
+			render(<IncomeSourceForm />, { wrapper });
+			await waitFor(() =>
+				expect(
+					screen.getByLabelText(/Muhasebe Gelir Hesabı/i),
+				).toBeInTheDocument(),
+			);
+			fireEvent.change(screen.getByLabelText(/Kaynak Adı/i), {
+				target: { value: "Burs" },
+			});
+			fireEvent.change(screen.getByLabelText(/Beklenen Aylık Tutar/i), {
+				target: { value: "15000" },
+			});
+			fireEvent.change(screen.getByLabelText(/Muhasebe Gelir Hesabı/i), {
+				target: { value: "acc-inc-1" },
+			});
+			fireEvent.click(screen.getByTestId("btn-submit-source"));
+			expect(await screen.findByText(/arşivde/)).toBeInTheDocument();
+		});
+
 		it("locks EXTRA and SUPPORT sources to EXCLUDED referenceMethod automatically", async () => {
 			const { wrapper } = createWrapper();
 			render(<IncomeSourceForm />, { wrapper });

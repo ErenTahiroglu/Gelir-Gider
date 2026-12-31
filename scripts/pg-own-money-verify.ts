@@ -264,4 +264,33 @@ await record(
 eq((await balances())[1], "200.00", "a withdrawn opening can be written again");
 eq((await listOwnMoney(db, USER)).items.length, 2, "withdrawn entries are gone");
 
+const purse = await account("PURSE", "ASSET");
+const zero = opening({ accountId: purse, amount: "0.00" });
+const empty = await record(zero);
+eq(
+	[(await record(zero)).idempotentReplay, (await listOwnMoney(db, USER)).items.length],
+	[true, 3],
+	"an account can start with nothing",
+);
+eq(
+	await codeOf(() => record(opening({ accountId: purse }))),
+	"OWN_MONEY_ALREADY_OPENED",
+	"nothing is an opening balance too",
+);
+eq(
+	await codeOf(() => record(move({ amount: "0.00" }))),
+	"OWN_MONEY_INVALID_INPUT",
+	"a move of nothing is refused",
+);
+await voidOwnMoney(db, USER, empty.id, {
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+});
+await record(opening({ accountId: purse, amount: "5.00" }));
+eq(
+	(await listOwnMoney(db, USER)).items.filter((i) => i.accountId === purse).map((i) => i.amount),
+	["5.00"],
+	"and it can be withdrawn and written again",
+);
+
 await finish(close);

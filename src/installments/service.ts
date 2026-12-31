@@ -337,12 +337,6 @@ export async function upcomingInstallments(
 		.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
 		.where(eq(purchases.userId, userId));
 	const events = currentRevisions(history, (row) => row.eventId);
-	// Correcting a record later does not move the day it was first stated.
-	const firstStated = new Map(
-		history
-			.filter((r) => r.revisionNo === 1)
-			.map((r) => [r.eventId, istanbulDay(r.occurredAt)]),
-	);
 	const latest = new Map<string, Schedule>();
 	for (const row of await tx
 		.select()
@@ -389,7 +383,7 @@ export async function upcomingInstallments(
 					e.cardId === cardId &&
 					(e.purchaseDate
 						? e.purchaseDate > passed.close
-						: (firstStated.get(e.eventId) ?? "") > passed.due),
+						: istanbulDay(e.occurredAt) > passed.due),
 			)
 			.reduce(
 				(total, e) =>

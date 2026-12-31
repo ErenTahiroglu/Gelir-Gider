@@ -8,7 +8,11 @@
 import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
-import { createManualExpense } from "../src/manual-expenses/service.ts";
+import {
+	createManualExpense,
+	updateManualExpense,
+	voidManualExpense,
+} from "../src/manual-expenses/service.ts";
 import {
 	suggestCategory,
 	upsertAssignment,
@@ -104,6 +108,31 @@ eq(
 	coffee,
 	"card and cash count together; the last choice wins",
 );
+const wrong = await spend("Yanlış", market);
+await updateManualExpense(db, USER, wrong.transactionId, {
+	expectedRevisionNo: 1,
+	amount: "10.00",
+	sourceAssetAccountId: cash,
+	budgetCategory: "MANDATORY_EXPENSE",
+	spendingCategoryId: market,
+	merchant: "Doğru",
+	occurredAt,
+	idempotencyKey: key(),
+} as never);
+eq(
+	[
+		await suggestCategory(db, USER, "Yanlış"),
+		await suggestCategory(db, USER, "Doğru"),
+	],
+	[null, market],
+	"a corrected shop name counts as corrected",
+);
+const gone = await spend("İptal", market);
+await voidManualExpense(db, USER, gone.transactionId, {
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+} as never);
+eq(await suggestCategory(db, USER, "İptal"), null, "a cancelled record is silent");
 await archiveSpendingCategory(db, USER, coffee);
 eq(
 	await suggestCategory(db, USER, "Migros"),

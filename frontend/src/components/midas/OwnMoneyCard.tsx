@@ -47,7 +47,10 @@ export function OwnMoneyCard() {
 
 	function submit(event: FormEvent) {
 		event.preventDefault();
-		const money = normalizeTurkishMoneyInput(amount);
+		const startedEmpty = !transfer && /^0+([.,]0{1,2})?$/.test(amount.trim());
+		const money = startedEmpty
+			? { valid: true, canonical: "0.00", error: undefined }
+			: normalizeTurkishMoneyInput(amount);
 		if (!money.valid || !money.canonical) {
 			write.setError(money.error ?? "Geçersiz tutar");
 			return;

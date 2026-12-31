@@ -9,6 +9,17 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"İşlem zamanı gelecekte olamaz. Cihazınızın saatini kontrol edin.",
 	CREDIT_CARD_OPENING_BALANCE_CONFLICT:
 		"Bu kartın başlangıç borcu daha önce yazılmış. Sayfayı yenileyin.",
+	CREDIT_CARD_RECORDS_BEFORE_OPENING:
+		"Bu kartta seçtiğiniz günden önce alışveriş var; borç iki kez sayılırdı. Daha eski bir gün seçin.",
+	CREDIT_CARD_BEFORE_OPENING:
+		"Bu alışveriş kartın başlangıç gününden önce; başlangıç borcunun içinde.",
+	CREDIT_CARD_CONFLICT:
+		"Bu ad daha önce bir kartta kullanıldı (arşivde veya eski adı olabilir). Başka bir ad yazın.",
+	CREDIT_CARD_INVALID_STATE:
+		"Kart kaydı bu işlem için uygun durumda değil. Sayfayı yenileyin.",
+	CREDIT_CARD_LEDGER_ACCOUNT_INVALID:
+		"Seçilen hesap bu kart işlemi için uygun değil.",
+	LEDGER_ACCOUNT_ARCHIVED: "Bu hesap arşivlenmiş. Başka bir hesap seçin.",
 	CREDIT_CARD_REVISION_CONFLICT: "Kayıt başka yerde değişti. Yeniden açın.",
 	CREDIT_CARD_IDEMPOTENCY_CONFLICT:
 		"Bu istek daha önce farklı bilgiyle gönderildi.",
@@ -217,7 +228,7 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	INCOME_SOURCE_ARCHIVED:
 		"Bu gelir kaynağı arşivlenmiş ve üzerinde işlem yapılamaz.",
 	INCOME_SOURCE_CODE_CONFLICT:
-		"Bu adla bir gelir kaynağı zaten var. Başka bir ad yazın.",
+		"Bu adla bir gelir kaynağı zaten var (arşivde olabilir). Başka bir ad yazın.",
 	INCOME_LEDGER_ACCOUNT_INVALID:
 		"Seçilen muhasebe hesabı gelir kaynağı için uygun değil.",
 	INCOME_DESTINATION_ACCOUNT_INVALID:

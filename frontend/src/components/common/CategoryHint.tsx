@@ -26,6 +26,7 @@ export function CategoryHint({
 	const { data } = useQuery({
 		queryKey: ["spending-category-suggestion", settled],
 		queryFn: () => fetchCategorySuggestion(settled),
+		staleTime: 0,
 		enabled: !chosen && settled !== "" && settled === text,
 	});
 	const category =

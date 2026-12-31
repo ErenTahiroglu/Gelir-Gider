@@ -1,4 +1,17 @@
-import { and, desc, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	exists,
+	gt,
+	inArray,
+	ne,
+	notExists,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client";
 import { creditCardLiabilityEventRevisions } from "../db/schema/credit-card-ledger";
 import {
@@ -178,7 +191,8 @@ const folded = (text: SQL) => sql`lower(translate(${text}, 'İIı', 'iii'))`;
 
 /**
  * The active category the owner gave last to a purchase or expense at the same
- * shop, or null. A plain lookup of the owner's own choice, not a guess.
+ * shop, or null. A plain lookup of the owner's own choice, not a guess. Records
+ * count as they are now: corrected, and not cancelled.
  */
 export async function suggestCategory(
 	db: Database,
@@ -188,6 +202,8 @@ export async function suggestCategory(
 	const wanted = folded(sql`${merchant.trim()}::text`);
 	const cards = creditCardLiabilityEventRevisions;
 	const expenses = transactionRevisions;
+	const laterCard = alias(cards, "later_card");
+	const laterExpense = alias(expenses, "later_expense");
 	const [last] = await db
 		.select({ categoryId: spendingCategoryAssignments.categoryId })
 		.from(spendingCategoryAssignments)
@@ -210,7 +226,19 @@ export async function suggestCategory(
 								and(
 									eq(cards.eventId, spendingCategoryAssignments.subjectId),
 									eq(cards.userId, userId),
+									ne(cards.operation, "VOID"),
 									sql`${folded(sql`${cards.merchant}`)} = ${wanted}`,
+									notExists(
+										db
+											.select({ one: sql`1` })
+											.from(laterCard)
+											.where(
+												and(
+													eq(laterCard.eventId, cards.eventId),
+													gt(laterCard.revisionNo, cards.revisionNo),
+												),
+											),
+									),
 								),
 							),
 					),
@@ -224,7 +252,22 @@ export async function suggestCategory(
 										expenses.transactionId,
 										spendingCategoryAssignments.subjectId,
 									),
+									ne(expenses.operation, "VOID"),
 									sql`${folded(sql`${expenses.payload}->>'merchant'`)} = ${wanted}`,
+									notExists(
+										db
+											.select({ one: sql`1` })
+											.from(laterExpense)
+											.where(
+												and(
+													eq(
+														laterExpense.transactionId,
+														expenses.transactionId,
+													),
+													gt(laterExpense.revisionNo, expenses.revisionNo),
+												),
+											),
+									),
 								),
 							),
 					),

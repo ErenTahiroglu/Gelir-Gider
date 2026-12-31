@@ -44,7 +44,8 @@ export function LedgerAccountProvisionModal({
 		setSubmitting(true);
 		try {
 			const res = await createProductLedgerAccount({
-				code: codeFromName(trimmedName, 60),
+				// An income account and a money account can share a name.
+				code: `${accountType}_${codeFromName(trimmedName, 50)}`,
 				name: trimmedName,
 				accountType,
 			});

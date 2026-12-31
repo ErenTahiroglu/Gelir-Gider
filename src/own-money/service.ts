@@ -17,7 +17,7 @@ import {
 	transactionRevisions as revisions,
 	canonicalTransactions as transactions,
 } from "../db/schema/transactions";
-import { parsePositiveMoneyString } from "../ledger/money";
+import { parseMoneyString, parsePositiveMoneyString } from "../ledger/money";
 import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { ensureUserExpenseSystemAccountsInTransaction } from "../ledger/system-expense-accounts";
 import { currentRevisions } from "../lib/current-revisions";
@@ -30,6 +30,10 @@ import {
 	PRODUCT_HTTP_SOURCE_TYPE,
 	USER_VOID_REASON_CODE,
 } from "../transactions/product-read-v2";
+import {
+	createCanonicalTransactionInTransaction,
+	voidCanonicalTransactionInTransaction,
+} from "../transactions/service";
 
 export type OwnMoneyErrorCode =
 	| "OWN_MONEY_INVALID_INPUT"
@@ -83,6 +87,8 @@ type Fields = {
 	note: string | null;
 };
 
+const isNothing = (amount: string) => amount === "0.00";
+
 const uuid = (value: unknown) => {
 	if (typeof value !== "string" || !UUID.test(value)) throw invalid();
 	return value.toLowerCase();
@@ -108,7 +114,10 @@ function normalize(input: OwnMoneyInput, today: string): Fields {
 	}
 	let amount: string;
 	try {
-		amount = parsePositiveMoneyString(input.amount).normalized;
+		// An account can start with nothing; a move of nothing is no move.
+		const parse =
+			kind === "OPENING" ? parseMoneyString : parsePositiveMoneyString;
+		amount = parse(input.amount).normalized;
 	} catch {
 		throw invalid();
 	}
@@ -367,19 +376,28 @@ export async function recordOwnMoney(
 						.OPENING_EQUITY,
 				];
 		const memo = toAccountId ? "Own account transfer" : "Opening balance";
+		const record = {
+			tx,
+			userId,
+			kind: KINDS[kind],
+			idempotencyKey: input.idempotencyKey,
+			occurredAt,
+			payload: fields,
+			source: {
+				type: PRODUCT_HTTP_SOURCE_TYPE,
+				ref: `own-money:${input.idempotencyKey.trim()}`,
+			},
+		};
+		if (isNothing(amount)) {
+			// The ledger has no lines of zero; the statement itself is the record.
+			const { transactionId } =
+				await createCanonicalTransactionInTransaction(record);
+			return { id: transactionId, revisionNo: 1, idempotentReplay: false };
+		}
 		const { transactionId } = await orMidasShort(
 			() =>
 				createCanonicalTransactionWithLedgerInTransaction({
-					tx,
-					userId,
-					kind: KINDS[kind],
-					idempotencyKey: input.idempotencyKey,
-					occurredAt,
-					payload: fields,
-					source: {
-						type: PRODUCT_HTTP_SOURCE_TYPE,
-						ref: `own-money:${input.idempotencyKey.trim()}`,
-					},
+					...record,
 					ledger: {
 						memo,
 						lines: [
@@ -430,23 +448,27 @@ export async function voidOwnMoney(
 		if (row.revisionNo !== input.expectedRevisionNo) {
 			throw conflict("OWN_MONEY_REVISION_CONFLICT");
 		}
-		await orMidasShort(
-			() =>
-				voidCanonicalTransactionWithLedgerInTransaction({
-					tx,
-					userId,
-					transactionId,
-					expectedRevisionNo: row.revisionNo,
-					idempotencyKey: input.idempotencyKey,
-					reasonCode: USER_VOID_REASON_CODE,
-					reasonNote: null,
-					source: {
-						type: PRODUCT_HTTP_SOURCE_TYPE,
-						ref: `own-money-void:${input.idempotencyKey.trim()}`,
-					},
-				}),
-			short,
-		);
+		const cancel = {
+			tx,
+			userId,
+			transactionId,
+			expectedRevisionNo: row.revisionNo,
+			idempotencyKey: input.idempotencyKey,
+			reasonCode: USER_VOID_REASON_CODE,
+			reasonNote: null,
+			source: {
+				type: PRODUCT_HTTP_SOURCE_TYPE,
+				ref: `own-money-void:${input.idempotencyKey.trim()}`,
+			},
+		};
+		if (isNothing(fieldsOf(row.payload).amount)) {
+			await voidCanonicalTransactionInTransaction(cancel);
+		} else {
+			await orMidasShort(
+				() => voidCanonicalTransactionWithLedgerInTransaction(cancel),
+				short,
+			);
+		}
 		return {
 			id: transactionId,
 			revisionNo: row.revisionNo + 1,

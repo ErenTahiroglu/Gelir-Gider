@@ -107,6 +107,20 @@ describe("Heterogeneous Transaction Payload Safety — F3", () => {
 	});
 
 	it.each([
+		["CREDIT_CARD_OPENING_BALANCE", "Kart başlangıç borcu"],
+		["INCOME_RECEIPT", "Gelen para"],
+		["INCOME_ENTITLEMENT", "Gelir hakkı"],
+		["INCOME_SETTLEMENT", "Gelir eşleştirmesi"],
+		["PERSON_OBLIGATION_SETTLEMENT", "Kişiyle hesaplaşma"],
+		["LONG_TERM_INVESTMENT_SEND", "Yatırıma gönderim"],
+		["REWARD_FUNDED_PURCHASE", "Ödülle alışveriş"],
+	])("names %s", (kind, title) => {
+		expect(
+			getTransactionDisplayModel({ kind, status: "ACTIVE", payload: {} }).title,
+		).toBe(title);
+	});
+
+	it.each([
 		["FAMILY_MONEY_RECEIVED", "Aileye ait geri ödeme (geldi)"],
 		["FAMILY_MONEY_HANDED_OVER", "Aileye ait para (verildi)"],
 	])("names %s and does not colour it as income or expense", (kind, title) => {

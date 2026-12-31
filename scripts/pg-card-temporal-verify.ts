@@ -21,6 +21,7 @@ import {
 	recordCreditCardPurchaseInTransaction,
 	recordSharedCreditCardPurchase,
 	updateCreditCardOpeningBalance,
+	voidCreditCardOpeningBalance,
 	updateCreditCardPurchase,
 	updateCreditCardPurchaseWithSplit,
 } from "../src/credit-cards/purchases.ts";
@@ -397,8 +398,24 @@ check(
 // A record accepted before this rule is not rewritten; a normal update with a
 // valid time corrects it.
 clock(new Date("2027-01-01T00:00:00Z"));
+const newCard = async (code: string) =>
+	(
+		await createCreditCard({
+			db,
+			userId: USER,
+			code,
+			displayName: code,
+			issuer: "Bank",
+			statementDay: 1,
+			dueDay: 10,
+			creditLimit: "9999.00",
+			occurredAt: new Date("2026-01-01T09:00:00Z"),
+			idempotencyKey: key(),
+		})
+	).cardId;
 const early = await recordCreditCardPurchase({
 	...purchaseFields,
+	cardId: await newCard("EARLY"),
 	amount: "5.00",
 	occurredAt: new Date("2026-12-01T09:00:00Z"),
 	idempotencyKey: key(),
@@ -418,6 +435,94 @@ check(
 	corrected.snapshot.purchaseDate === "2026-06-10",
 	"an earlier future-dated record can be corrected",
 );
+
+// The opening debt contains every purchase from before its day.
+const debtCard = await newCard("DEBT");
+const day = (d: string, time = "12:00") => new Date(`${d}T${time}:00+03:00`);
+const codeOf = async (work: Promise<unknown>) => {
+	try {
+		await work;
+		return "accepted";
+	} catch (e) {
+		return (e as { code?: string }).code ?? (e as Error).message;
+	}
+};
+const buy = (on: string) =>
+	recordCreditCardPurchase({
+		...purchaseFields,
+		cardId: debtCard,
+		amount: "5.00",
+		occurredAt: day(on),
+		idempotencyKey: key(),
+	});
+const open = (on: string) =>
+	recordCreditCardOpeningBalance({
+		db,
+		userId: USER,
+		cardId: debtCard,
+		amount: "100.00",
+		occurredAt: day(on, "00:00"),
+		idempotencyKey: key(),
+	});
+const expect = async (name: string, work: Promise<unknown>, wanted: string) => {
+	const code = await codeOf(work);
+	check(code === wanted, name, code);
+};
+const kept = await buy("2026-06-08");
+await expect(
+	"an opening debt after a purchase would count it twice",
+	open("2026-06-09"),
+	"CREDIT_CARD_RECORDS_BEFORE_OPENING",
+);
+const debt = await open("2026-06-08");
+check(debt.status === "POSTED", "a purchase of the opening day comes after it");
+await expect(
+	"a purchase from before the opening day is refused",
+	buy("2026-06-07"),
+	"CREDIT_CARD_BEFORE_OPENING",
+);
+const move = (on: string, amount = "5.00") =>
+	updateCreditCardPurchase({
+		db,
+		userId: USER,
+		eventId: kept.eventId,
+		expectedRevisionNo: 1,
+		amount,
+		purchaseCategory: "MANDATORY_EXPENSE",
+		occurredAt: day(on),
+		idempotencyKey: key(),
+	});
+await expect(
+	"a purchase cannot be moved before the opening day",
+	move("2026-06-07"),
+	"CREDIT_CARD_BEFORE_OPENING",
+);
+const reopen = (on: string, revisionNo: number) =>
+	updateCreditCardOpeningBalance({
+		db,
+		userId: USER,
+		eventId: debt.eventId,
+		expectedRevisionNo: revisionNo,
+		amount: "110.00",
+		occurredAt: day(on, "00:00"),
+		idempotencyKey: key(),
+	});
+await expect(
+	"the opening day cannot be moved after a purchase",
+	reopen("2026-06-09", 1),
+	"CREDIT_CARD_RECORDS_BEFORE_OPENING",
+);
+await expect("it can be moved to an earlier day", reopen("2026-06-05", 1), "accepted");
+await expect("then the earlier purchase is accepted", buy("2026-06-07"), "accepted");
+await voidCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	eventId: debt.eventId,
+	expectedRevisionNo: 2,
+	occurredAt: NOW,
+	idempotencyKey: key(),
+});
+await expect("a cancelled opening debt stops nothing", buy("2026-06-01"), "accepted");
 
 setServerClockForTest(null);
 console.log(`\n${pass} passed, ${fail} failed`);

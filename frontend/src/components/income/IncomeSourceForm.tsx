@@ -174,7 +174,13 @@ export function IncomeSourceForm() {
 
 		setSubmitting(true);
 		try {
-			await createIncomeSource(payload);
+			const source = await createIncomeSource(payload);
+			if (source.idempotentReplay && source.archivedAt) {
+				setFormError(
+					"Bu adla arşivde bir gelir kaynağı var. Başka bir ad yazın.",
+				);
+				return;
+			}
 			await queryClient.invalidateQueries({ queryKey: ["income-sources"] });
 			await queryClient.invalidateQueries({ queryKey: ["income-reference"] });
 			void navigate({ to: "/income" });

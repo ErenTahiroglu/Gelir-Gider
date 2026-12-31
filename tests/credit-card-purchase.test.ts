@@ -120,6 +120,9 @@ describe("Credit Card Purchase & Opening Balance Domain Unit Tests", () => {
 			const mockTx = {
 				select: vi.fn().mockReturnValue({
 					from: vi.fn().mockReturnValue({
+						innerJoin: vi.fn().mockReturnValue({
+							where: vi.fn().mockResolvedValue([]),
+						}),
 						where: vi.fn().mockReturnValue({
 							limit: vi.fn().mockResolvedValue([]), // No replay
 							for: vi
@@ -218,6 +221,9 @@ describe("Credit Card Purchase & Opening Balance Domain Unit Tests", () => {
 			const mockTx = {
 				select: vi.fn().mockReturnValue({
 					from: vi.fn().mockReturnValue({
+						innerJoin: vi.fn().mockReturnValue({
+							where: vi.fn().mockResolvedValue([]),
+						}),
 						where: vi.fn().mockReturnValue({
 							limit: vi.fn().mockResolvedValue([]), // No replay, no existing opening balance
 							for: vi

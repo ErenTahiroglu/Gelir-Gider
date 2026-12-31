@@ -161,6 +161,7 @@ Restore Flow:
 2. Fetch encrypted backup object from R2.
 3. Decrypt the snapshot with the key that matches the backup's `keyId` (supplied by the operator in `BACKUP_ENCRYPTION_KEY`; optionally check with `--expect-key-id`).
 4. Verify the ciphertext SHA-256, the manifest hash, the table schema fingerprint and the per-table row counts.
+   These checks do not show that the backup is the newest one: an older valid backup also passes. Compare `backupId` and `createdAt` with the backup you expect.
 5. Ingest snapshot into target database.
 6. Verify ledger balance consistency and invariant triggers.
 
@@ -287,5 +288,6 @@ Do not deploy this Worker on a database without `0097`: the import review and ot
 
 - Choose the cards that start a report. No card is chosen automatically, and no bank name is assumed.
 - Enter the opening balance of each account first. Without it the figures are still shown, with the warning that an opening balance is missing, and they are wrong by that balance.
+- For each card in use, enter the opening debt on the card page: the total debt at the start of the chosen day. Do not enter older purchases. Without it a statement can be larger than the recorded debt, and its payment is refused.
 - Enter the financial context and the plan of the month. Until then the figures that need them say that they are not available.
 - Months before the release have no reports. They are not made afterwards.

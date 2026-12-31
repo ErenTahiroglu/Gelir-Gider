@@ -115,7 +115,7 @@ describe("G1-E Defect A: asset account provisioning from the receipt form", () =
 			expect(incomeApi.createProductLedgerAccount).toHaveBeenCalledTimes(1),
 		);
 		expect(incomeApi.createProductLedgerAccount).toHaveBeenCalledWith({
-			code: expect.stringMatching(/^KASA_TEST_[0-9A-F]{8}$/),
+			code: expect.stringMatching(/^ASSET_KASA_TEST_[0-9A-F]{8}$/),
 			name: "Kasa Test",
 			accountType: "ASSET",
 		});

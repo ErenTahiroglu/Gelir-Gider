@@ -75,6 +75,26 @@ describe("own money card", () => {
 		);
 	});
 
+	it("records an account that started with nothing, but no move of nothing", async () => {
+		open();
+		await screen.findAllByRole("option", { name: "Banka" });
+		choose("Hangi hesaptan", "bank");
+		choose("Hangi hesaba", "cash");
+		choose("Tutar (TL)", "0");
+		save();
+		expect(await screen.findByRole("alert")).toBeInTheDocument();
+		expect(api.recordOwnMoney).not.toHaveBeenCalled();
+		choose("Kayıt türü", "OPENING");
+		choose("Gün başındaki bakiye (TL)", "0,00");
+		save();
+		await waitFor(() =>
+			expect(vi.mocked(api.recordOwnMoney).mock.calls[0]?.[0]).toMatchObject({
+				kind: "OPENING",
+				amount: "0.00",
+			}),
+		);
+	});
+
 	it("records an opening balance, without a second account", async () => {
 		open();
 		await screen.findAllByRole("option", { name: "Banka" });

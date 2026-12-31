@@ -448,14 +448,24 @@ await updateCreditCardOpeningBalance({
 	eventId: stated.eventId,
 	expectedRevisionNo: 1,
 	amount: "450.00",
-	occurredAt: at("2027-07-12"),
+	occurredAt: at("2027-06-20"),
 	idempotencyKey: key(),
 });
 eq(
 	beforeEdit - (await end()),
 	450,
-	"correcting an old balance does not move it out of today",
+	"correcting the amount of an old balance does not move it out of today",
 );
+await updateCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	eventId: stated.eventId,
+	expectedRevisionNo: 2,
+	amount: "450.00",
+	occurredAt: at("2027-07-12"),
+	idempotencyKey: key(),
+});
+eq(beforeEdit - (await end()), 0, "the corrected day counts, not the first one");
 
 const sixth = await createCreditCard({
 	db,

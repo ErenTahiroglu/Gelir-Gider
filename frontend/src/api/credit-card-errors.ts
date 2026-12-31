@@ -50,7 +50,11 @@ export function mapCreditCardError(err: unknown): string {
 			case "CREDIT_CARD_NOT_ACTIVE":
 				return "Bu kart aktif değil.";
 			case "CREDIT_CARD_CONFLICT":
-				return "Bu adla bir kart zaten var (arşivde olabilir). Başka bir ad yazın.";
+				return "Bu ad daha önce bir kartta kullanıldı (arşivde veya eski adı olabilir). Başka bir ad yazın.";
+			case "CREDIT_CARD_RECORDS_BEFORE_OPENING":
+				return "Bu kartta seçtiğiniz günden önce alışveriş var; borç iki kez sayılırdı. Daha eski bir gün seçin.";
+			case "CREDIT_CARD_BEFORE_OPENING":
+				return "Bu alışveriş kartın başlangıç gününden önce; başlangıç borcunun içinde.";
 			case "CREDIT_CARD_REVISION_CONFLICT":
 				return "Kart bilgileri başka bir işlemle güncellenmiş. Lütfen sayfayı yenileyip tekrar deneyin.";
 			case "CREDIT_CARD_CANNOT_ARCHIVE_WITH_LIABILITY":

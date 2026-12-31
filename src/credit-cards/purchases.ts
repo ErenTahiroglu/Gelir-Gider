@@ -85,6 +85,7 @@ import {
 	ensureCreditCardLedgerLinkInTransaction,
 	ensureCreditCardSystemAccountsInTransaction,
 } from "./ledger-provisioning";
+import { assertOutsideOpeningDebt } from "./opening-day";
 import type { PurchaseCursor } from "./pagination";
 import {
 	buildSplitReadModelInTransaction,
@@ -690,6 +691,10 @@ export async function recordCreditCardPurchaseInTransaction({
 		}
 	}
 
+	await assertOutsideOpeningDebt(tx, validCardId, {
+		purchaseOn: formatIstanbulPurchaseDate(validOccurredAt),
+	});
+
 	// 4. Resolve Ledger Accounts
 	const liabilityAccountId = await ensureCreditCardLedgerLinkInTransaction(
 		tx,
@@ -1226,6 +1231,12 @@ export async function updateCreditCardPurchaseInTransaction({
 			"CREDIT_CARD_REVISION_CONFLICT",
 			`Expected revision ${validExpectedRev} does not match current revision ${latestRev.revisionNo}`,
 		);
+	}
+
+	const purchaseOn = formatIstanbulPurchaseDate(validOccurredAt);
+	// An older record keeps its day; only a new day has to be outside.
+	if (purchaseOn !== latestRev.purchaseDate) {
+		await assertOutsideOpeningDebt(tx, event.creditCardId, { purchaseOn });
 	}
 
 	// Protection against uncoordinated economic updates to purchases with active splits
@@ -2350,6 +2361,9 @@ export async function recordCreditCardOpeningBalanceInTransaction({
 	}
 
 	assertNotFutureEvent(validOccurredAt);
+	await assertOutsideOpeningDebt(tx, validCardId, {
+		openingOn: formatIstanbulPurchaseDate(validOccurredAt),
+	});
 	// 4. Resolve Ledger Accounts
 	const liabilityAccountId = await ensureCreditCardLedgerLinkInTransaction(
 		tx,
@@ -2725,6 +2739,11 @@ export async function updateCreditCardOpeningBalanceInTransaction({
 			"CREDIT_CARD_REVISION_CONFLICT",
 			`Expected revision ${validExpectedRev} does not match current revision ${latestRev.revisionNo}`,
 		);
+	}
+
+	const openingOn = formatIstanbulPurchaseDate(validOccurredAt);
+	if (openingOn !== formatIstanbulPurchaseDate(latestRev.occurredAt)) {
+		await assertOutsideOpeningDebt(tx, event.creditCardId, { openingOn });
 	}
 
 	// 6. Resolve Ledger Accounts

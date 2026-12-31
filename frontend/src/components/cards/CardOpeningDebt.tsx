@@ -28,13 +28,8 @@ export function CardOpeningDebt({ cardId }: { cardId: string }) {
 	const [mode, setMode] = useState<"SHOW" | "EDIT" | "CANCEL">("SHOW");
 	const show = () => setMode("SHOW");
 	const write = useExclusiveWrite({
-		refresh: () =>
-			client.invalidateQueries({
-				predicate: ({ queryKey }) =>
-					/card|dashboard|cash-flow|month-close|midas|ledger|transactions|recommendations/.test(
-						String(queryKey[0]),
-					),
-			}),
+		// The debt of a card is in nearly every figure.
+		refresh: () => client.invalidateQueries(),
 		reread: () => query.refetch(),
 		reset: show,
 	});
