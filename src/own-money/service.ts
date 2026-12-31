@@ -255,29 +255,34 @@ async function openingsOf(tx: DatabaseTransaction, userId: string) {
 			.filter((row) => row.kind === KINDS.OPENING)
 			.map((row) => {
 				const { accountId, occurredOn } = fieldsOf(row.payload);
-				return [accountId, new Date(`${occurredOn}T00:00:00+03:00`)];
+				return [
+					accountId as string,
+					new Date(`${occurredOn}T00:00:00+03:00`),
+				] as const;
 			}),
 	);
 }
 
 /**
- * Whether one of the accounts got a record from before its opening balance.
- * That balance may already contain the record, so the sum may be wrong.
+ * Why the sum of these accounts may be wrong: an account without an opening
+ * balance may have held money, and an opening balance may already contain a
+ * record from before it.
  */
-export async function recordsBeforeOpening(
+export async function openingDoubts(
 	tx: DatabaseTransaction,
 	userId: string,
 	accountIds: Set<string>,
 ) {
-	for (const [accountId, at] of await openingsOf(tx, userId)) {
-		if (
-			accountIds.has(accountId) &&
-			(await hasRecordsBefore(tx, accountId, at))
-		) {
-			return true;
+	const openings = await openingsOf(tx, userId);
+	const doubts = new Set<string>();
+	for (const accountId of accountIds) {
+		const at = openings.get(accountId);
+		if (!at) doubts.add("OPENING_NOT_STATED");
+		else if (await hasRecordsBefore(tx, accountId, at)) {
+			doubts.add("RECORDS_BEFORE_OPENING");
 		}
 	}
-	return false;
+	return doubts;
 }
 
 async function hasRecordsBefore(

@@ -41,6 +41,7 @@ import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { currentRevisions } from "../lib/current-revisions";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 import { alertSettingsOf } from "../notifications/settings";
+import { openingDoubts } from "../own-money/service";
 import { consumptionBetween } from "../spending/consumption";
 import { previousMonth, supportMonth, supportOutlook } from "./support-ceiling";
 
@@ -543,7 +544,9 @@ async function spendableNow(
 		midasAccountId: midas.id,
 	});
 
-	const reasons = new Set(["ONLY_MIDAS_COUNTED"]);
+	const counted = new Set([midas.ledgerAccountId]);
+	const reasons = await openingDoubts(tx, userId, counted);
+	reasons.add("ONLY_MIDAS_COUNTED");
 	const { statements, unbilled, ...card } = await cardClaimsOf(
 		tx,
 		userId,
@@ -552,11 +555,7 @@ async function spendableNow(
 	for (const reason of card.reasons) reasons.add(reason);
 	const { emergency, otherEarmarks } = earmarksOf(state.buckets);
 	const liquidity = cents(state.physicalBalance);
-	const familyMoney = await familyMoneyIn(
-		tx,
-		userId,
-		new Set([midas.ledgerAccountId]),
-	);
+	const familyMoney = await familyMoneyIn(tx, userId, counted);
 	if (familyMoney > 0n) reasons.add("FAMILY_MONEY_HELD");
 
 	return (days: number) => {

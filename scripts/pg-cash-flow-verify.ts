@@ -318,6 +318,11 @@ eq(
 	"a later debt counts in the horizon that holds it",
 );
 eq(h30?.spendable.state, "QUALIFIED", "never exact");
+eq(
+	h30?.spendable.reasons.includes("OPENING_NOT_STATED"),
+	true,
+	"an account without an opening balance is said, because the sum may miss it",
+);
 
 console.log("-- forecast");
 eq(

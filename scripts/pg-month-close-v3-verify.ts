@@ -550,6 +550,11 @@ eq(
 	["QUALIFIED", ["RECORDS_CHANGED_SINCE_CLOSE"]],
 	"what the owner confirmed did not have the late record",
 );
+eq(
+	(await surplus()).reasons.includes("OPENING_NOT_STATED"),
+	false,
+	"the opening balances are stated",
+);
 const early = await createManualExpense(db, USER, {
 	amount: "10.00",
 	sourceAssetAccountId: bank,

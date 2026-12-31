@@ -46,6 +46,8 @@ export const WHY: Record<string, string> = {
 		"Bir geçiş dönemindesin ama onaylı rezerv yazılmamış.",
 	RECORDS_CHANGED_SINCE_CLOSE:
 		"Kapanıştan sonra kayıt eklendi veya değişti; onayın bu kaydı kapsamıyor.",
+	OPENING_NOT_STATED:
+		"Sayılan bir hesabın açılış bakiyesi yazılmamış; başlangıçta para varsa bu rakam yanlıştır.",
 	RECORDS_BEFORE_OPENING:
 		"Sayılan bir hesapta açılış bakiyesinden önceye ait kayıt var; bakiye bu kaydı zaten içeriyor olabilir.",
 	INSTALLMENTS_MISSING: "Taksit satırı eksik harcama var.",

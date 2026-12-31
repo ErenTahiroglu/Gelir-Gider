@@ -15,7 +15,7 @@ import { formatSignedCentsToMoney } from "../ledger/money";
 import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 import { alertSettingsOf } from "../notifications/settings";
-import { recordsBeforeOpening } from "../own-money/service";
+import { openingDoubts } from "../own-money/service";
 import {
 	addDays,
 	assetBalance,
@@ -127,8 +127,8 @@ export async function surplusNow(
 		} else if (balance > 0n) reasons.add("UNMARKED_ACCOUNTS_HAVE_MONEY");
 	}
 
-	if (await recordsBeforeOpening(tx, userId, counted)) {
-		reasons.add("RECORDS_BEFORE_OPENING");
+	for (const doubt of await openingDoubts(tx, userId, counted)) {
+		reasons.add(doubt);
 	}
 
 	const { bucketBalance, emergency, otherEarmarks } = earmarksOf(state.buckets);
