@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { setServerClockForTest } from "../src/credit-cards/clock.ts";
 import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
 import {
+	contextBetween,
 	contextInForce,
 	createContextFact,
 	listContextFacts,
@@ -574,6 +575,81 @@ eq(
 	).then((codes) => codes.includes("OK")),
 	false,
 	"the database refuses the same",
+);
+
+console.log("\n== A PLAN IS NOT A FACT, AN END IS NOT A DELETION ==");
+const fact = async (fields: Record<string, unknown>) =>
+	createContextFact(db, USER, {
+		certainty: "CONFIRMED",
+		state: "ACTIVE",
+		idempotencyKey: key(),
+		...fields,
+	} as never);
+const currencies = async (from: string, to = from) =>
+	(await contextBetween(db, USER, from, to)).flatMap((f) =>
+		f.currencyCode ? [f.currencyCode] : [],
+	);
+const planned = await fact({
+	dimension: "HOUSING",
+	state: "PLANNED",
+	effectiveDate: "2029-01-01",
+	note: "move",
+});
+eq(
+	(await inForce("2029-02-01")).includes("HOUSING"),
+	false,
+	"a planned fact does not come true on its day by itself",
+);
+await updateContextFact(db, USER, planned.contextId, {
+	dimension: "HOUSING",
+	state: "ENDED",
+	certainty: "CONFIRMED",
+	effectiveDate: "2029-01-01",
+	untilDate: "2029-03-31",
+	note: "move",
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+});
+eq(
+	await Promise.all(
+		["2029-03-31", "2029-04-01"].map(async (day) =>
+			(await inForce(day)).includes("HOUSING"),
+		),
+	),
+	[true, false],
+	"an ended fact still held until its last day",
+);
+eq(
+	await codeOf(() =>
+		fact({
+			dimension: "LOCATION",
+			state: "ENDED",
+			effectiveDate: "2029-01-01",
+			note: "Izmir",
+		}),
+	),
+	"CONTEXT_INVALID_INPUT",
+	"an ended place needs its last day",
+);
+await fact({
+	dimension: "CURRENCY",
+	currencyCode: "USD",
+	effectiveDate: "2030-01-10",
+});
+await fact({
+	dimension: "CURRENCY",
+	currencyCode: "TRY",
+	effectiveDate: "2030-03-10",
+});
+eq(
+	[
+		await currencies("2030-03-09"),
+		await currencies("2030-03-10"),
+		await currencies("2030-03-01", "2030-03-31"),
+		await currencies("2030-04-01", "2030-04-30"),
+	],
+	[["USD"], ["TRY"], ["TRY", "USD"], ["TRY"]],
+	"a later currency replaces the earlier one; a month shows both",
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

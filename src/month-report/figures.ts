@@ -12,7 +12,7 @@ import { familyFundedConsumptionRevisions } from "../db/schema/family-consumptio
 import { incomeSources } from "../db/schema/income";
 import { familyMoneyOf, heldOf } from "../family-consumption/family-money-read";
 import {
-	contextInForce,
+	contextBetween,
 	supportCeilingFactAsOf,
 } from "../financial-context/service";
 import { getIstanbulCalendarDate } from "../income/calendar";
@@ -193,10 +193,11 @@ export async function figures(
 	for (const reason of planReasons) reasons.add(reason);
 
 	const firstDay = `${month}-01`;
+	const start = since && since < firstDay ? since : firstDay;
 	const family = await familyRecords(
 		tx,
 		userId,
-		since && since < firstDay ? since : firstDay,
+		start,
 		lastDay,
 		knownUntil,
 	);
@@ -253,7 +254,7 @@ export async function figures(
 
 	// No figure is converted: other currencies are not in the books.
 	const currencies = (
-		await contextInForce(tx, userId, lastDay, knownUntil)
+		await contextBetween(tx, userId, start, lastDay, knownUntil)
 	).filter((fact) => fact.currencyCode && fact.currencyCode !== "TRY");
 	const currency = currencies.length > 0 ? ["CONTEXT_CURRENCY_NOT_TRY"] : [];
 	for (const reason of currency) reasons.add(reason);

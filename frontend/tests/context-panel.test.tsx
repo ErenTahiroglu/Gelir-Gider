@@ -207,4 +207,31 @@ describe("context panel", () => {
 			note: "Taşınma",
 		});
 	});
+
+	it("starts a place as in force and asks for the last day of an ended one", async () => {
+		vi.mocked(contextApi.createContextFact).mockResolvedValue({} as never);
+		open();
+		set("Kayıt türü", "LOCATION");
+		expect(screen.getByLabelText("Durum")).toHaveValue("ACTIVE");
+		set("Başlangıç günü", "2026-09-01");
+		save();
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Yaşadığınız yeri yazın.",
+		);
+		set("Yer", "Izmir");
+		set("Durum", "ENDED");
+		save();
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("son gününü"),
+		);
+		expect(calls()).toHaveLength(0);
+	});
+
+	it("says that a plan does not come true by itself", () => {
+		open();
+		expect(screen.queryByText(/kendiliğinden geçerli olmaz/)).toBeNull();
+		set("Kayıt türü", "HOUSING");
+		set("Durum", "PLANNED");
+		expect(screen.getByText(/kendiliğinden geçerli olmaz/)).toBeInTheDocument();
+	});
 });

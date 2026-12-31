@@ -241,6 +241,8 @@ export function MonthCloseV3Card() {
 	const query = useQuery({
 		queryKey: ["month-close-v3", chosen ?? "last"],
 		queryFn: () => fetchMonthClose(chosen),
+		// Closing seals what the server has now, so the preview must be fresh.
+		staleTime: 0,
 	});
 	const closed = useQuery({
 		queryKey: ["month-close-v3", "list"],

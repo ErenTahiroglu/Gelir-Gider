@@ -58,6 +58,7 @@ export const CONTEXT_DIMENSIONS = [
 ] as const;
 /** These say enough without a note. */
 const SELF_EXPLAINING = new Set(["INCOME_END", "SUPPORT_CEILING", "CURRENCY"]);
+const NEEDS_LAST_DAY = new Set(["LOCATION", "CURRENCY", "RESERVE"]);
 const STATES = ["PLANNED", "ACTIVE", "ENDED", "UNCERTAIN"] as const;
 const CERTAINTIES = ["CONFIRMED", "FORECAST"] as const;
 
@@ -173,12 +174,17 @@ function normalize(input: ContextFactFields) {
 	) {
 		throw invalid();
 	}
+	const state = oneOf(input.state, STATES);
+	// Without its last day, an ended fact would look as if it never held.
+	if (state === "ENDED" && !untilDate && NEEDS_LAST_DAY.has(dimension)) {
+		throw invalid();
+	}
 	const note = (input.note as string | undefined)?.trim() || null;
 	if (!note && !SELF_EXPLAINING.has(dimension)) throw invalid();
 	return {
 		dimension,
 		incomeSourceId,
-		state: oneOf(input.state, STATES),
+		state,
 		certainty: oneOf(input.certainty, CERTAINTIES),
 		effectiveDate,
 		untilDate,
@@ -524,25 +530,45 @@ export async function listContextFacts(db: Database, userId: string) {
 }
 
 /**
- * Confirmed facts that hold on a day, side by side. An income end and a support
- * ceiling have their own rules and their own readers.
+ * Confirmed facts that held on some day of a window, without the income ends
+ * and the support ceiling, which have readers of their own. A planned fact does
+ * not come true by itself, and an ended one held until its last day. Daily life
+ * has one currency at a time: a later one replaces the earlier one.
  */
-export async function contextInForce(
+export async function contextBetween(
 	db: DatabaseOrTransaction,
 	userId: string,
-	day: string,
+	from: string,
+	to: string,
 	knownUntil?: Date,
 ) {
-	return (await factsOf(db, userId, knownUntil)).filter(
+	const facts = (await factsOf(db, userId, knownUntil)).filter(
 		(row) =>
 			row.dimension !== "INCOME_END" &&
 			row.dimension !== "SUPPORT_CEILING" &&
 			applies(row) &&
-			row.state !== "ENDED" &&
-			row.effectiveDate <= day &&
-			(row.untilDate === null || row.untilDate >= day),
+			(row.state === "ACTIVE" ||
+				(row.state === "ENDED" && row.untilDate !== null)),
 	);
+	const currencies = facts.filter((row) => row.dimension === "CURRENCY");
+	return facts.filter((row) => {
+		// Newest first, so the one before it in the list replaced it.
+		const next = currencies[currencies.indexOf(row) - 1];
+		return (
+			row.effectiveDate <= to &&
+			(row.untilDate === null || row.untilDate >= from) &&
+			(!next ||
+				(next.effectiveDate > from && next.effectiveDate > row.effectiveDate))
+		);
+	});
 }
+
+export const contextInForce = (
+	db: DatabaseOrTransaction,
+	userId: string,
+	day: string,
+	knownUntil?: Date,
+) => contextBetween(db, userId, day, day, knownUntil);
 
 /**
  * Confirmed reserves that hold today or start by the last day, also the

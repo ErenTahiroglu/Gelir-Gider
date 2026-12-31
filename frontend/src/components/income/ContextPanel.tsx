@@ -30,7 +30,7 @@ const DIMENSIONS: Record<ContextDimension, string> = {
 	HOUSING: "Konut durumu",
 	LOCATION: "Yaşadığım yer",
 	CURRENCY: "Günlük hayatın para birimi",
-	RESERVE: "Onayladığım ayrılan para",
+	RESERVE: "Ayrılan para (rezerv)",
 };
 const STATES: Record<ContextFactFields["state"], string> = {
 	PLANNED: "Planlanıyor",
@@ -38,6 +38,15 @@ const STATES: Record<ContextFactFields["state"], string> = {
 	ENDED: "Bitti",
 	UNCERTAIN: "Belirsiz",
 };
+
+/** These describe today, so they start as in force. */
+const NOW = new Set<ContextDimension>(["LOCATION", "CURRENCY", "RESERVE"]);
+/** These have a date that counts by itself, also when they are planned. */
+const DATED = new Set<ContextDimension>([
+	"INCOME_END",
+	"SUPPORT_CEILING",
+	"RESERVE",
+]);
 
 const emptyForm = () => ({
 	dimension: "INCOME_END" as ContextDimension,
@@ -76,7 +85,7 @@ export function ContextPanel() {
 	const refresh = () =>
 		queryClient.invalidateQueries({
 			predicate: (query) =>
-				/income|reference|budget|financial-context/.test(
+				/income|reference|budget|financial-context|month-|dashboard|recommend/.test(
 					String(query.queryKey[0]),
 				),
 		});
@@ -128,7 +137,15 @@ export function ContextPanel() {
 			form.dimension !== "SUPPORT_CEILING" &&
 			!form.note.trim()
 		) {
-			setError("Kısa bir not yazın.");
+			setError(
+				form.dimension === "LOCATION"
+					? "Yaşadığınız yeri yazın."
+					: "Kısa bir not yazın.",
+			);
+			return;
+		}
+		if (NOW.has(form.dimension) && form.state === "ENDED" && !form.untilDate) {
+			setError("Biten kaydın son gününü yazın.");
 			return;
 		}
 		const fields: ContextFactFields = {
@@ -210,9 +227,14 @@ export function ContextPanel() {
 							className="form-input"
 							disabled={editing !== null}
 							value={form.dimension}
-							onChange={(e) =>
-								set("dimension")(e.target.value as ContextDimension)
-							}
+							onChange={(e) => {
+								const dimension = e.target.value as ContextDimension;
+								setForm((current) => ({
+									...current,
+									dimension,
+									state: NOW.has(dimension) ? "ACTIVE" : "PLANNED",
+								}));
+							}}
 						>
 							{Object.entries(DIMENSIONS).map(([value, label]) => (
 								<option key={value} value={value}>
@@ -325,6 +347,12 @@ export function ContextPanel() {
 								</option>
 							))}
 						</select>,
+					)}
+					{form.state === "PLANNED" && !DATED.has(form.dimension) && (
+						<p>
+							Planlanan kayıt, günü gelince kendiliğinden geçerli olmaz.
+							Değişiklik olunca durumunu "Geçerli" yapın.
+						</p>
 					)}
 					{field(
 						"context-note",

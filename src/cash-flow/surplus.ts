@@ -156,7 +156,7 @@ export async function surplusNow(
 	if (
 		asked.has(null) &&
 		state.buckets.some(
-			(b) => b.bucketType === "MEDIUM_TERM_RESERVE" && cents(b.balance) > 0n,
+			(b) => b.bucketType !== "CREDIT_CARD_RESERVE" && cents(b.balance) > 0n,
 		)
 	) {
 		reasons.add("RESERVE_MAY_BE_COUNTED_TWICE");
