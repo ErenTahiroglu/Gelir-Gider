@@ -1,4 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TransactionDetailDrawer } from "../src/components/transactions/TransactionDetailDrawer";
@@ -252,5 +258,60 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 		expect(screen.queryByTestId("detail-void-btn")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("detail-edit-btn")).not.toBeInTheDocument();
 		expect(screen.getByTestId("detail-voided-badge")).toBeInTheDocument();
+	});
+
+	it("leads from a card purchase to the page where it can be corrected", async () => {
+		const tx = {
+			...mockTx,
+			kind: "CREDIT_CARD_PURCHASE",
+			payload: {
+				eventId: "p-1",
+				cardId: "card-1",
+				amount: "175.00",
+				purchaseCategory: "UNCLASSIFIED",
+			},
+		};
+		global.fetch = vi.fn().mockImplementation((url: string) =>
+			Promise.resolve({
+				ok: true,
+				status: 200,
+				json: () =>
+					Promise.resolve(
+						url.includes("/revisions")
+							? { revisions: [], nextCursor: null }
+							: url.includes("/transactions/")
+								? tx
+								: {
+										accounts: [],
+										nextCursor: null,
+										categories: [],
+										assignments: {},
+									},
+					),
+				headers: new Headers({ "content-type": "application/json" }),
+			}),
+		);
+		const rootRoute = createRootRoute({
+			component: () => (
+				<TransactionDetailDrawer
+					transactionId="tx-void-test-1"
+					isOpen={true}
+					onClose={vi.fn()}
+				/>
+			),
+		});
+		const router = createRouter({
+			routeTree: rootRoute,
+			history: createMemoryHistory({ initialEntries: ["/"] }),
+		});
+		await router.load();
+		render(
+			<QueryClientProvider client={queryClient}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>,
+		);
+		const link = await screen.findByRole("link", { name: "Harcamayı aç" });
+		expect(link).toHaveAttribute("href", "/cards/card-1/purchases/p-1");
+		expect(screen.getByText("Sınıflanmamış")).toBeInTheDocument();
 	});
 });

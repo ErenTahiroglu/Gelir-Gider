@@ -112,9 +112,10 @@ export const fetchCategorySuggestion = (merchant: string) =>
 	);
 
 export async function fetchCategoryAssignment(
-	transactionId: string,
+	subjectId: string,
+	subjectType: "MANUAL_EXPENSE" | "CREDIT_CARD_PURCHASE" = "MANUAL_EXPENSE",
 ): Promise<SpendingCategoryAssignmentsResponse> {
 	return apiGet<SpendingCategoryAssignmentsResponse>(
-		`/spending/category-assignments?subjectType=MANUAL_EXPENSE&subjectId=${encodeURIComponent(transactionId)}`,
+		`/spending/category-assignments?subjectType=${subjectType}&subjectId=${encodeURIComponent(subjectId)}`,
 	);
 }

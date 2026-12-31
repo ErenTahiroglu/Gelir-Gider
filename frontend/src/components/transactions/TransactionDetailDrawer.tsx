@@ -12,7 +12,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Edit, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -30,6 +30,7 @@ import type {
 	TransactionRevisionItem,
 } from "../../api/transactions-types";
 import { formatIstanbulDateTimeTurkish } from "../../lib/istanbul-date";
+import { SPENDING_CLASS, type SpendingClass } from "../../lib/spending-class";
 import { getTransactionDisplayModel } from "../../lib/transaction-display";
 import { AccessibleModal } from "../common/AccessibleModal";
 import { ManualExpenseVoidDialog } from "../manual-expenses/ManualExpenseVoidDialog";
@@ -145,19 +146,15 @@ export function TransactionDetailDrawer({
 		(c) => c.id === categoryId,
 	);
 
-	// Financial classification label
-	const getClassificationLabel = (bCat?: string) => {
-		switch (bCat) {
-			case "MANDATORY_EXPENSE":
-				return "Zorunlu Temel İhtiyaç";
-			case "DISCRETIONARY_SPEND":
-				return "Keyfi / Esnek Harcama";
-			case "SHORT_TERM_PURCHASE":
-				return "Planlı Kısa Vadeli Alım";
-			default:
-				return bCat ?? "—";
-		}
-	};
+	// A card purchase is corrected on its own page.
+	const cardId = transaction?.payload?.cardId;
+	const purchaseId = transaction?.payload?.eventId;
+	const cardPurchase =
+		transaction?.kind === "CREDIT_CARD_PURCHASE" &&
+		typeof cardId === "string" &&
+		typeof purchaseId === "string"
+			? { cardId, purchaseId }
+			: null;
 
 	// Start Void Flow
 	const handleOpenVoidDialog = () => {
@@ -298,7 +295,8 @@ export function TransactionDetailDrawer({
 								<div className="info-row">
 									<span className="info-label">Finansal Sınıf</span>
 									<span className="info-value">
-										{getClassificationLabel(display.budgetCategory)}
+										{SPENDING_CLASS[display.budgetCategory as SpendingClass] ??
+											display.budgetCategory}
 									</span>
 								</div>
 							)}
@@ -310,6 +308,19 @@ export function TransactionDetailDrawer({
 								</div>
 							)}
 						</div>
+
+						{cardPurchase && (
+							<div className="detail-actions">
+								<Link
+									to="/cards/$cardId/purchases/$purchaseId"
+									params={cardPurchase}
+									className="btn btn-secondary"
+									onClick={onClose}
+								>
+									Harcamayı aç
+								</Link>
+							</div>
+						)}
 
 						{/* Action Buttons: Only for ACTIVE MANUAL_EXPENSE */}
 						{transaction.kind === "MANUAL_EXPENSE" &&

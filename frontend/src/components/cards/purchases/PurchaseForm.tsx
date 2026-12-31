@@ -26,6 +26,7 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
 import { MoneyInput } from "../../common/MoneyInput";
+import { SpendingClassField } from "../../common/SpendingClassField";
 import { SharedPurchaseForm } from "./SharedPurchaseForm";
 
 export interface PurchaseFormProps {
@@ -151,7 +152,10 @@ export function PurchaseForm({
 						queryKey: ["spending-summary"],
 					});
 				} catch {
-					// Non-blocking secondary warning
+					setErrorMessage(
+						"Harcama kaydedildi, ama kategorisi kaydedilemedi. Yeniden kaydedin; harcama iki kez oluşmaz.",
+					);
+					return;
 				}
 			}
 
@@ -361,6 +365,12 @@ export function PurchaseForm({
 							/>
 						</div>
 					</div>
+
+					<SpendingClassField
+						value={purchaseCategory}
+						options={["MANDATORY_EXPENSE", "DISCRETIONARY_SPEND"]}
+						onChange={setPurchaseCategory}
+					/>
 
 					<div className="form-actions" style={{ marginTop: "1.5rem" }}>
 						{onCancel && (

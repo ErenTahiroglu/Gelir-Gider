@@ -158,6 +158,7 @@ export function getTransactionDisplayModel(transaction: {
 		typeLabel,
 		isVoided,
 		spendingCategoryId: getString("spendingCategoryId"),
-		budgetCategory: getString("budgetCategory"),
+		budgetCategory:
+			getString("budgetCategory") ?? getString("purchaseCategory"),
 	};
 }

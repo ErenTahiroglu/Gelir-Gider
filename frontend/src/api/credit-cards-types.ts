@@ -250,7 +250,7 @@ export interface CreditCardPurchaseResponse {
 export interface UpdatePurchasePayload {
 	expectedRevisionNo: number;
 	amount: string;
-	purchaseCategory: BudgetCategorySelection;
+	purchaseCategory: BudgetCategorySelection | "UNCLASSIFIED";
 	shortTermGoalId?: string | undefined;
 	merchant?: string | undefined;
 	description?: string | undefined;
@@ -352,7 +352,7 @@ export interface ReviseSharedPurchasePayload {
 	expectedPurchaseRevisionNo: number;
 	expectedSplitRevisionNo: number;
 	amount: string;
-	purchaseCategory: BudgetCategorySelection;
+	purchaseCategory: BudgetCategorySelection | "UNCLASSIFIED";
 	shortTermGoalId?: string | undefined;
 	merchant?: string | undefined;
 	description?: string | undefined;

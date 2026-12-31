@@ -39,6 +39,7 @@ import {
 	calculateRatioSplitPreview,
 } from "../../../lib/split-math";
 import { MoneyInput } from "../../common/MoneyInput";
+import { SpendingClassField } from "../../common/SpendingClassField";
 
 export interface SharedPurchaseFormProps {
 	cardId: string;
@@ -313,7 +314,10 @@ export function SharedPurchaseForm({
 						queryKey: ["spending-summary"],
 					});
 				} catch {
-					// Non-blocking secondary error
+					setErrorMessage(
+						"Harcama kaydedildi, ama kategorisi kaydedilemedi. Yeniden kaydedin; harcama iki kez oluşmaz.",
+					);
+					return;
 				}
 			}
 
@@ -515,6 +519,14 @@ export function SharedPurchaseForm({
 							</option>
 						))}
 					</select>
+				</div>
+
+				<div className="form-group" style={{ flex: 1 }}>
+					<SpendingClassField
+						value={purchaseCategory}
+						options={["MANDATORY_EXPENSE", "DISCRETIONARY_SPEND"]}
+						onChange={setPurchaseCategory}
+					/>
 				</div>
 
 				<div className="form-group" style={{ flex: 1 }}>

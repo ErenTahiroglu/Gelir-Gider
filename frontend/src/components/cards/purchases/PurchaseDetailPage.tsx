@@ -3,7 +3,7 @@
  *
  * Implements Section 31-38, 51-54:
  *   - Gross vs Personal vs External breakdown
- *   - Unshared lifecycle: edit / void via ordinary routes
+ *   - Unshared lifecycle: correction / void via ordinary routes
  *   - Coordinated shared lifecycle: shared-revisions / shared-void
  *   - Attach split for unshared purchase
  *   - Navigation to split details
@@ -26,6 +26,7 @@ import { AccessibleModal } from "../../common/AccessibleModal";
 import { VoidIsNotRefund } from "../../common/VoidIsNotRefund";
 import { AttachSplitModal } from "./AttachSplitModal";
 import { InstallmentPanel } from "./InstallmentPanel";
+import { PurchaseCorrection } from "./PurchaseCorrection";
 
 export interface PurchaseDetailPageProps {
 	cardId: string;
@@ -431,6 +432,15 @@ export function PurchaseDetailPage({
 					</div>
 				)}
 			</div>
+
+			{/* Shared: the split is read first, its revision is part of the request. */}
+			{!isVoid && (!hasActiveSplit || splitData) && (
+				<PurchaseCorrection
+					cardId={cardId}
+					purchase={purchase}
+					split={hasActiveSplit ? splitData?.split : undefined}
+				/>
+			)}
 
 			<InstallmentPanel
 				purchaseId={purchaseId}
