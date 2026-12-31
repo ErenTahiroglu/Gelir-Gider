@@ -17,7 +17,6 @@ import {
 	pushSubscriptionRevisions,
 	pushSubscriptions,
 } from "../db/schema/notifications";
-import { parseAggregateMoneyString } from "../ledger/money";
 import { getMonthCloseIstanbulPeriodBoundaries } from "../month-close/calendar";
 import { calculatePersonalSpendInTransaction } from "../spending/personal-spend-calculator";
 import { addDays, raiseAlertInTransaction } from "./alerts";

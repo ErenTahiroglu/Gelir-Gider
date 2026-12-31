@@ -232,9 +232,14 @@ export function validateNotificationOptionalText(
 
 const MAX_ENDPOINT_LENGTH = 2048;
 
+/** Push services of Chrome, Firefox, Safari and Edge. Port 443 only. */
+const PUSH_SERVICE_HOSTS =
+	/^(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)?push\.services\.mozilla\.com|([a-z0-9-]+\.)?push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/;
+
 /**
  * Validates the push subscription `endpoint`: string, trimmed non-empty,
- * HTTPS-only, max length 2048, no embedded userinfo (`user:pass@host`).
+ * HTTPS-only, max length 2048, no embedded userinfo (`user:pass@host`), host
+ * of a known push service.
  * Preserves path/query exactly -- does not "normalize away" meaningful
  * parts, it only trims surrounding whitespace.
  */
@@ -271,6 +276,13 @@ export function validateNotificationPushEndpoint(value: unknown): string {
 		throw new NotificationError(
 			"NOTIFICATION_INVALID_INPUT",
 			"endpoint must not contain embedded userinfo",
+		);
+	}
+	// The Worker posts to this address later, so it is not any host a session names.
+	if (!PUSH_SERVICE_HOSTS.test(parsed.host)) {
+		throw new NotificationError(
+			"NOTIFICATION_INVALID_INPUT",
+			"endpoint must belong to a known push service",
 		);
 	}
 	return trimmed;

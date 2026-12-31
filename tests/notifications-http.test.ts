@@ -11,7 +11,7 @@ import * as subscriptionsModule from "../src/notifications/subscriptions";
 const U1 = "11111111-1111-4111-8111-111111111111";
 const SUB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const EVT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const ENDPOINT = "https://push.example.com/token-abc123";
+const ENDPOINT = "https://fcm.googleapis.com/token-abc123";
 const P256DH = "a".repeat(88);
 const AUTH_KEY = "b".repeat(24);
 const OCCURRED_AT = "2026-09-22T09:00:00.000Z";

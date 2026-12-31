@@ -145,7 +145,7 @@ const base64url = (bytes: ArrayBuffer | Uint8Array) =>
 await registerPushSubscription({
 	db,
 	userId: USER,
-	endpoint: "https://push.example.test/send/one",
+	endpoint: "https://fcm.googleapis.com/send/one",
 	p256dh: base64url(await crypto.subtle.exportKey("raw", keys.publicKey)),
 	auth: base64url(crypto.getRandomValues(new Uint8Array(16))),
 	occurredAt: at("2027-06-01"),

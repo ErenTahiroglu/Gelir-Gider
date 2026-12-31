@@ -183,27 +183,53 @@ describe("validateNotificationCanonicalUuid / occurredAt / idempotencyKey", () =
 
 describe("validateNotificationPushEndpoint (Section 7)", () => {
 	it("accepts a well-formed https endpoint, preserving path/query", () => {
-		const endpoint = "https://fcm.example.test/synthetic/abc123?x=1&y=2";
+		const endpoint = "https://fcm.googleapis.com/synthetic/abc123?x=1&y=2";
 		expect(validateNotificationPushEndpoint(endpoint)).toBe(endpoint);
 	});
 	it("rejects a non-https endpoint", () => {
 		expect(() =>
-			validateNotificationPushEndpoint("http://fcm.example.test/abc"),
+			validateNotificationPushEndpoint("http://fcm.googleapis.com/abc"),
 		).toThrow();
 	});
 	it("rejects embedded userinfo", () => {
 		expect(() =>
 			validateNotificationPushEndpoint(
-				"https://user:pass@fcm.example.test/abc",
+				"https://user:pass@fcm.googleapis.com/abc",
 			),
 		).toThrow();
 	});
 	it("rejects an over-length endpoint", () => {
-		const endpoint = `https://fcm.example.test/${"a".repeat(2100)}`;
+		const endpoint = `https://fcm.googleapis.com/${"a".repeat(2100)}`;
 		expect(() => validateNotificationPushEndpoint(endpoint)).toThrow();
 	});
 	it("rejects a non-URL string", () => {
 		expect(() => validateNotificationPushEndpoint("not a url")).toThrow();
+	});
+	it("accepts the push services of the browsers", () => {
+		for (const host of [
+			"updates.push.services.mozilla.com",
+			"web.push.apple.com",
+			"wns2-par02p.notify.windows.com",
+			"jmt17.google.com",
+		]) {
+			const endpoint = `https://${host}/synthetic`;
+			expect(validateNotificationPushEndpoint(endpoint)).toBe(endpoint);
+		}
+	});
+	it("rejects every other host, because the Worker posts to it", () => {
+		for (const host of [
+			"push.example.test",
+			"storage.googleapis.com",
+			"fcm.googleapis.com.example.test",
+			"evilpush.apple.com",
+			"fcm.googleapis.com:8443",
+			"fcm.googleapis.com.",
+			"127.0.0.1",
+		]) {
+			expect(() =>
+				validateNotificationPushEndpoint(`https://${host}/synthetic`),
+			).toThrow("push service");
+		}
 	});
 });
 

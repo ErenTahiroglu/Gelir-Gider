@@ -11,7 +11,7 @@ const IDEMPOTENCY_KEY = "shared-register-key";
 
 const REGISTER_ARGS = {
 	userId: USER_ID,
-	endpoint: "https://fcm.example.test/synthetic/abc123",
+	endpoint: "https://fcm.googleapis.com/synthetic/abc123",
 	p256dh: "synthetic-p256dh-value",
 	auth: "synthetic-auth-value",
 	expirationTime: null,
