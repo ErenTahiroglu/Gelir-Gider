@@ -24,14 +24,55 @@ describe("text of a PDF", () => {
 					date: "2090-01-03",
 					description: "DENEME MARKET İSTANBUL",
 					amount: "1234.56",
+					mark: "NONE",
 				},
-				{ date: "2090-01-05", description: "ÖRNEK KAFE", amount: "85.00" },
+				{
+					date: "2090-01-05",
+					description: "ÖRNEK KAFE",
+					amount: "85.00",
+					mark: "NONE",
+				},
 				{
 					date: "2090-01-09",
 					description: "ÖDEMENİZ İÇİN TEŞEKKÜRLER",
 					amount: "-1000.00",
+					mark: "MINUS",
 				},
 			],
+			skipped: ["Toplam 319,56"],
+		});
+	});
+
+	it("names the pages on which it can read nothing", async () => {
+		const [first = []] = SAMPLE;
+		const result = await read(syntheticPdf([first, [], first]));
+		expect(result).toMatchObject({ pages: 3, unread: [2] });
+		// The end of a page is an empty line.
+		expect(
+			"lines" in result && result.lines.filter((line) => line.length === 0),
+		).toHaveLength(3);
+	});
+
+	it("does not take a page that is printed sideways as read", async () => {
+		const turned = (str: string) =>
+			item(str, 5, 5, { transform: [0, 9, -9, 0, 5, 5] });
+		const pages = [
+			[item("Başlık", 1, 1)],
+			[turned("05.01.2090 MARKET 100,00"), item("1", 1, 1)],
+		];
+		const library = {
+			getDocument: () => ({
+				promise: Promise.resolve({
+					numPages: 2,
+					getPage: async (n: number) => ({
+						getTextContent: async () => ({ items: pages[n - 1] ?? [] }),
+					}),
+				}),
+				destroy: async () => {},
+			}),
+		};
+		expect(await readPdf(library, new Uint8Array(1))).toMatchObject({
+			unread: [2],
 		});
 	});
 

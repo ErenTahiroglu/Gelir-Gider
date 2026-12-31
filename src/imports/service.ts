@@ -1496,6 +1496,42 @@ export async function resolveImportRow(
 					"Cannot resolve mappings on UNSUPPORTED record type",
 				);
 			}
+
+			// At staging a row without a category was not asked about, and the card
+			// or an equal record may be newer than the row.
+			if (nextStatus === "READY") {
+				const [found] = (
+					await analyzeDuplicatesAgainstDb(tx, params.userId, batch.provider, [
+						{
+							rowOrdinal: row.rowOrdinal,
+							recordType: row.recordType,
+							rawRowHash: row.rawRowHash,
+							semanticFingerprint: row.semanticFingerprint,
+							externalTransactionIdHash: null,
+							initialStatus: "READY",
+							payload: nextPayload,
+							occurredAt: currentRev.occurredAt,
+						},
+					])
+				).rowsWithStatus;
+				const known = await tx
+					.select({ id: importDuplicateCandidates.candidateId })
+					.from(importDuplicateCandidates)
+					.where(eq(importDuplicateCandidates.importRowId, row.id));
+				for (const c of found?.candidates ?? []) {
+					if (known.some(({ id }) => id === c.candidateId)) continue;
+					await tx.insert(importDuplicateCandidates).values({
+						userId: params.userId,
+						importRowId: row.id,
+						candidateType: c.candidateType,
+						candidateId: c.candidateId,
+						reasonCode: c.reasonCode,
+					});
+				}
+				if (found?.candidates.length || known.length > 0) {
+					nextStatus = "POSSIBLE_DUPLICATE";
+				}
+			}
 		} else if (params.action === "LINK_EXISTING") {
 			if (
 				currentRev.status !== "READY" &&

@@ -52,6 +52,9 @@ if (!from || !to || process.argv.length !== 4) {
 					: `the table was not read (${fixture.original.error})`
 			}.`,
 		);
+		if (read.unread.length > 0) {
+			console.log(`Pages without text that can be read: ${read.unread.join(", ")}`);
+		}
 		console.log("Words that stayed as printed:");
 		console.log(
 			[

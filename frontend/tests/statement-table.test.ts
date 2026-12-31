@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	hasDirection,
+	purchaseMark,
 	readStatementTable,
+	type StatementRow,
 	type TextLine,
 	toCardCsv,
 	toHistoryLines,
@@ -135,40 +138,199 @@ describe("a statement table of any bank", () => {
 			]),
 		).toEqual(["BALANCE_MISMATCH", 3]);
 	});
+
+	it("refuses a second table that it does not know", () => {
+		const good = line([10, "05.01.2090"], [100, "A"], amount("10,00"));
+		const usd = line(
+			[10, "İşlem Tarihi"],
+			[100, "Açıklama"],
+			[400, "Tutar (USD)"],
+		);
+		const shop = line([10, "12.01.2090"], [100, "SHOP"], amount("25,00"));
+		expect(errorOf([HEAD, good, usd, shop])).toEqual(["OTHER_TABLE", 3]);
+		// Movements above the first known titles are movements too.
+		expect(errorOf([shop, HEAD, good])).toEqual(["OTHER_TABLE", 1]);
+	});
+
+	it("takes an amount only from below its own title", () => {
+		const debitCredit = line(
+			[10, "Tarih"],
+			[100, "Açıklama"],
+			[300, "Borç"],
+			[400, "Alacak"],
+		);
+		// Nearer to one title than to the other, but below neither.
+		expect(
+			errorOf([
+				debitCredit,
+				line([10, "05.01.2090"], [100, "KİRA"], [360, "50,00"]),
+			]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+		// A loose "12" must not become a part of 12.100,00.
+		expect(
+			errorOf([
+				HEAD,
+				line([10, "05.01.2090"], [100, "A"], [402, "12"], amount("100,00")),
+			]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+		expect(
+			errorOf([
+				HEAD,
+				line([10, "05.01.2090"], [100, "A"], amount("12 100,00")),
+			]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+		expect(
+			rowsOf([
+				HEAD,
+				line([10, "05.01.2090"], [100, "A"], amount("- 100,00 TL")),
+			]),
+		).toEqual([["2090-01-05", "A", "-100.00"]]);
+	});
+
+	it("does not hide money in a description", () => {
+		expect(
+			errorOf([
+				HEAD,
+				line([10, "05.01.2090"], [100, "FAİZ"], amount("10,00")),
+				line([100, "BSMV 12,50"]),
+			]),
+		).toEqual(["LINE_UNREADABLE", 3]);
+	});
+
+	it("does not add a line of the next page or of another place", () => {
+		const good = line([10, "05.01.2090"], [100, "A"], amount("10,00"));
+		expect(rowsOf([HEAD, good, [], line([100, "Sayın DENEME"])])).toEqual([
+			["2090-01-05", "A", "10.00"],
+		]);
+		expect(rowsOf([HEAD, good, line([140, "ALT NOT"])])).toEqual([
+			["2090-01-05", "A", "10.00"],
+		]);
+	});
+
+	it("shows what it did not count as a movement", () => {
+		const read = readStatementTable([
+			HEAD,
+			line([10, "01.01.2090"], [100, "ÖNCEKİ DÖNEM BORCU"], amount("3.000,00")),
+			line([10, "05.01.2090"], [100, "TOPLAM GIDA"], amount("250,00")),
+			line([100, "Toplam"], amount("3.250,00")),
+		]);
+		expect(read).toMatchObject({
+			rows: [{ description: "TOPLAM GIDA", amount: "250.00" }],
+			skipped: ["01.01.2090 ÖNCEKİ DÖNEM BORCU 3.000,00", "Toplam 3.250,00"],
+		});
+	});
+
+	it("reads a movement that starts with its description", () => {
+		expect(
+			rowsOf([
+				line([10, "Açıklama"], [200, "Tarih"], [400, "Tutar"]),
+				line([10, "TOPLAM GIDA"], [200, "05.01.2090"], [395, "250,00"]),
+			]),
+		).toEqual([["2090-01-05", "TOPLAM GIDA", "250.00"]]);
+	});
+
+	it("reads an account that was emptied", () => {
+		const lines = [
+			line([10, "Tarih"], [100, "Açıklama"], [300, "Tutar"], [400, "Bakiye"]),
+			line([10, "05.01.2090"], [100, "A"], [295, "-10,00"], [405, "0,00"]),
+		];
+		expect(rowsOf(lines)).toHaveLength(1);
+		expect(
+			errorOf([HEAD, line([10, "05.01.2090"], [100, "A"], amount("0,00"))]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+	});
 });
 
-describe("what the existing previews take", () => {
-	const rows = [
-		{ date: "2090-01-05", description: 'A; "B"\nC', amount: "1234.56" },
-		{ date: "2090-01-06", description: "ÖDEME", amount: "-50.00" },
-	];
+const row = (
+	mark: StatementRow["mark"],
+	amount: string,
+	description = "A",
+) => ({
+	date: "2090-01-05",
+	description,
+	amount,
+	mark,
+});
 
-	it("writes account rows as history lines", () => {
-		expect(toHistoryLines(rows, "ACCOUNT")).toBe(
-			'05.01.2090;1234,56;A; "B" C\n06.01.2090;-50,00;ÖDEME',
+describe("which rows of a card statement are purchases", () => {
+	it("is known from the titles or from a lone minus", () => {
+		expect(purchaseMark([row("DEBIT", "-10.00"), row("CREDIT", "5.00")])).toBe(
+			"DEBIT",
+		);
+		expect(purchaseMark([row("NONE", "10.00"), row("MINUS", "-5.00")])).toBe(
+			"NONE",
 		);
 	});
 
-	it("turns the sign of a card statement, where a purchase is positive", () => {
-		expect(toHistoryLines(rows, "CARD")).toBe(
-			'05.01.2090;-1234,56;A; "B" C\n06.01.2090;50,00;ÖDEME',
-		);
+	it("is a question when a plus is printed or there is only a minus", () => {
+		expect(
+			purchaseMark([row("NONE", "10.00"), row("PLUS", "5.00")]),
+		).toBeNull();
+		expect(
+			purchaseMark([row("MINUS", "-10.00"), row("PLUS", "5.00")]),
+		).toBeNull();
+		expect(purchaseMark([row("MINUS", "-10.00")])).toBeNull();
 	});
 
-	it("writes only the purchases of a card statement as generic CSV", () => {
-		expect(toCardCsv(rows, "card-1")).toEqual({
+	it("writes only those rows as generic CSV, without a sign", () => {
+		const rows = [
+			row("DEBIT", "-1234.56", 'A; "B"\nC'),
+			row("CREDIT", "50.00", "ÖDEME"),
+		];
+		expect(toCardCsv(rows, "card-1", "DEBIT")).toEqual({
 			csv: 'recordType,cardId,date,amount,merchant\nCREDIT_CARD_PURCHASE,card-1,2090-01-05,1234.56,"A; ""B"" C"\n',
 			purchases: 1,
 			left: 1,
+			installments: [],
+		});
+	});
+
+	it("holds out an installment, which is a part of an older purchase", () => {
+		const rows = [
+			row("NONE", "100.00", "MARKET 3/6 TAKSİT"),
+			row("NONE", "20.00", "MAĞAZA 02/09"),
+			row("NONE", "5.00", "KAFE"),
+		];
+		expect(toCardCsv(rows, "c", "NONE")).toMatchObject({
+			purchases: 1,
+			left: 0,
+			installments: ["MARKET 3/6 TAKSİT", "MAĞAZA 02/09"],
 		});
 	});
 
 	it("cuts a description that the import would refuse", () => {
 		const { csv } = toCardCsv(
-			[{ date: "2090-01-05", description: "A".repeat(250), amount: "1.00" }],
+			[row("NONE", "1.00", "A".repeat(250))],
 			"c",
+			"NONE",
 		);
 		expect(csv).toContain(`"${"A".repeat(200)}"`);
 		expect(csv).not.toContain("A".repeat(201));
+	});
+});
+
+describe("the movements of an account", () => {
+	it("become history lines", () => {
+		expect(
+			toHistoryLines([
+				row("NONE", "1234.56", 'A; "B"\nC'),
+				row("MINUS", "-50.00", "ÖDEME"),
+			]),
+		).toBe('05.01.2090;1234,56;A; "B" C\n05.01.2090;-50,00;ÖDEME');
+	});
+
+	it("need a printed direction", () => {
+		expect(hasDirection([row("NONE", "1.00"), row("MINUS", "-1.00")])).toBe(
+			true,
+		);
+		expect(hasDirection([row("PLUS", "1.00"), row("MINUS", "-1.00")])).toBe(
+			true,
+		);
+		expect(hasDirection([row("DEBIT", "-1.00")])).toBe(true);
+		// Everything would count as money in.
+		expect(hasDirection([row("NONE", "1.00")])).toBe(false);
+		expect(hasDirection([row("NONE", "1.00"), row("PLUS", "1.00")])).toBe(
+			false,
+		);
 	});
 });

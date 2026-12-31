@@ -27,9 +27,12 @@ const statement = [
 	line([10, "07.01.2026"], [100, "ÖDEME"], [400, "-30,00"]),
 ];
 const onHistory = vi.fn();
-const choose = async (lines: TextLine[] | { error: pdf.PdfError }) => {
+const choose = async (
+	lines: TextLine[] | { error: pdf.PdfError },
+	unread: number[] = [],
+) => {
 	vi.mocked(pdf.readPdfFile).mockResolvedValue(
-		"error" in lines ? lines : { lines, pages: 1 },
+		"error" in lines ? lines : { lines, pages: 1, unread },
 	);
 	render(
 		<QueryClientProvider client={new QueryClient()}>
@@ -49,8 +52,8 @@ describe("bank document", () => {
 		const preview = await screen.findByRole("region", { name: "Okunanlar" });
 		expect(preview).toHaveTextContent("3 satır");
 		expect(preview).toHaveTextContent(/05\.01\.2026.*07\.01\.2026/);
-		expect(preview).toHaveTextContent(/Artı.*150,00/);
-		expect(preview).toHaveTextContent(/eksi.*30,00/);
+		expect(preview).toHaveTextContent(/İşaretsiz: 2 satır, toplam.*150,00/);
+		expect(preview).toHaveTextContent(/Eksi işaretli: 1 satır, toplam.*30,00/);
 		expect(preview).toHaveTextContent(/hiçbir bankanın biçimi doğrulanmadı/i);
 		expect(importsApi.stageImportBatch).not.toHaveBeenCalled();
 	});
@@ -79,7 +82,7 @@ describe("bank document", () => {
 		const body = vi.mocked(importsApi.stageImportBatch).mock.calls[0]?.[0];
 		expect(body).toMatchObject({
 			sourceKind: "GENERIC_CSV_V1",
-			sourceFileName: "statement-table-1.csv",
+			sourceFileName: "statement-table-2.csv",
 		});
 		// The name of the file and the document itself stay on the device.
 		expect(JSON.stringify(body)).not.toContain("gizli-ad");
@@ -116,6 +119,56 @@ describe("bank document", () => {
 			"05.01.2026;100,00;MARKET\n06.01.2026;50,00;KAFE\n07.01.2026;-30,00;ÖDEME",
 		);
 		expect(importsApi.stageImportBatch).not.toHaveBeenCalled();
+	});
+
+	it("asks which rows are purchases when the document does not say it", async () => {
+		await choose([
+			statement[0] as TextLine,
+			line([10, "05.01.2026"], [100, "MARKET"], [400, "100,00"]),
+			line([10, "07.01.2026"], [100, "ÖDEME"], [400, "30,00+"]),
+		]);
+		await screen.findByRole("option", { name: /Deneme Kart/ });
+		fireEvent.change(screen.getByLabelText("Kart"), {
+			target: { value: "card-1" },
+		});
+		fireEvent.click(screen.getByRole("checkbox", { name: /karşılaştırdım/ }));
+		expect(
+			screen.getByRole("button", { name: /incelemeye al/ }),
+		).toBeDisabled();
+		fireEvent.change(screen.getByLabelText("Harcama satırları"), {
+			target: { value: "NONE" },
+		});
+		expect(
+			screen.getByRole("button", { name: "1 harcamayı incelemeye al" }),
+		).toBeEnabled();
+	});
+
+	it("shows what stays out: installments, totals and pages without text", async () => {
+		await choose(
+			[
+				...statement,
+				line([10, "08.01.2026"], [100, "MAĞAZA 3/6 TAKSİT"], [400, "40,00"]),
+				line([100, "Toplam"], [400, "190,00"]),
+			],
+			[2],
+		);
+		const preview = await screen.findByRole("region", { name: "Okunanlar" });
+		expect(preview).toHaveTextContent(/2\. sayfada okunabilen metin yok/);
+		expect(preview).toHaveTextContent(/Toplam 190,00/);
+		expect(preview).toHaveTextContent(/MAĞAZA 3\/6 TAKSİT/);
+		expect(
+			screen.getByRole("button", { name: "2 harcamayı incelemeye al" }),
+		).toBeInTheDocument();
+	});
+
+	it("does not take an account without a printed direction", async () => {
+		await choose(statement.slice(0, 3));
+		fireEvent.click(await screen.findByLabelText("Hesap hareketleri"));
+		fireEvent.click(screen.getByRole("checkbox", { name: /karşılaştırdım/ }));
+		expect(
+			screen.getByRole("button", { name: "Geçmiş listesine geçir" }),
+		).toBeDisabled();
+		expect(screen.getByText(/para girişi mi çıkışı mı/)).toBeInTheDocument();
 	});
 
 	it("names what it could not read, and shows no part of it", async () => {

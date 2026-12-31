@@ -1,35 +1,41 @@
 /**
  * Reads the movement table of a bank document from positioned text. No bank is
  * assumed: the columns come from their Turkish titles. Either every movement
- * is read or none, because a missing row would look like no spending.
+ * is read or none, because a missing row would look like no spending. What is
+ * not clear is refused or asked, not guessed.
  */
 import { AMOUNT, isoDate } from "./history-lines";
-import { normalizeTurkishMoneyInput } from "./money";
 
 export interface TextItem {
 	x: number;
 	width: number;
 	text: string;
 }
-/** One printed line, left to right. */
+/** One printed line, left to right; an empty line is the end of a page. */
 export type TextLine = TextItem[];
+
+export type Mark = "NONE" | "PLUS" | "MINUS" | "DEBIT" | "CREDIT";
 
 export interface StatementRow {
 	date: string;
 	description: string;
 	/** Signed as printed; money out is negative with debit/credit columns. */
 	amount: string;
+	/** How the document says which way the money went. */
+	mark: Mark;
 }
 
 export type StatementError =
 	| "NO_TABLE"
 	| "NO_ROWS"
 	| "LINE_UNREADABLE"
+	| "OTHER_TABLE"
 	| "OTHER_CURRENCY"
 	| "BALANCE_MISMATCH";
 
 export type StatementResult =
-	| { rows: StatementRow[] }
+	/** `skipped` are lines with money that are not movements, to be shown. */
+	| { rows: StatementRow[]; skipped: string[] }
 	/** `line` counts from 1; null when the whole document is meant. */
 	| { error: StatementError; line: number | null };
 
@@ -46,16 +52,20 @@ const TITLES: [Role, RegExp][] = [
 	["credit", /^(alacak|giren|yatan)( tutarı?)?$/],
 	["balance", /^(kalan )?bakiye$/],
 ];
-/** Printed inside a table, but not movements. */
+const MONEY_TITLE = /tutar|borç|alacak|bakiye|puan/;
+/** Lines without a day that are not movements. */
 const NOT_A_ROW =
 	/^(genel |ara |sayfa )?toplam|^devreden|^önceki (dönem|ay|bakiye)|^(açılış|kapanış|dönem sonu) bakiye/;
+/** The same with a day: only when nothing else is said. */
+const CARRIED_OVER =
+	/^(devreden|önceki (dönem|ay))( borcu?| bakiye(si)?)?$|^(açılış|kapanış|dönem sonu) bakiye(si)?$/;
 const LOOKS_LIKE_MONEY = /\d[.,]\d{2}(?!\d)/;
 
 const clean = (text: string) => text.replace(/\s+/g, " ").trim();
 const lower = (text: string) => clean(text).toLocaleLowerCase("tr");
 
 /** Pieces that touch are one cell. */
-function cellsOf(line: TextLine): TextItem[] {
+export function cellsOf(line: TextLine): TextItem[] {
 	const cells: TextItem[] = [];
 	for (const item of [...line].sort((a, b) => a.x - b.x)) {
 		if (!item.text.trim()) continue;
@@ -69,18 +79,30 @@ function cellsOf(line: TextLine): TextItem[] {
 	return cells;
 }
 
-function titlesOf(cells: TextItem[]): Column[] | null {
+/** Null: not a line of titles. "other": titles of a table that is not known. */
+function titlesOf(cells: TextItem[]): Column[] | "other" | null {
 	const columns = cells.map((cell): Column => {
 		const title = lower(cell.text.replace(/\((tl|try|₺)\)/i, ""));
 		const role = TITLES.find(([, pattern]) => pattern.test(title))?.[0];
 		return { ...cell, role: role ?? null };
 	});
-	const has = (role: Role) =>
-		columns.filter((c) => c.role === role).length === 1;
-	return has("date") &&
-		has("text") &&
-		(has("amount") || (has("debit") && has("credit")))
-		? columns
+	const count = (role: Role) => columns.filter((c) => c.role === role).length;
+	if (
+		count("date") === 1 &&
+		count("text") === 1 &&
+		count("balance") <= 1 &&
+		(count("amount") === 1
+			? count("debit") + count("credit") === 0
+			: count("amount") === 0 && count("debit") === 1 && count("credit") === 1)
+	) {
+		return columns;
+	}
+	const title = cells.map((cell) => lower(cell.text)).join(" ");
+	return count("date") > 0 &&
+		cells.length > 1 &&
+		!/\d/.test(title) &&
+		(MONEY_TITLE.test(title) || count("text") > 0)
+		? "other"
 		: null;
 }
 
@@ -97,20 +119,27 @@ function columnOf(cell: TextItem, columns: Column[]): Column | undefined {
 	};
 	return [...columns].sort((a, b) => distance(a) - distance(b))[0];
 }
+const below = (cell: TextItem, column: Column) =>
+	cell.x < column.x + column.width && column.x < cell.x + cell.width;
 
 /** Whole cents, "currency" for foreign money, null when it cannot be read. */
-function centsOf(text: string): number | "currency" | null {
-	const bare = clean(text).replace(/\s?(tl|try|₺)$/i, "");
+function moneyOf(
+	text: string,
+): { cents: number; mark: "NONE" | "PLUS" | "MINUS" } | "currency" | null {
+	const bare = clean(text).replace(/^₺\s?|\s?(tl|try|₺)$/i, "");
 	if (/[a-z$€£]/i.test(bare)) return "currency";
-	const compact = bare.replace(/\s/g, "");
-	const signs = compact.match(/[+-]/g)?.length ?? 0;
-	const digits = compact.replace(/^[+-]|[+-]$/, "");
+	// A space inside the digits means two numbers, not a larger one.
+	const [, before, digits = "", after] =
+		/^([+-]?)\s?([\d.,]+)\s?([+-]?)$/.exec(bare) ?? [];
 	// "1234.56" and "1.234" are not how a Turkish document prints an amount.
-	if (signs > 1 || !AMOUNT.test(digits) || !/,\d{2}$/.test(digits)) return null;
-	const { canonical } = normalizeTurkishMoneyInput(digits);
-	if (!canonical) return null;
-	const value = Math.round(Number(canonical) * 100);
-	return compact.includes("-") ? -value : value;
+	if (!AMOUNT.test(digits) || !/,\d{2}$/.test(digits)) return null;
+	if (before && after) return null;
+	const cents = Number(digits.replace(/\D/g, ""));
+	const sign = before || after;
+	if (!Number.isSafeInteger(cents)) return null;
+	return sign === "-"
+		? { cents: 0 - cents, mark: "MINUS" }
+		: { cents, mark: sign ? "PLUS" : "NONE" };
 }
 
 const printed = (cents: number) =>
@@ -118,72 +147,133 @@ const printed = (cents: number) =>
 		Math.abs(cents) % 100,
 	).padStart(2, "0")}`;
 
-export function readStatementTable(lines: TextLine[]): StatementResult {
+export function readStatementTable(
+	lines: TextLine[],
+	/** Off only for a fixture, whose invented balances do not add up. */
+	{ checkBalance = true } = {},
+): StatementResult {
 	let columns: Column[] | null = null;
 	const rows: {
 		date: string;
 		description: string;
 		cents: number;
+		mark: Mark;
 		balance: number | null;
 		line: number;
 	}[] = [];
-	let open: (typeof rows)[number] | null = null;
+	const skipped: string[] = [];
+	let open: { row: (typeof rows)[number]; x: number } | null = null;
+	/** Above the titles of a page stand its header and its letterhead. */
+	let inTable = false;
 
 	for (const [index, raw] of lines.entries()) {
 		const line = index + 1;
 		const cells = cellsOf(raw);
+		const [first] = cells;
+		if (!first) {
+			open = null;
+			inTable = false;
+			continue;
+		}
+		const whole = cells.map((cell) => clean(cell.text)).join(" ");
 		const titles = titlesOf(cells);
+		if (titles === "other") return { error: "OTHER_TABLE", line };
 		if (titles) {
 			columns = titles;
 			open = null;
+			inTable = true;
 			continue;
 		}
-		if (!columns || !cells[0]) continue;
-		if (NOT_A_ROW.test(lower(cells[0].text))) {
-			open = null;
+		if (!columns) {
+			// A movement above the first titles belongs to a table without them.
+			if (isoDate(clean(first.text)) && LOOKS_LIKE_MONEY.test(whole)) {
+				return { error: "OTHER_TABLE", line };
+			}
 			continue;
 		}
 		const at: Partial<Record<Role, string>> = {};
+		let textX = 0;
+		let loose = false;
 		for (const cell of cells) {
-			const role = columnOf(cell, columns)?.role;
-			if (role) at[role] = at[role] ? `${at[role]} ${cell.text}` : cell.text;
+			const column = columnOf(cell, columns);
+			const role = column?.role;
+			if (!column || !role) continue;
+			if (role === "text" && at.text === undefined) textX = cell.x;
+			if (role !== "date" && role !== "text" && !below(cell, column)) {
+				loose = true;
+			}
+			at[role] = at[role] ? `${at[role]} ${cell.text}` : cell.text;
 		}
 		const money = [at.amount, at.debit, at.credit].filter(
 			(text) => text !== undefined,
 		);
 		const date = isoDate(clean(at.date ?? ""));
 		if (!date) {
+			if (
+				NOT_A_ROW.test(lower(first.text)) ||
+				NOT_A_ROW.test(lower(at.text ?? ""))
+			) {
+				skipped.push(whole);
+				open = null;
+				continue;
+			}
 			// A day that does not exist, or money that belongs to no day.
 			if (
 				/^\d{1,2}[./]\d{1,2}[./]\d{2,4}/.test(clean(at.date ?? "")) ||
-				money.some((text) => LOOKS_LIKE_MONEY.test(text))
+				money.some((text) => LOOKS_LIKE_MONEY.test(text)) ||
+				(inTable && LOOKS_LIKE_MONEY.test(at.text ?? ""))
 			) {
 				return { error: "LINE_UNREADABLE", line };
 			}
-			const onlyText = at.text !== undefined && Object.keys(at).length === 1;
-			if (onlyText && open) open.description += ` ${clean(at.text ?? "")}`;
-			else open = null;
+			if (
+				open &&
+				at.text !== undefined &&
+				Object.keys(at).length === 1 &&
+				Math.abs(textX - open.x) < 3
+			) {
+				open.row.description += ` ${clean(at.text)}`;
+			} else {
+				open = null;
+				if (LOOKS_LIKE_MONEY.test(whole)) skipped.push(whole);
+			}
 			continue;
 		}
-		const value = centsOf(money[0] ?? "");
+		inTable = true;
+		if (CARRIED_OVER.test(lower(at.text ?? ""))) {
+			skipped.push(whole);
+			open = null;
+			continue;
+		}
+		const value = moneyOf(money[0] ?? "");
 		if (value === "currency") return { error: "OTHER_CURRENCY", line };
-		if (money.length !== 1 || !value) {
+		if (
+			loose ||
+			money.length !== 1 ||
+			!value?.cents ||
+			// Less than nothing received: which way did it go?
+			(at.credit !== undefined && value.mark === "MINUS")
+		) {
 			return { error: "LINE_UNREADABLE", line };
 		}
 		let balance: number | null = null;
 		if (columns.some((c) => c.role === "balance")) {
-			const read = centsOf(at.balance ?? "");
-			if (typeof read !== "number") return { error: "LINE_UNREADABLE", line };
-			balance = read;
+			const read = moneyOf(at.balance ?? "");
+			if (read === null || read === "currency") {
+				return { error: "LINE_UNREADABLE", line };
+			}
+			balance = read.cents;
 		}
-		open = {
+		const out = at.debit !== undefined;
+		const row = {
 			date,
 			description: clean(at.text ?? ""),
-			cents: at.debit === undefined ? value : -Math.abs(value),
+			cents: out ? -Math.abs(value.cents) : value.cents,
+			mark: out ? "DEBIT" : at.credit !== undefined ? "CREDIT" : value.mark,
 			balance,
 			line,
-		};
-		rows.push(open);
+		} satisfies (typeof rows)[number];
+		rows.push(row);
+		open = { row, x: textX };
 	}
 
 	if (!columns) return { error: "NO_TABLE", line: null };
@@ -198,54 +288,71 @@ export function readStatementTable(lines: TextLine[]): StatementResult {
 				? before.balance + row.cents !== row.balance
 				: row.balance + before.cents !== before.balance;
 		});
-	const gap = broken(true);
+	const gap = checkBalance ? broken(true) : undefined;
 	if (gap && broken(false))
 		return { error: "BALANCE_MISMATCH", line: gap.line };
 	return {
-		rows: rows.map((row) => ({
-			date: row.date,
-			description: row.description,
-			amount: printed(row.cents),
+		rows: rows.map(({ date, description, cents, mark }) => ({
+			date,
+			description,
+			amount: printed(cents),
+			mark,
 		})),
+		skipped,
 	};
 }
 
-const centsOfRow = (row: StatementRow) => Math.round(Number(row.amount) * 100);
-
 /** For the owner to compare with the totals on the document. */
-export const signedTotals = (rows: StatementRow[]) => {
-	const sum = (sign: 1 | -1) =>
-		printed(
-			rows
-				.map((row) => sign * centsOfRow(row))
-				.filter((cents) => cents > 0)
-				.reduce((total, cents) => total + cents, 0),
-		);
-	return { plus: sum(1), minus: sum(-1) };
+export const totalOf = (rows: StatementRow[]) =>
+	printed(
+		rows.reduce(
+			(total, row) => total + Number(row.amount.replace(/\D/g, "")),
+			0,
+		),
+	);
+
+/**
+ * How the purchases of a card statement are marked; null when the document
+ * does not say it. A plus can mean a payment in one bank and a purchase in
+ * another.
+ */
+export function purchaseMark(rows: StatementRow[]): Mark | null {
+	const marks = new Set(rows.map((row) => row.mark));
+	if (marks.has("DEBIT")) return "DEBIT";
+	return marks.has("NONE") && !marks.has("PLUS") ? "NONE" : null;
+}
+
+/** Without a printed direction every movement would count as money in. */
+export const hasDirection = (rows: StatementRow[]) => {
+	const marks = new Set(rows.map((row) => row.mark));
+	return (
+		marks.has("DEBIT") ||
+		marks.has("CREDIT") ||
+		(marks.has("MINUS") && !(marks.has("NONE") && marks.has("PLUS")))
+	);
 };
 
-const turned = (amount: string) =>
-	amount.startsWith("-") ? amount.slice(1) : `-${amount}`;
-
 /** The text of the history preview, where money out is negative. */
-export const toHistoryLines = (
-	rows: StatementRow[],
-	kind: "CARD" | "ACCOUNT",
-) =>
+export const toHistoryLines = (rows: StatementRow[]) =>
 	rows
 		.map((row) => {
-			const amount = kind === "CARD" ? turned(row.amount) : row.amount;
 			const day = row.date.split("-").reverse().join(".");
-			return `${day};${amount.replace(".", ",")};${clean(row.description)}`;
+			return `${day};${row.amount.replace(".", ",")};${clean(row.description)}`;
 		})
 		.join("\n");
 
+/** "3/6" or "taksit": a part of a purchase that was made before. */
+const INSTALLMENT = /(^|\D)\d{1,2}\s?\/\s?\d{1,2}(?!\d)|taksit/;
+
 /**
- * The purchases of a card statement for the CSV import, which finds duplicates
- * and asks before it writes. Payments and refunds stay out and are counted.
+ * The purchases of a card statement for the CSV import, where they are
+ * reviewed. Other rows and installments stay out and are shown.
  */
-export function toCardCsv(rows: StatementRow[], cardId: string) {
-	const purchases = rows.filter((row) => !row.amount.startsWith("-"));
+export function toCardCsv(rows: StatementRow[], cardId: string, mark: Mark) {
+	const marked = rows.filter((row) => row.mark === mark);
+	const isPart = (row: StatementRow) =>
+		INSTALLMENT.test(lower(row.description));
+	const purchases = marked.filter((row) => !isPart(row));
 	// The import refuses a longer name.
 	const quoted = (text: string) =>
 		`"${clean(text).slice(0, 200).replaceAll('"', '""')}"`;
@@ -256,7 +363,7 @@ export function toCardCsv(rows: StatementRow[], cardId: string) {
 				"CREDIT_CARD_PURCHASE",
 				cardId,
 				row.date,
-				row.amount,
+				row.amount.replace("-", ""),
 				quoted(row.description),
 			].join(","),
 		),
@@ -265,6 +372,7 @@ export function toCardCsv(rows: StatementRow[], cardId: string) {
 	return {
 		csv,
 		purchases: purchases.length,
-		left: rows.length - purchases.length,
+		left: rows.length - marked.length,
+		installments: marked.filter(isPart).map((row) => row.description),
 	};
 }

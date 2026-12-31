@@ -12,12 +12,15 @@ import type { StageImportBatchResponse } from "../../api/imports-types";
 import { formatMoneyToTry } from "../../lib/money";
 import { type PdfError, readPdfFile } from "../../lib/pdf-text";
 import {
+	hasDirection,
+	type Mark,
+	purchaseMark,
 	readStatementTable,
 	type StatementError,
 	type StatementRow,
-	signedTotals,
 	toCardCsv,
 	toHistoryLines,
+	totalOf,
 } from "../../lib/statement-table";
 import { useExclusiveWrite } from "../../lib/use-exclusive-write";
 import { WriteStatus } from "../common/WriteStatus";
@@ -35,10 +38,24 @@ const TABLE_ERROR: Record<StatementError, string> = {
 		"Tarih, açıklama ve tutar başlıkları olan bir hareket tablosu bulunamadı.",
 	NO_ROWS: "Tabloda hareket bulunamadı.",
 	LINE_UNREADABLE: "satır okunamadı; bu yüzden hiçbir satır alınmadı.",
+	OTHER_TABLE:
+		"satırda başlıkları tanınmayan bir tablo var; hiçbir satır alınmadı.",
 	OTHER_CURRENCY: "satırda TL dışında bir tutar var; hiçbir satır alınmadı.",
 	BALANCE_MISMATCH:
 		"satırda bakiye tutara uymuyor; hiçbir satır alınmadı. Bir hareket eksik okunmuş olabilir.",
 };
+const MARK: Record<Mark, string> = {
+	NONE: "İşaretsiz",
+	PLUS: "Artı işaretli",
+	MINUS: "Eksi işaretli",
+	DEBIT: "Borç / çıkan sütunu",
+	CREDIT: "Alacak / giren sütunu",
+};
+interface Found {
+	rows: StatementRow[];
+	skipped: string[];
+	unread: number[];
+}
 const date = (day: string) => day.split("-").reverse().join(".");
 
 export function BankDocumentForm({
@@ -50,7 +67,8 @@ export function BankDocumentForm({
 	const client = useQueryClient();
 	const [reading, setReading] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
-	const [rows, setRows] = useState<StatementRow[] | null>(null);
+	const [found, setFound] = useState<Found | null>(null);
+	const [mark, setMark] = useState<Mark | null>(null);
 	const [kind, setKind] = useState<"CARD" | "ACCOUNT">("CARD");
 	const [cardId, setCardId] = useState("");
 	const [compared, setCompared] = useState(false);
@@ -68,18 +86,18 @@ export function BankDocumentForm({
 
 	async function choose(file: File) {
 		const turn = ++latest.current;
-		setRows(null);
+		setFound(null);
 		setProblem(null);
 		setCompared(false);
 		setReading(true);
 		let error: string | null = null;
-		let found: StatementRow[] | null = null;
+		let next: Found | null = null;
 		try {
 			const pdf = await readPdfFile(file);
 			if ("error" in pdf) error = FILE_ERROR[pdf.error];
 			else {
 				const table = readStatementTable(pdf.lines);
-				if ("rows" in table) found = table.rows;
+				if ("rows" in table) next = { ...table, unread: pdf.unread };
 				else {
 					error = `${table.line === null ? "" : `${table.line}. `}${TABLE_ERROR[table.error]}`;
 				}
@@ -90,21 +108,24 @@ export function BankDocumentForm({
 		if (turn !== latest.current) return;
 		setReading(false);
 		setProblem(error);
-		setRows(found);
+		setFound(next);
+		setMark(next && purchaseMark(next.rows));
 	}
 
-	const days = rows?.map((row) => row.date).sort() ?? [];
-	const totals = signedTotals(rows ?? []);
-	const card = rows && cardId ? toCardCsv(rows, cardId) : null;
-	const purchases = rows ? toCardCsv(rows, "").purchases : 0;
+	const rows = found?.rows ?? [];
+	const days = rows.map((row) => row.date).sort();
+	const marks = (Object.keys(MARK) as Mark[])
+		.map((key) => ({ key, rows: rows.filter((row) => row.mark === key) }))
+		.filter((group) => group.rows.length > 0);
+	const card = mark && toCardCsv(rows, cardId, mark);
 
 	function send() {
-		if (!card) return;
+		if (!card || !cardId) return;
 		const body = {
 			sourceKind: "GENERIC_CSV_V1" as const,
 			sourceContent: card.csv,
 			// The reader and its version, not the name of the document.
-			sourceFileName: "statement-table-1.csv",
+			sourceFileName: "statement-table-2.csv",
 			observedAt: new Date().toISOString(),
 		};
 		let staged: StageImportBatchResponse | undefined;
@@ -148,15 +169,39 @@ export function BankDocumentForm({
 				</div>
 			)}
 			<WriteStatus write={write} />
-			{rows && (
+			{found && (
 				<section aria-label="Okunanlar">
 					<h3>Okunanlar</h3>
 					<p>
 						{rows.length} satır, {date(days[0] ?? "")} –{" "}
-						{date(days.at(-1) ?? "")}. Artı işaretli toplam{" "}
-						{formatMoneyToTry(totals.plus)}, eksi işaretli toplam{" "}
-						{formatMoneyToTry(totals.minus)}.
+						{date(days.at(-1) ?? "")}.
 					</p>
+					<ul>
+						{marks.map((group) => (
+							<li key={group.key}>
+								{MARK[group.key]}: {group.rows.length} satır, toplam{" "}
+								{formatMoneyToTry(totalOf(group.rows))}
+							</li>
+						))}
+					</ul>
+					{found.unread.length > 0 && (
+						<div className="error-alert" role="alert">
+							{found.unread.join(", ")}. sayfada okunabilen metin yok (taranmış,
+							yan basılmış veya boş). Orada hareket varsa bu belgeyi
+							kullanmayın.
+						</div>
+					)}
+					{found.skipped.length > 0 && (
+						<>
+							<p>Hareket sayılmayan satırlar:</p>
+							<ul>
+								{found.skipped.map((text, index) => (
+									// biome-ignore lint/suspicious/noArrayIndexKey: equal lines are distinct rows
+									<li key={index}>{text}</li>
+								))}
+							</ul>
+						</>
+					)}
 					<p>
 						Tablo, sütun başlıklarından okundu; henüz hiçbir bankanın biçimi
 						doğrulanmadı. Satır sayısını ve toplamları belgeyle karşılaştırın.
@@ -218,30 +263,67 @@ export function BankDocumentForm({
 										))}
 									</select>
 								</label>
-								{rows.length > purchases && (
+								<label className="form-label">
+									Harcama satırları
+									<select
+										className="form-input"
+										value={mark ?? ""}
+										onChange={(e) => setMark((e.target.value as Mark) || null)}
+									>
+										<option value="">Belgeye bakıp seçin</option>
+										{marks.map(({ key }) => (
+											<option key={key} value={key}>
+												{MARK[key]}
+											</option>
+										))}
+									</select>
+								</label>
+								{card && card.left > 0 && (
 									<p>
-										{rows.length - purchases} ödeme veya iade satırı alınmaz;
-										onları kendi ekranından girin.
+										Diğer {card.left} satır (ödeme, iade) alınmaz; onları kendi
+										ekranından girin.
+									</p>
+								)}
+								{card && card.installments.length > 0 && (
+									<>
+										<p>
+											Taksit satırları alınmaz; taksitli alışverişi bir kez, tam
+											tutarıyla girin:
+										</p>
+										<ul>
+											{card.installments.map((text, index) => (
+												// biome-ignore lint/suspicious/noArrayIndexKey: equal lines are distinct rows
+												<li key={index}>{text}</li>
+											))}
+										</ul>
+									</>
+								)}
+								<button
+									type="button"
+									className="btn btn-primary"
+									disabled={!compared || !cardId || !card?.purchases}
+									onClick={send}
+								>
+									{card?.purchases ?? 0} harcamayı incelemeye al
+								</button>
+							</>
+						) : (
+							<>
+								{!hasDirection(rows) && (
+									<p>
+										Belge, satırların para girişi mi çıkışı mı olduğunu açıkça
+										göstermiyor; bu liste geçirilemez.
 									</p>
 								)}
 								<button
 									type="button"
 									className="btn btn-primary"
-									disabled={!compared || !card || purchases === 0}
-									onClick={send}
+									disabled={!compared || !hasDirection(rows)}
+									onClick={() => onHistory(toHistoryLines(rows))}
 								>
-									{purchases} harcamayı incelemeye al
+									Geçmiş listesine geçir
 								</button>
 							</>
-						) : (
-							<button
-								type="button"
-								className="btn btn-primary"
-								disabled={!compared}
-								onClick={() => onHistory(toHistoryLines(rows, "ACCOUNT"))}
-							>
-								Geçmiş listesine geçir
-							</button>
 						)}
 					</fieldset>
 				</section>

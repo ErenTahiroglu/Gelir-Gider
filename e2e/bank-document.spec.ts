@@ -51,9 +51,10 @@ test.describe("Bank document (S8)", () => {
 		const read = page.getByRole("region", { name: "Okunanlar" });
 		await expect(read).toContainText("3 satır");
 		await expect(read).toContainText("₺1.319,56");
+		await expect(read).toContainText("Toplam 319,56");
 		expect(sent).toEqual([]);
 
-		await read.getByRole("combobox").selectOption({
+		await read.getByRole("combobox").first().selectOption({
 			label: "Belge Kartı",
 		});
 		await read.getByRole("checkbox").check();

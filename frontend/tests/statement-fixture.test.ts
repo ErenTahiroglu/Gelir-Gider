@@ -15,7 +15,13 @@ const document = [
 	line([10, "İşlem Tarihi"], [100, "Açıklama"], [400, "Tutar (TL)"]),
 	line([10, "05.01.2026"], [100, "MARKET KADIKÖY 4417"], [410, "1.234,56"]),
 	line([10, "06.01.2026"], [100, "İADE"], [410, "-50,00 TL"]),
-	line([100, "Toplam"], [410, "1.184,56"]),
+	line([10, "07.01.2026"], [100, "Son Ödeme bonus"], [410, "5,00TL"]),
+	line([100, "Toplam GIDA"], [410, "1.184,56"]),
+	line([10, "Ayşe Ay"]),
+	[
+		{ x: 10, width: 10, text: "Ay" },
+		{ x: 20, width: 10, text: "şe" },
+	],
 ];
 
 describe("a fixture that can be shown to somebody", () => {
@@ -39,6 +45,11 @@ describe("a fixture that can be shown to somebody", () => {
 			"234,56",
 			"184,56",
 			"50,00",
+			"GIDA",
+			// Bank words can be names, and tell what a movement was.
+			"Ay",
+			"Ödeme",
+			"bonus",
 		]) {
 			expect(text).not.toContain(secret);
 		}
@@ -58,11 +69,12 @@ describe("a fixture that can be shown to somebody", () => {
 		expect(after.rows.map((r) => r.amount.startsWith("-"))).toEqual([
 			false,
 			true,
+			false,
 		]);
 		expect(text).toContain("İşlem Tarihi");
 		expect(text).toContain("Toplam");
 		// What the reader said about the original document, without its content.
-		expect(fixture.original).toEqual({ rows: 2 });
+		expect(fixture.original).toEqual({ rows: 3 });
 	});
 
 	it("does not join a long hidden text with the amount beside it", () => {
@@ -76,6 +88,26 @@ describe("a fixture that can be shown to somebody", () => {
 		];
 		expect(readStatementTable(close)).toHaveProperty("rows");
 		expect(readStatementTable(toFixture(close).lines)).toHaveProperty("rows");
+	});
+
+	it("writes a table with balances, which do not add up any more", () => {
+		const withBalance = [
+			line([10, "Tarih"], [100, "Açıklama"], [300, "Tutar"], [400, "Bakiye"]),
+			line([10, "05.01.2026"], [100, "A"], [295, "-10,00"], [400, "90,00"]),
+			line([10, "06.01.2026"], [100, "B"], [295, "-20,00"], [400, "70,00"]),
+		];
+		const { original, lines } = toFixture(withBalance);
+		expect(original).toEqual({ rows: 2 });
+		expect(readStatementTable(lines)).toHaveProperty("error");
+		expect(readStatementTable(lines, { checkBalance: false })).toHaveProperty(
+			"rows",
+		);
+	});
+
+	it("refuses a bank word in a line about something else", () => {
+		const leaked = structuredClone(fixture);
+		leaked.lines[0] = [{ x: 1, width: 5, text: "Kart XXXX" }];
+		expect(checkFixture(leaked)).toEqual(["Kart"]);
 	});
 
 	it("refuses a file in which anything else remained", () => {

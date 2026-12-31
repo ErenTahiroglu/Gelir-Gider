@@ -18,8 +18,8 @@ export type PdfError =
 	| "NO_TEXT";
 
 export type PdfResult =
-	| { lines: TextLine[]; pages: number }
-	| { error: PdfError };
+	/** `unread` are pages (from 1) with no text that can be read as lines. */
+	{ lines: TextLine[]; pages: number; unread: number[] } | { error: PdfError };
 
 interface PdfItem {
 	str: string;
@@ -28,19 +28,29 @@ interface PdfItem {
 	transform: number[];
 }
 
+const isTurned = ({ transform: [a = 0, b = 0] }: PdfItem) =>
+	Math.abs(b) > Math.abs(a) / 10;
+
+/** A scanned page, a sideways page or an empty one: movements may be on it. */
+function isUnread(items: PdfItem[]): boolean {
+	const letters = (some: PdfItem[]) =>
+		some.reduce((sum, item) => sum + item.str.trim().length, 0);
+	const turned = letters(items.filter(isTurned));
+	return letters(items) - turned <= turned;
+}
+
 /** Lines of one page, from the top. */
 export function linesOf(items: PdfItem[]): TextLine[] {
 	const lines: { y: number; height: number; line: TextLine }[] = [];
 	const upright = items
-		.map(({ str, width, transform: [a = 0, b = 0, , , x = 0, y = 0] }) => ({
+		.filter((item) => item.str !== "" && !isTurned(item))
+		.map(({ str, width, transform: [height = 0, , , , x = 0, y = 0] }) => ({
 			str,
 			width,
 			x,
 			y,
-			height: a,
-			turned: Math.abs(b) > Math.abs(a) / 10,
-		}))
-		.filter((item) => item.str !== "" && !item.turned);
+			height,
+		}));
 	for (const { str, width, x, y, height } of upright.sort(
 		(p, q) => q.y - p.y,
 	)) {
@@ -94,21 +104,21 @@ export async function readPdf(
 		const pages = document.numPages;
 		if (pages > MAX_PAGES) throw new Refused("TOO_MANY_PAGES");
 		const lines: TextLine[] = [];
+		const unread: number[] = [];
 		for (let page = 1; page <= pages; page++) {
 			const { items } = await (await document.getPage(page)).getTextContent();
-			lines.push(
-				...linesOf(
-					items.filter(
-						(item): item is PdfItem =>
-							typeof (item as Partial<PdfItem>).str === "string",
-					),
-				),
+			const text = items.filter(
+				(item): item is PdfItem =>
+					typeof (item as Partial<PdfItem>).str === "string",
 			);
+			if (isUnread(text)) unread.push(page);
+			// The empty line is the end of the page.
+			lines.push(...linesOf(text), []);
 		}
-		if (!lines.some((line) => line.some((item) => item.text.trim()))) {
+		if (unread.length === pages) {
 			throw new Refused("NO_TEXT");
 		}
-		return { lines, pages };
+		return { lines, pages, unread };
 	};
 	try {
 		return await Promise.race([
