@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import {
+	checkFixture,
+	toFixture,
+} from "../../scripts/helpers/statement-fixture";
+import { readStatementTable, type TextLine } from "../src/lib/statement-table";
+
+const line = (...cells: [number, string][]): TextLine =>
+	cells.map(([x, text]) => ({ x, width: text.length * 5.123, text }));
+const document = [
+	line([10, "GİZLİ BANKA A.Ş. Sayın Ayşe Yılmaz"]),
+	line([10, "IBAN TR12 0006 4000 0011 2345 6789 01"]),
+	line([10, "ayse@example.com 0532 123 45 67"]),
+	line([10, "İşlem Tarihi"], [100, "Açıklama"], [400, "Tutar (TL)"]),
+	line([10, "05.01.2026"], [100, "MARKET KADIKÖY 4417"], [410, "1.234,56"]),
+	line([10, "06.01.2026"], [100, "İADE"], [410, "-50,00 TL"]),
+	line([100, "Toplam"], [410, "1.184,56"]),
+];
+
+describe("a fixture that can be shown to somebody", () => {
+	const fixture = toFixture(document);
+	const text = JSON.stringify(fixture);
+
+	it("keeps nothing of names, places, numbers, days or amounts", () => {
+		for (const secret of [
+			"GİZLİ",
+			"Ayşe",
+			"Yılmaz",
+			"TR12",
+			"0006",
+			"6789",
+			"ayse",
+			"example",
+			"0532",
+			"KADIKÖY",
+			"4417",
+			"2026",
+			"234,56",
+			"184,56",
+			"50,00",
+		]) {
+			expect(text).not.toContain(secret);
+		}
+	});
+
+	it("does not keep the exact width of hidden text", () => {
+		// The width of a word in a known font can give the word away.
+		const widths = fixture.lines.flat().map((cell) => cell.width);
+		expect(widths.every((w) => Number.isInteger(w) && w % 5 === 0)).toBe(true);
+	});
+
+	it("keeps the layout: the same table is read from it", () => {
+		const before = readStatementTable(document);
+		const after = readStatementTable(fixture.lines);
+		if ("error" in before || "error" in after) throw new Error("unread");
+		expect(after.rows.length).toBe(before.rows.length);
+		expect(after.rows.map((r) => r.amount.startsWith("-"))).toEqual([
+			false,
+			true,
+		]);
+		expect(text).toContain("İşlem Tarihi");
+		expect(text).toContain("Toplam");
+		// What the reader said about the original document, without its content.
+		expect(fixture.original).toEqual({ rows: 2 });
+	});
+
+	it("does not join a long hidden text with the amount beside it", () => {
+		const close = [
+			document[3] as TextLine,
+			line(
+				[10, "05.01.2026"],
+				[100, "UZUN BİR İŞYERİ ADI VE ŞUBESİ VE ADRESİ VE KODU 12345"],
+				[390, "1.234,56"],
+			),
+		];
+		expect(readStatementTable(close)).toHaveProperty("rows");
+		expect(readStatementTable(toFixture(close).lines)).toHaveProperty("rows");
+	});
+
+	it("refuses a file in which anything else remained", () => {
+		expect(checkFixture(fixture)).toEqual([]);
+		const leaked = structuredClone(fixture);
+		leaked.lines[0] = [{ x: 1, width: 5, text: "Ayşe XXXX" }];
+		expect(checkFixture(leaked)).toEqual(["Ayşe"]);
+	});
+});

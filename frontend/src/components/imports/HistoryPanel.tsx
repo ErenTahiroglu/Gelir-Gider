@@ -45,7 +45,12 @@ function summaryRange(today: string) {
 	return [from, today.slice(0, 7)] as const;
 }
 
-export function HistoryPanel() {
+export function HistoryPanel({
+	initialText = "",
+}: {
+	/** Lines read from a document; the owner still previews them. */
+	initialText?: string;
+}) {
 	const queryClient = useQueryClient();
 	const [from, to] = summaryRange(getIstanbulCalendarDate().dateString);
 	const accounts = useQuery({
@@ -63,7 +68,7 @@ export function HistoryPanel() {
 
 	const [accountId, setAccountId] = useState("");
 	const [cutover, setCutover] = useState("");
-	const [text, setText] = useState("");
+	const [text, setText] = useState(initialText);
 	const [rows, setRows] = useState<HistoryRowInput[] | null>(null);
 	const [period, setPeriod] = useState({ start: "", end: "" });
 	// The lists the owner saw when they ticked the box.

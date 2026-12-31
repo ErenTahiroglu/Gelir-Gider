@@ -67,7 +67,8 @@ export default defineConfig({
 			workbox: {
 				clientsClaim: true,
 				globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
-				globIgnores: ["**/push-sw.js"],
+				// The PDF reader is large and loads only when a file is chosen (DEC-9).
+				globIgnores: ["**/push-sw.js", "**/assets/pdf*.js"],
 				navigateFallback: "/index.html",
 				navigateFallbackDenylist: [
 					API_NAVIGATION_DENYLIST,

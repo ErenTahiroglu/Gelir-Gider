@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import "../../api/domain-errors";
+import { BankDocumentForm } from "./BankDocumentForm";
 import { CsvImportForm } from "./CsvImportForm";
 import { ImportBatchList } from "./ImportBatchList";
 
@@ -9,12 +10,14 @@ const HistoryPanel = lazy(() =>
 
 export function ImportsPage() {
 	const [history, setHistory] = useState(false);
+	// Movements read from a document, for the history form.
+	const [lines, setLines] = useState("");
 	return (
 		<div className="page-container imports-page" data-testid="imports-page">
 			<header className="page-header">
 				<h1 className="page-title">Ekstre İçe Aktar</h1>
 				<p className="page-subtitle">
-					CSV ekstrelerinizi yükleyin, mükerrer kayıtları inceleyin ve
+					CSV veya PDF ekstrelerinizi yükleyin, mükerrer kayıtları inceleyin ve
 					hareketleri sisteme aktarın.
 				</p>
 			</header>
@@ -39,7 +42,10 @@ export function ImportsPage() {
 						role="tab"
 						aria-selected={history}
 						className={`segmented-tab ${history ? "active" : ""}`}
-						onClick={() => setHistory(true)}
+						onClick={() => {
+							setLines("");
+							setHistory(true);
+						}}
 						data-testid="tab-history"
 					>
 						Geçmiş (analiz)
@@ -49,12 +55,18 @@ export function ImportsPage() {
 
 			{history ? (
 				<Suspense fallback={<p>Yükleniyor…</p>}>
-					<HistoryPanel />
+					<HistoryPanel initialText={lines} />
 				</Suspense>
 			) : (
 				<div className="imports-layout">
 					<section className="imports-form-section">
 						<CsvImportForm />
+						<BankDocumentForm
+							onHistory={(read) => {
+								setLines(read);
+								setHistory(true);
+							}}
+						/>
 					</section>
 
 					<section className="imports-list-section">
