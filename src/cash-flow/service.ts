@@ -23,6 +23,7 @@ import {
 	personSettlementRevisions,
 	personSettlements,
 } from "../db/schema";
+import { inSnapshot } from "../db/snapshot";
 import { familyMoneyIn } from "../family-consumption/family-money-read";
 import { listIncomeEntitlements } from "../income/entitlements";
 import { listIncomeReceipts } from "../income/receipts";
@@ -824,82 +825,74 @@ export async function getCashFlow(
 		throw new CashFlowError("CASH_FLOW_INVALID_INPUT");
 	}
 	// One snapshot, so the parts of a figure agree with each other.
-	return db.transaction(
-		async (tx) => {
-			const snapshot = tx as unknown as Database;
-			const payables = await payablesOf(tx, userId);
-			const spendable = await spendableNow(tx, userId, today, payables);
-			const ends = await incomeEnds(tx, userId, today);
-			const living = await getEffectiveBasicLivingTarget({
-				db: snapshot,
-				userId,
-				periodMonth: today.slice(0, 7),
-			});
-			const expected = (
-				await listIncomeEntitlements({ db: snapshot, userId })
-			).filter((e) => e.status === "ACTIVE" && cents(e.outstandingAmount) > 0n);
+	return inSnapshot(db, async (tx) => {
+		const snapshot = tx as unknown as Database;
+		const payables = await payablesOf(tx, userId);
+		const spendable = await spendableNow(tx, userId, today, payables);
+		const ends = await incomeEnds(tx, userId, today);
+		const living = await getEffectiveBasicLivingTarget({
+			db: snapshot,
+			userId,
+			periodMonth: today.slice(0, 7),
+		});
+		const expected = (
+			await listIncomeEntitlements({ db: snapshot, userId })
+		).filter((e) => e.status === "ACTIVE" && cents(e.outstandingAmount) > 0n);
 
-			const { byCard } = await unbilledByCardOf(
-				tx,
-				userId,
-				await openStatementsOf(tx, userId),
-			);
-			const installments = await upcomingInstallments(
-				tx,
-				userId,
-				today,
-				byCard,
-			);
+		const { byCard } = await unbilledByCardOf(
+			tx,
+			userId,
+			await openStatementsOf(tx, userId),
+		);
+		const installments = await upcomingInstallments(tx, userId, today, byCard);
 
-			return {
-				modelVersion: CASH_FLOW_MODEL_VERSION,
-				asOf: now.toISOString(),
-				today,
-				horizons: HORIZONS.map((days) => {
-					const end = addDays(today, days);
-					const reasons = new Set(["FORECAST"]);
-					if (expected.some((e) => e.expectedReceiptOn === null)) {
-						reasons.add("EXPECTED_INCOME_WITHOUT_DATE");
-					}
-					if (expected.some((e) => e.overdue)) reasons.add("INCOME_OVERDUE");
-					const inflow = sum(
-						expected
-							.filter(
-								(e) =>
-									e.expectedReceiptOn !== null &&
-									e.expectedReceiptOn >= today &&
-									e.expectedReceiptOn <= end,
+		return {
+			modelVersion: CASH_FLOW_MODEL_VERSION,
+			asOf: now.toISOString(),
+			today,
+			horizons: HORIZONS.map((days) => {
+				const end = addDays(today, days);
+				const reasons = new Set(["FORECAST"]);
+				if (expected.some((e) => e.expectedReceiptOn === null)) {
+					reasons.add("EXPECTED_INCOME_WITHOUT_DATE");
+				}
+				if (expected.some((e) => e.overdue)) reasons.add("INCOME_OVERDUE");
+				const inflow = sum(
+					expected
+						.filter(
+							(e) =>
+								e.expectedReceiptOn !== null &&
+								e.expectedReceiptOn >= today &&
+								e.expectedReceiptOn <= end,
+						)
+						.map((e) => cents(e.outstandingAmount)),
+				);
+				const at = spendable?.(days);
+				return {
+					days,
+					spendable:
+						at?.spendable ?? unavailable<string>("NO_LIQUIDITY_ACCOUNT"),
+					parts: at?.parts ?? null,
+					forecastInflow: figure(money(inflow), reasons),
+					forecastOutflow: living
+						? figure(
+								money(cents(living.monthlyTargetAmount) * BigInt(days / 30)),
+								["FORECAST"],
 							)
-							.map((e) => cents(e.outstandingAmount)),
-					);
-					const at = spendable?.(days);
-					return {
-						days,
-						spendable:
-							at?.spendable ?? unavailable<string>("NO_LIQUIDITY_ACCOUNT"),
-						parts: at?.parts ?? null,
-						forecastInflow: figure(money(inflow), reasons),
-						forecastOutflow: living
-							? figure(
-									money(cents(living.monthlyTargetAmount) * BigInt(days / 30)),
-									["FORECAST"],
-								)
-							: unavailable<string>("NO_LIVING_TARGET"),
-						incomeEnding: ends(days),
-						installmentsDue: figure(
-							money(installments(end).cents),
-							installments(end).reasons,
-						),
-					};
-				}),
-				window: await monthFigures(tx, userId, month),
-				shortWindow: await shortWindowOf(tx, userId, today),
-				incomeEndsSoon: await incomeEndsSoonOf(tx, userId, today),
-				support: await supportOf(tx, userId, today),
-			};
-		},
-		{ isolationLevel: "repeatable read" },
-	);
+						: unavailable<string>("NO_LIVING_TARGET"),
+					incomeEnding: ends(days),
+					installmentsDue: figure(
+						money(installments(end).cents),
+						installments(end).reasons,
+					),
+				};
+			}),
+			window: await monthFigures(tx, userId, month),
+			shortWindow: await shortWindowOf(tx, userId, today),
+			incomeEndsSoon: await incomeEndsSoonOf(tx, userId, today),
+			support: await supportOf(tx, userId, today),
+		};
+	});
 }
 
 /** All card debt the ledger holds, billed and not yet billed. */

@@ -26,13 +26,13 @@ Every release candidate must pass all validation gates locally and in CI before 
    ```bash
    npm run check
    ```
-   Runs `cf-typegen`, `typecheck`, `lint`, `format:check`, and `test` (185 test suites, 2651 passed tests).
+   Runs `cf-typegen`, `typecheck`, `lint`, `format:check`, and `test`. The numbers of the exact commit are in its CI run.
 
 2. **PostgreSQL Runtime Verification (PGlite):**
    ```bash
    npm run test:pg
    ```
-   Runs the complete disposable PGlite migration chain (0000–0076) and all domain runtime
+   Runs the complete disposable PGlite migration chain and all domain runtime
    regression suites including the 7B.0 correctness and 7B.1-R1 transaction/ledger read models. This is a
    **required CI gate** — not local-report-only.
 
@@ -120,8 +120,8 @@ The Worker defines two automated cron triggers in `wrangler.jsonc` and `src/inde
 ## 7. Database Migration Procedure
 
 1. **Immutability:**
-   - Migrations `0000` through `0076` are strictly immutable.
-   - Any new database changes must be added forward-only as new sequential migration files (e.g., `0077_...sql`).
+   - A migration that was pushed is immutable (`0000` through `0097` now).
+   - Any new database changes must be added forward-only as new sequential migration files.
 
 2. **Application Flow:**
    - Execute migration runner or apply migrations against target PostgreSQL instance.
@@ -246,3 +246,45 @@ The application origin is read from `WEBAUTHN_ORIGIN` config — never hard-code
 | **LIVE RESTORE DRILL** | **BLOCKED — DISPOSABLE DATABASE UNAVAILABLE** | Restore logic verified with empty-target checks. |
 | **FINAL FRONTEND DOMAIN / WEBAUTHN ORIGIN** | **DEFERRED** | Awaiting production web frontend provisioning. |
 | **FULL APPLICATION PRODUCTION CUTOVER** | **DEFERRED** | Deferred pending frontend domain & integration. |
+
+The table above describes the backend before Budget Policy V3. Section 15 applies to MVP-1.
+
+---
+
+## 15. MVP-1 Release Prerequisites
+
+Nothing in this section is done or authorized by a green CI. Each step needs the owner.
+
+### Before the release
+
+1. **Know the target.** Read (do not change) which migrations the target database has. Compare with `migrations/meta/_journal.json`.
+2. **Back up, then restore the backup into an empty database** and compare the record counts. `npm run test:pg:real` proves the procedure with synthetic data only.
+3. **Rotate the credentials** that section 11 lists, after the target is known.
+4. **Measure on a deployed Worker with a synthetic account**, never with real data. Local numbers of `scripts/capacity-profile.ts` (24 months, 1,440 purchases, PostgreSQL on the same machine):
+
+   | Read | Round trips | Processor time |
+   | --- | --- | --- |
+   | Cash flow | 38 | about 15 ms |
+   | Suggestions | 40 | about 19 ms |
+   | Month close | 30 | about 7 ms |
+
+   The Workers Free plan gives 10 ms of processor time for a request. A local number is not the number of the Worker, but two reads are above this limit here. Do not release on the free plan before the deployed measurement is below the limit. The number of round trips does not grow with the history; each one costs the distance between the Worker and the database.
+5. **HSTS** is not sent by the app. Decide it for the zone when the final domain is known.
+
+### One release, in this order
+
+The V3 budget, the reports and the month close read the same facts. Release the database, the Worker and the pages together:
+
+1. Stop writes (do not use the app).
+2. Apply all missing migrations up to `0097`, in order.
+3. Deploy the Worker and the static files of the same commit.
+4. Check `/health`, `/ready`, sign-in, and that `/` and `/income` send a `Content-Security-Policy` header.
+5. Open the installed app two times. The first start can still show the old pages; the second one must show the new ones.
+
+Do not deploy this Worker on a database without `0097`: the import review and other V3 writes then fail. If the Worker must go back to the version before it, keep the migrated database; do not remove migrations. Test this combination with synthetic data before the release.
+
+### After the release, by the owner
+
+- Choose the cards that start a report. No card is chosen automatically, and no bank name is assumed.
+- Enter the opening amounts of own money, the financial context and the plan of the month. Until then the figures say that they are not available.
+- Months before the release have no reports. They are not made afterwards.

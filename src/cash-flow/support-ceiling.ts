@@ -33,9 +33,6 @@ const lastDayOf = (month: string) => {
 	return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
 };
 
-const istanbulMonth = (at: Date) =>
-	new Date(at.getTime() + 3 * 3_600_000).toISOString().slice(0, 7);
-
 /** Own income and support that were received in a month, from one reading. */
 export async function receiptsReader(
 	tx: DatabaseTransaction,

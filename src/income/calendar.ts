@@ -94,19 +94,20 @@ export function validateIsoCalendarDate(value: string): string {
 	return trimmed;
 }
 
+/** Built once: it costs much more than formatting a date. */
+const ISTANBUL_DATE = new Intl.DateTimeFormat("en-CA", {
+	timeZone: ISTANBUL_TIMEZONE,
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit",
+});
+
 /**
  * Formats a Date object into a calendar date string (YYYY-MM-DD)
  * strictly in the Europe/Istanbul timezone.
  */
 export function getIstanbulCalendarDate(date: Date): string {
-	const formatter = new Intl.DateTimeFormat("en-CA", {
-		timeZone: ISTANBUL_TIMEZONE,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-	});
-
-	const parts = formatter.formatToParts(date);
+	const parts = ISTANBUL_DATE.formatToParts(date);
 	const year = parts.find((p) => p.type === "year")?.value ?? "1970";
 	const month = parts.find((p) => p.type === "month")?.value ?? "01";
 	const day = parts.find((p) => p.type === "day")?.value ?? "01";

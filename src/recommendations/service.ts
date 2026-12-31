@@ -20,6 +20,7 @@ import {
 	budgetV3PlanRevisions as plans,
 } from "../db/schema/budget-v3";
 import { incomeSources } from "../db/schema/income";
+import { inSnapshot } from "../db/snapshot";
 import { withConfirmedIncomeEnds } from "../financial-context/income-end";
 import { dueFacts, reservesUntil } from "../financial-context/service";
 import { computeSha256Hex } from "../imports/fingerprint";
@@ -386,43 +387,40 @@ async function latestAnswers(tx: DatabaseTransaction, userId: string) {
 
 export async function listRecommendations(db: Database, userId: string) {
 	// One snapshot, so the items cannot contradict each other.
-	return db.transaction(
-		async (tx) => {
-			const now = getServerNow();
-			const { evidence, behavior } = await gather(tx, userId, now);
-			const answered = await latestAnswers(tx, userId);
-			return {
-				items: candidates(evidence).map((item) => {
-					const row = answered.get(chainKey(item));
-					const { impact } = (row?.recommendationJson ?? {}) as {
-						impact?: string | null;
-					};
-					return {
-						...item,
-						revisionNo: row?.revisionNo ?? 0,
-						answer: row
-							? {
-									decision: row.decision,
-									answeredAt: row.createdAt.toISOString(),
-								}
-							: null,
-						hidden: isHidden(
-							item,
-							row && {
+	return inSnapshot(db, async (tx) => {
+		const now = getServerNow();
+		const { evidence, behavior } = await gather(tx, userId, now);
+		const answered = await latestAnswers(tx, userId);
+		return {
+			items: candidates(evidence).map((item) => {
+				const row = answered.get(chainKey(item));
+				const { impact } = (row?.recommendationJson ?? {}) as {
+					impact?: string | null;
+				};
+				return {
+					...item,
+					revisionNo: row?.revisionNo ?? 0,
+					answer: row
+						? {
 								decision: row.decision,
-								period: row.period,
-								impact: impact ?? null,
-								answeredAt: row.createdAt,
-							},
-							now,
-						),
-					};
-				}),
-				behavior,
-			};
-		},
-		{ isolationLevel: "repeatable read" },
-	);
+								answeredAt: row.createdAt.toISOString(),
+							}
+						: null,
+					hidden: isHidden(
+						item,
+						row && {
+							decision: row.decision,
+							period: row.period,
+							impact: impact ?? null,
+							answeredAt: row.createdAt,
+						},
+						now,
+					),
+				};
+			}),
+			behavior,
+		};
+	});
 }
 
 export async function answerRecommendation(

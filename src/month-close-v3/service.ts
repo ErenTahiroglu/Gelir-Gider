@@ -17,6 +17,7 @@ import {
 } from "../db/schema/credit-card-statement-reconciliation";
 import { creditCardStatementRevisions } from "../db/schema/credit-cards";
 import { rewardEventRevisions, rewardEvents } from "../db/schema/rewards";
+import { inSnapshot } from "../db/snapshot";
 import { computeSha256Hex } from "../imports/fingerprint";
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { currentRevisions, recordedBefore } from "../lib/current-revisions";
@@ -362,41 +363,38 @@ export async function getMonthClose(
 ) {
 	const asked = month === undefined ? undefined : parseMonth(month);
 	// One snapshot, so the parts of a figure agree with each other.
-	return db.transaction(
-		async (tx) => {
-			const now = await databaseNow(tx);
-			const thisMonth = getIstanbulCalendarDate(now).slice(0, 7);
-			const chosen =
-				asked ??
-				getIstanbulCalendarDate(
-					new Date(startOf(`${thisMonth}-01`).getTime() - 1),
-				).slice(0, 7);
-			if (chosen > thisMonth) throw invalid();
-			const rows = await chainOf(tx, userId, chosen);
-			const [latest] = rows;
-			const live = await composeMonthClose(
-				tx,
-				userId,
-				chosen,
-				latest ?? { recordsConfirmed: false, familyRecordsConfirmed: false },
-				now,
-			);
-			const versions = [];
-			for (const row of rows) versions.push(await versionOf(row));
-			const sealed =
-				latest && !versions[0]?.damaged ? (latest.closeJson as Close) : null;
-			const { inputs: _, ...shown } = sealed ? withChanges(live, sealed) : live;
-			return {
-				month: chosen,
-				closable: chosen < thisMonth,
-				revisionNo: latest?.revisionNo ?? 0,
-				live: shown,
-				versions,
-				changedSinceClose: sealed && comparable(live) !== comparable(sealed),
-			};
-		},
-		{ isolationLevel: "repeatable read" },
-	);
+	return inSnapshot(db, async (tx) => {
+		const now = await databaseNow(tx);
+		const thisMonth = getIstanbulCalendarDate(now).slice(0, 7);
+		const chosen =
+			asked ??
+			getIstanbulCalendarDate(
+				new Date(startOf(`${thisMonth}-01`).getTime() - 1),
+			).slice(0, 7);
+		if (chosen > thisMonth) throw invalid();
+		const rows = await chainOf(tx, userId, chosen);
+		const [latest] = rows;
+		const live = await composeMonthClose(
+			tx,
+			userId,
+			chosen,
+			latest ?? { recordsConfirmed: false, familyRecordsConfirmed: false },
+			now,
+		);
+		const versions = [];
+		for (const row of rows) versions.push(await versionOf(row));
+		const sealed =
+			latest && !versions[0]?.damaged ? (latest.closeJson as Close) : null;
+		const { inputs: _, ...shown } = sealed ? withChanges(live, sealed) : live;
+		return {
+			month: chosen,
+			closable: chosen < thisMonth,
+			revisionNo: latest?.revisionNo ?? 0,
+			live: shown,
+			versions,
+			changedSinceClose: sealed && comparable(live) !== comparable(sealed),
+		};
+	});
 }
 
 export async function listMonthCloses(db: Database, userId: string) {

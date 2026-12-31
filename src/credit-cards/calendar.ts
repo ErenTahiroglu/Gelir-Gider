@@ -439,17 +439,19 @@ export function validateLiabilityEventStatusFilter(
 	return value;
 }
 
+/** Built once: it costs much more than formatting a date. */
+const ISTANBUL_DATE = new Intl.DateTimeFormat("en-CA", {
+	timeZone: "Europe/Istanbul",
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit",
+});
+
 /**
  * Formats a Date object as a YYYY-MM-DD string in the Europe/Istanbul time zone.
  */
 export function formatIstanbulPurchaseDate(occurredAt: Date): string {
-	const formatter = new Intl.DateTimeFormat("en-CA", {
-		timeZone: "Europe/Istanbul",
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-	});
-	return formatter.format(occurredAt);
+	return ISTANBUL_DATE.format(occurredAt);
 }
 
 /**
