@@ -82,9 +82,7 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 			categories: [],
 		});
 
-		render(<SharedPurchaseForm cardId="card-1" />, {
-			wrapper: createWrapper(),
-		});
+		await renderWithRouter(<SharedPurchaseForm cardId="card-1" />);
 
 		await waitFor(() => {
 			expect(
@@ -93,6 +91,10 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 				),
 			).toBeInTheDocument();
 		});
+		expect(screen.getByRole("link", { name: "Kişi ekle" })).toHaveAttribute(
+			"href",
+			"/people",
+		);
 
 		expect(
 			screen.queryByTestId("submit-shared-purchase-button"),

@@ -23,6 +23,7 @@ import {
 } from "../income/receipts";
 import { formatCentsToMoney, parsePositiveMoneyString } from "../ledger/money";
 import { lockLedgerAccountsInTransaction } from "../ledger/posting";
+import { isInternalAccount } from "../ledger/product-accounts";
 import { CanonicalTransactionError } from "../transactions/errors";
 import {
 	type BoundCanonicalTransactionResult,
@@ -209,7 +210,11 @@ async function validateAssetAccount(
 			`${field} "${accountId}" not found for this user`,
 		);
 	}
-	if (account.accountType !== "ASSET" || account.normalBalance !== "DEBIT") {
+	if (
+		account.accountType !== "ASSET" ||
+		account.normalBalance !== "DEBIT" ||
+		isInternalAccount(account.code)
+	) {
 		throw new PeopleError(
 			"PEOPLE_LEDGER_ACCOUNT_INVALID",
 			`${field} must have accountType='ASSET' and normalBalance='DEBIT'`,

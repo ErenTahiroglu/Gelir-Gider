@@ -82,7 +82,7 @@ describe("Template Management & Server Synchronization (Section 71-73)", () => {
 	const mockAccounts = [
 		{
 			accountId: "acc-1",
-			code: "100.01",
+			code: "USR_100_01",
 			name: "Nakit Kasa",
 			accountType: "ASSET" as const,
 			normalBalance: "DEBIT" as const,

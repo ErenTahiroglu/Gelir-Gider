@@ -9,6 +9,11 @@ import { StatementReopenModal } from "../src/components/cards/statements/Stateme
 
 vi.mock("../src/api/credit-cards-api");
 vi.mock("../src/api/manual-expenses-api");
+vi.mock("@tanstack/react-router", () => ({
+	Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
+		<a href={to}>{children}</a>
+	),
+}));
 
 function createWrapper() {
 	const queryClient = new QueryClient({
@@ -42,6 +47,9 @@ describe("F5 Card Statements & Payment Lifecycle", () => {
 					/Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı/i,
 				),
 			).toBeInTheDocument();
+			expect(
+				screen.getByRole("link", { name: "Midas hesabını bağla" }),
+			).toHaveAttribute("href", "/midas");
 		});
 
 		expect(
@@ -425,7 +433,7 @@ describe("F5 Card Statements & Payment Lifecycle", () => {
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "asset-bank",
-				code: "102.01",
+				code: "USR_102_01",
 				name: "Vakıfbank Vadesiz",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",

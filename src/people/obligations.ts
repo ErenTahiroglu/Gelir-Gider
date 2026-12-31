@@ -22,6 +22,7 @@ import {
 } from "../db/schema/people";
 import { formatCentsToMoney, parsePositiveMoneyString } from "../ledger/money";
 import { lockLedgerAccountsInTransaction } from "../ledger/posting";
+import { isInternalAccount } from "../ledger/product-accounts";
 import { ensureUserExpenseSystemAccountsInTransaction } from "../ledger/system-expense-accounts";
 import { CanonicalTransactionError } from "../transactions/errors";
 import {
@@ -324,7 +325,11 @@ async function validateFundingAssetAccount(
 			`Funding asset account "${accountId}" not found for this user`,
 		);
 	}
-	if (account.accountType !== "ASSET" || account.normalBalance !== "DEBIT") {
+	if (
+		account.accountType !== "ASSET" ||
+		account.normalBalance !== "DEBIT" ||
+		isInternalAccount(account.code)
+	) {
 		throw new PeopleError(
 			"PEOPLE_LEDGER_ACCOUNT_INVALID",
 			"Funding asset account must have accountType='ASSET' and normalBalance='DEBIT'",

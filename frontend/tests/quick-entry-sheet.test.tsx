@@ -96,7 +96,7 @@ describe("Quick Entry FAB, Sheet & Manual Execution (Section 62-66)", () => {
 	const mockAccounts = [
 		{
 			accountId: "acc-bank",
-			code: "102.01",
+			code: "USR_102_01",
 			name: "Vadesiz TL",
 			accountType: "ASSET" as const,
 			normalBalance: "DEBIT" as const,

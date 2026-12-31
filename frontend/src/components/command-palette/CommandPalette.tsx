@@ -6,6 +6,7 @@ import {
 	DollarSign,
 	FileSpreadsheet,
 	Home,
+	KeyRound,
 	Lightbulb,
 	Lock,
 	PieChart,
@@ -15,6 +16,7 @@ import {
 	TrendingUp,
 	Users,
 	Wallet,
+	Zap,
 } from "lucide-react";
 import type React from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -138,6 +140,30 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 				icon: <FileSpreadsheet size={18} aria-hidden="true" />,
 				keywords: ["csv", "ekstre yükle", "dosya aktar"],
 				action: () => void navigate({ to: "/imports" }),
+			},
+			{
+				id: "family-spending",
+				title: "Ailenin ödediği harcamalar",
+				category: "Gezinme",
+				icon: <Users size={18} aria-hidden="true" />,
+				keywords: ["aile", "destek", "geri ödeme"],
+				action: () => void navigate({ to: "/family-spending" }),
+			},
+			{
+				id: "quick-templates",
+				title: "Hızlı kayıt şablonları",
+				category: "Gezinme",
+				icon: <Zap size={18} aria-hidden="true" />,
+				keywords: ["şablon", "hızlı giriş"],
+				action: () => void navigate({ to: "/settings/quick-templates" }),
+			},
+			{
+				id: "devices",
+				title: "Cihazlar ve geçiş anahtarları",
+				category: "Gezinme",
+				icon: <KeyRound size={18} aria-hidden="true" />,
+				keywords: ["passkey", "güvenlik", "oturum"],
+				action: () => void navigate({ to: "/settings/devices" }),
 			},
 			{
 				id: "notifications",

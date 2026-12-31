@@ -100,18 +100,27 @@ describe("family-paid spending page", () => {
 				code: "USR_BANK",
 				name: "Banka",
 				accountType: "ASSET",
+				normalBalance: "DEBIT",
+				currency: "TRY",
+				archived: false,
 			},
 			{
 				accountId: "acc-inc",
 				code: "USR_INC",
 				name: "Maaş",
 				accountType: "INCOME",
+				normalBalance: "DEBIT",
+				currency: "TRY",
+				archived: false,
 			},
 			{
 				accountId: "acc-sys",
 				code: "PRCV_1",
 				name: "Alacak",
 				accountType: "ASSET",
+				normalBalance: "DEBIT",
+				currency: "TRY",
+				archived: false,
 			},
 		] as never);
 	});

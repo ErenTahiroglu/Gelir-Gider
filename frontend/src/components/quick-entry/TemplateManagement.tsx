@@ -45,8 +45,10 @@ import type {
 	QuickEntryTemplateType,
 	UpdateTemplatePayload,
 } from "../../api/quick-entry-types";
+import { isMoneyAccount } from "../../lib/money-account";
 import { AccessibleModal } from "../common/AccessibleModal";
 import { MoneyInput } from "../common/MoneyInput";
+import { NewMoneyAccount } from "../common/NewMoneyAccount";
 
 export function TemplateManagement() {
 	const queryClient = useQueryClient();
@@ -94,13 +96,7 @@ export function TemplateManagement() {
 	});
 
 	const selectableAccounts = useMemo(
-		() =>
-			(accounts ?? []).filter(
-				(acc) =>
-					acc.accountType === "ASSET" &&
-					acc.currency === "TRY" &&
-					acc.archived === false,
-			),
+		() => (accounts ?? []).filter(isMoneyAccount),
 		[accounts],
 	);
 
@@ -1146,6 +1142,7 @@ export function TemplateManagement() {
 									</option>
 								))}
 							</select>
+							<NewMoneyAccount onCreated={setSourceAssetAccountId} />
 						</div>
 					)}
 

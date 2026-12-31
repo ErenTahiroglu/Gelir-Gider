@@ -13,6 +13,7 @@ import {
 	type ParsedMoney,
 	parseMoneyString,
 } from "../ledger/money";
+import { isInternalAccount } from "../ledger/product-accounts";
 import { recordedBefore } from "../lib/current-revisions";
 import { CanonicalTransactionError } from "../transactions/errors";
 import {
@@ -258,7 +259,8 @@ export async function createIncomeReceiptInTransaction(
 
 		if (
 			destAccount.accountType !== "ASSET" ||
-			destAccount.normalBalance !== "DEBIT"
+			destAccount.normalBalance !== "DEBIT" ||
+			isInternalAccount(destAccount.code)
 		) {
 			throw new IncomeError(
 				"INCOME_DESTINATION_ACCOUNT_INVALID",
@@ -641,7 +643,8 @@ export async function reviseIncomeReceipt(
 
 		if (
 			destAccount.accountType !== "ASSET" ||
-			destAccount.normalBalance !== "DEBIT"
+			destAccount.normalBalance !== "DEBIT" ||
+			isInternalAccount(destAccount.code)
 		) {
 			throw new IncomeError(
 				"INCOME_DESTINATION_ACCOUNT_INVALID",

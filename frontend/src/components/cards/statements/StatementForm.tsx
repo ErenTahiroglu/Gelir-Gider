@@ -9,6 +9,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import {
@@ -144,7 +145,7 @@ export function StatementForm({
 
 		if (mode === "create" && !hasMidasAccount) {
 			setErrorMessage(
-				"Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı. Bu ayar daha sonraki Likidite aşamasında yönetilecek.",
+				"Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı.",
 			);
 			return;
 		}
@@ -174,7 +175,7 @@ export function StatementForm({
 				const midasAccountId = midasData?.liquidity?.midasAccountId;
 				if (!midasAccountId) {
 					setErrorMessage(
-						"Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı. Bu ayar daha sonraki Likidite aşamasında yönetilecek.",
+						"Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı.",
 					);
 					return;
 				}
@@ -283,8 +284,8 @@ export function StatementForm({
 						color: "#ca8a04",
 					}}
 				>
-					Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı. Bu
-					ayar daha sonraki Likidite aşamasında yönetilecek.
+					Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı.{" "}
+					<Link to="/midas">Midas hesabını bağla</Link>
 				</div>
 			)}
 

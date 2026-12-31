@@ -18,7 +18,9 @@ import type {
 	UpdateObligationPayload,
 } from "../../../api/people-types";
 import { normalizeTurkishMoneyInput } from "../../../lib/money";
+import { isMoneyAccount } from "../../../lib/money-account";
 import { MoneyInput } from "../../common/MoneyInput";
+import { NewMoneyAccount } from "../../common/NewMoneyAccount";
 
 interface ObligationFormProps {
 	mode: "create" | "edit";
@@ -71,13 +73,7 @@ export function ObligationForm({
 	});
 
 	const selectableAccounts = useMemo(
-		() =>
-			(accounts ?? []).filter(
-				(acc) =>
-					acc.accountType === "ASSET" &&
-					acc.currency === "TRY" &&
-					acc.archived === false,
-			),
+		() => (accounts ?? []).filter(isMoneyAccount),
 		[accounts],
 	);
 
@@ -535,6 +531,9 @@ export function ObligationForm({
 					<span className="form-hint">
 						Verilen borç bakiyesinin düşüleceği varlık hesabınız.
 					</span>
+					{!mutation.isPending && !isNetworkUncertain && (
+						<NewMoneyAccount onCreated={setFundingAssetAccountId} />
+					)}
 				</div>
 			)}
 

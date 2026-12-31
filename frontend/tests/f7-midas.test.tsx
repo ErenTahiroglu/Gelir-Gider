@@ -116,7 +116,7 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-1",
-				code: "100.01",
+				code: "USR_100_01",
 				name: "Midas Yatırım Hesabı",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -182,7 +182,7 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-1",
-				code: "100.01",
+				code: "USR_100_01",
 				name: "Midas TRY Hesabı",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -249,7 +249,7 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-1",
-				code: "100.01",
+				code: "USR_100_01",
 				name: "Midas TRY",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -548,7 +548,7 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-zero",
-				code: "100.02",
+				code: "USR_100_02",
 				name: "Midas Sıfır Bakiye",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -558,7 +558,7 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 			},
 			{
 				accountId: "acc-neg",
-				code: "100.03",
+				code: "USR_100_03",
 				name: "Negatif Kasa",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -591,7 +591,7 @@ describe("Phase F7 — Midas Liquidity, Setup & Card Reserve", () => {
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-neg-only",
-				code: "100.04",
+				code: "USR_100_04",
 				name: "Yalnızca Negatif",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",

@@ -42,7 +42,7 @@ export const MISSING: Record<string, { text: string; to: string }> = {
 	},
 	UNMARKED_ACCOUNTS_HAVE_MONEY: {
 		text: "Hangi hesapların kullanılabilir para olduğunu gözden geçir",
-		to: "/midas",
+		to: "/notifications",
 	},
 	NO_RELIABLE_INCOME_DATE: {
 		text: "Beklediğin gelirin tarihini gir",

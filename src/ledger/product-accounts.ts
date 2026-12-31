@@ -11,6 +11,12 @@ import {
 import { LedgerError } from "./errors";
 
 export const PRODUCT_LEDGER_ACCOUNT_PREFIX = "USR_";
+/**
+ * ASSET accounts that hold no money: what a person owes, and the cost of money
+ * sent to investments. No payment may use one.
+ */
+export const isInternalAccount = (code: string) => /^(PRCV|SYS)_/.test(code);
+
 export const ALLOWED_PRODUCT_ACCOUNT_TYPES = new Set<AccountType>([
 	"ASSET",
 	"INCOME",

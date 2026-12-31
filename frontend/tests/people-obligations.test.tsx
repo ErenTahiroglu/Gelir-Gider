@@ -61,7 +61,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-bank",
-				code: "102.01",
+				code: "USR_102_01",
 				name: "Vakıfbank Vadesiz",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -71,7 +71,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			},
 			{
 				accountId: "acc-cash",
-				code: "100.01",
+				code: "USR_100_01",
 				name: "Nakit Cüzdan",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",

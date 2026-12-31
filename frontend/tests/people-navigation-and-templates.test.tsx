@@ -66,7 +66,7 @@ describe("F6 Navigation & Quick Entry Templates — More Hub, Desktop & Obligati
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-bank",
-				code: "102.01",
+				code: "USR_102_01",
 				name: "Vakıfbank Vadesiz",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",

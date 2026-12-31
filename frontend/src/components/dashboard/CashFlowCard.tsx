@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	type CashFlow,
@@ -9,6 +10,7 @@ import {
 } from "../../api/cash-flow-api";
 import { formatMoneyToTry } from "../../lib/money";
 import { WHY } from "../month-close/report-text";
+import { MISSING } from "../suggestions/suggestion-text";
 
 const day = (iso: string) => iso.split("-").reverse().join(".");
 const percent = (bp: number) =>
@@ -28,6 +30,16 @@ function Value<T>({
 			{format(figure.value)}
 			{figure.state === "QUALIFIED" && <small> (yaklaşık)</small>}
 		</span>
+	);
+}
+
+/** Why a figure is limited, and where the owner can complete it. */
+function Why({ reason }: { reason: string }) {
+	const gap = MISSING[reason];
+	return (
+		<small>
+			{WHY[reason] ?? reason} {gap && <Link to={gap.to}>{gap.text}</Link>}
+		</small>
 	);
 }
 
@@ -52,7 +64,7 @@ function ShortFigures({ short }: { short: ShortWindow }) {
 			<ul>
 				{short.reasons.map((reason) => (
 					<li key={reason}>
-						<small>{WHY[reason] ?? reason}</small>
+						<Why reason={reason} />
 					</li>
 				))}
 			</ul>
@@ -108,7 +120,7 @@ function SupportFigures({ support }: { support: SupportCeiling }) {
 			<ul>
 				{[...reasons].map((reason) => (
 					<li key={reason}>
-						<small>{WHY[reason] ?? reason}</small>
+						<Why reason={reason} />
 					</li>
 				))}
 			</ul>
@@ -233,7 +245,7 @@ function Figures({ flow }: { flow: CashFlow }) {
 			<ul>
 				{[...reasons].map((reason) => (
 					<li key={reason}>
-						<small>{WHY[reason] ?? reason}</small>
+						<Why reason={reason} />
 					</li>
 				))}
 			</ul>

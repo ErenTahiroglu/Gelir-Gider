@@ -92,7 +92,7 @@ describe("F6 Settlements — Root Orchestrator, Waterfall, Cash vs Midas & Payab
 		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
 			{
 				accountId: "acc-bank",
-				code: "102.01",
+				code: "USR_102_01",
 				name: "İş Bankası Vadesiz",
 				accountType: "ASSET",
 				normalBalance: "DEBIT",
@@ -263,8 +263,11 @@ describe("F6 Settlements — Root Orchestrator, Waterfall, Cash vs Midas & Payab
 
 		// Natural copy per Section 42
 		expect(screen.getByTestId("midas-unavailable-hint")).toHaveTextContent(
-			"Midas hesabına gelen ödeme için önce likidite hesabı yapılandırılmalı. Bu ayar F7 Likidite ekranında yönetilecek.",
+			"Midas hesabına gelen ödeme için önce likidite hesabı yapılandırılmalı.",
 		);
+		expect(
+			screen.getByRole("link", { name: "Midas hesabını bağla" }),
+		).toHaveAttribute("href", "/midas");
 	});
 
 	it("handles network uncertainty with identical idempotency key and payload on retry", async () => {

@@ -6,6 +6,7 @@ import { fetchMidasLiquidity, setupMidasAccount } from "../../api/f7-api";
 import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
 import type { LedgerAccountItem } from "../../api/manual-expenses-types";
 import { formatMoneyToTry, parseMoneyToCents } from "../../lib/money";
+import { isMoneyAccount } from "../../lib/money-account";
 import { LedgerAccountProvisionModal } from "../income/LedgerAccountProvisionModal";
 
 interface MidasSetupCardProps {
@@ -31,17 +32,11 @@ export function MidasSetupCard({ onSetupSuccess }: MidasSetupCardProps) {
 	});
 
 	// Eligible candidate (Section 12):
-	// accountType === "ASSET" && normalBalance === "DEBIT" && currency === "TRY" && archived === false
 	// Prefer preventing negative-balance accounts using BigInt cents
 	const eligibleAccounts = useMemo(() => {
 		if (!accounts) return [];
 		return accounts.filter((acc: LedgerAccountItem) => {
-			if (
-				acc.accountType !== "ASSET" ||
-				acc.normalBalance !== "DEBIT" ||
-				acc.currency !== "TRY" ||
-				acc.archived
-			) {
+			if (!isMoneyAccount(acc)) {
 				return false;
 			}
 			try {

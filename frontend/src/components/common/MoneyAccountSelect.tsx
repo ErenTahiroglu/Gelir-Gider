@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
+import { isMoneyAccount } from "../../lib/money-account";
+import { NewMoneyAccount } from "./NewMoneyAccount";
 
 /** The owner's own asset accounts, by name. */
 export function useMoneyAccounts() {
@@ -9,9 +11,7 @@ export function useMoneyAccounts() {
 	});
 	return {
 		isError: accounts.isError,
-		items: (accounts.data ?? []).filter(
-			(a) => a.accountType === "ASSET" && a.code.startsWith("USR_"),
-		),
+		items: (accounts.data ?? []).filter(isMoneyAccount),
 	};
 }
 
@@ -45,6 +45,7 @@ export function MoneyAccountSelect({
 					</option>
 				))}
 			</select>
+			<NewMoneyAccount onCreated={onChange} />
 			{accounts.isError && <p role="alert">Hesaplar yüklenemedi.</p>}
 		</div>
 	);

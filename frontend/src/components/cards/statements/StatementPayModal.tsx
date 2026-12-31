@@ -10,6 +10,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
 import {
@@ -29,7 +30,9 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../../lib/money";
+import { isMoneyAccount } from "../../../lib/money-account";
 import { AccessibleModal } from "../../common/AccessibleModal";
+import { NewMoneyAccount } from "../../common/NewMoneyAccount";
 
 export interface StatementPayModalProps {
 	isOpen: boolean;
@@ -94,10 +97,7 @@ export function StatementPayModal({
 	// Filter outside payment assets
 	const eligibleAccounts = (accountsData ?? []).filter(
 		(acc: LedgerAccountItem) => {
-			if (acc.accountType !== "ASSET") return false;
-			if (acc.normalBalance !== "DEBIT") return false;
-			if (acc.currency !== "TRY") return false;
-			if (acc.archived) return false;
+			if (!isMoneyAccount(acc)) return false;
 			// Exclude Midas physical ledger asset
 			if (
 				midasData?.liquidity?.ledgerAccountId &&
@@ -494,7 +494,8 @@ export function StatementPayModal({
 									}}
 									data-testid="reserve-shortfall-warning"
 								>
-									Kart Rezervi tutarı ekstre için eksik kalmaktadır.
+									Kart Rezervi tutarı ekstre için eksik kalmaktadır.{" "}
+									<Link to="/midas">Rezerve para ayır</Link>
 								</p>
 							)}
 						</div>
@@ -537,6 +538,7 @@ export function StatementPayModal({
 							Midas dışı ekstre ödemeleri için kullanılacak TRY vadesiz / nakit
 							hesabı.
 						</small>
+						<NewMoneyAccount onCreated={setSelectedAssetId} />
 					</div>
 				)}
 

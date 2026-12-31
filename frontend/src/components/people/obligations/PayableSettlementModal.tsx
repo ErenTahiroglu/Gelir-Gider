@@ -11,8 +11,10 @@ import {
 	normalizeTurkishMoneyInput,
 	parseMoneyToCents,
 } from "../../../lib/money";
+import { isMoneyAccount } from "../../../lib/money-account";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { MoneyInput } from "../../common/MoneyInput";
+import { NewMoneyAccount } from "../../common/NewMoneyAccount";
 
 interface PayableSettlementModalProps {
 	isOpen: boolean;
@@ -66,13 +68,7 @@ export function PayableSettlementModal({
 	});
 
 	const selectableAccounts = useMemo(
-		() =>
-			(accounts ?? []).filter(
-				(acc) =>
-					acc.accountType === "ASSET" &&
-					acc.currency === "TRY" &&
-					acc.archived === false,
-			),
+		() => (accounts ?? []).filter(isMoneyAccount),
 		[accounts],
 	);
 
@@ -285,6 +281,9 @@ export function PayableSettlementModal({
 								</option>
 							))}
 						</select>
+					)}
+					{!mutation.isPending && !isNetworkUncertain && (
+						<NewMoneyAccount onCreated={setSourceAssetAccountId} />
 					)}
 				</div>
 

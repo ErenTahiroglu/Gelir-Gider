@@ -99,6 +99,12 @@ function open() {
 	);
 }
 
+vi.mock("@tanstack/react-router", () => ({
+	Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
+		<a href={to}>{children}</a>
+	),
+}));
+
 describe("cash flow card", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -123,6 +129,9 @@ describe("cash flow card", () => {
 		expect(
 			screen.getByText(/Temel yaşam hedefi girilmemiş/),
 		).toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: "Aylık temel yaşam giderini gir" }),
+		).toHaveAttribute("href", "/midas");
 		expect(screen.getByText(/Burs: 31\.08\.2027/)).toBeInTheDocument();
 		expect(screen.getByText(/uygulanamaz/)).toBeInTheDocument();
 		expect(screen.getAllByText(/kesin %50,/)).toHaveLength(3);

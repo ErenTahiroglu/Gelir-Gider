@@ -16,6 +16,9 @@ const account = (accountId: string, name: string, accountType = "ASSET") => ({
 	name,
 	accountType,
 	code: `USR_${accountId}`,
+	normalBalance: "DEBIT",
+	currency: "TRY",
+	archived: false,
 });
 const opening = {
 	id: "o-1",

@@ -28,7 +28,9 @@ import {
 	normalizeTurkishMoneyInput,
 	parseMoneyToCents,
 } from "../../../lib/money";
+import { isMoneyAccount } from "../../../lib/money-account";
 import { MoneyInput } from "../../common/MoneyInput";
+import { NewMoneyAccount } from "../../common/NewMoneyAccount";
 
 interface PersonSettleReceivablesPageProps {
 	personId: string;
@@ -72,13 +74,7 @@ export function PersonSettleReceivablesPage({
 	const isMidasAvailable = Boolean(midasLiquidity?.ledgerAccountId);
 
 	const selectableAccounts = useMemo(
-		() =>
-			(accounts ?? []).filter(
-				(acc) =>
-					acc.accountType === "ASSET" &&
-					acc.currency === "TRY" &&
-					acc.archived === false,
-			),
+		() => (accounts ?? []).filter(isMoneyAccount),
 		[accounts],
 	);
 
@@ -608,7 +604,7 @@ export function PersonSettleReceivablesPage({
 								data-testid="midas-unavailable-hint"
 							>
 								Midas hesabına gelen ödeme için önce likidite hesabı
-								yapılandırılmalı. Bu ayar F7 Likidite ekranında yönetilecek.
+								yapılandırılmalı. <Link to="/midas">Midas hesabını bağla</Link>
 							</div>
 						)}
 					</div>
@@ -637,6 +633,9 @@ export function PersonSettleReceivablesPage({
 										</option>
 									))}
 								</select>
+							)}
+							{!mutation.isPending && (
+								<NewMoneyAccount onCreated={setDestinationAssetAccountId} />
 							)}
 						</div>
 					)}

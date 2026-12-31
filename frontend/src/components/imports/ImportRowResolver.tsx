@@ -25,7 +25,9 @@ import type {
 import { fetchAllActiveIncomeSources } from "../../api/income-api";
 import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
 import { formatIstanbulDateTime } from "../../lib/istanbul-date";
+import { isMoneyAccount } from "../../lib/money-account";
 import { AccessibleModal } from "../common/AccessibleModal";
+import { NewMoneyAccount } from "../common/NewMoneyAccount";
 
 interface ImportRowResolverProps {
 	batchId?: string;
@@ -634,19 +636,16 @@ export function ImportRowResolver({
 													>
 														<option value="">Hesap Seçin...</option>
 														{ledgerAccountsData
-															?.filter(
-																(a) =>
-																	a.accountType === "ASSET" &&
-																	a.normalBalance === "DEBIT" &&
-																	a.currency === "TRY" &&
-																	!a.archived,
-															)
+															?.filter(isMoneyAccount)
 															.map((a) => (
 																<option key={a.accountId} value={a.accountId}>
 																	{a.name} ({a.currency})
 																</option>
 															))}
 													</select>
+													<NewMoneyAccount
+														onCreated={setSelectedDestAccountId}
+													/>
 												</div>
 
 												<button

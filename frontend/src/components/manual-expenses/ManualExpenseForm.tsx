@@ -37,8 +37,10 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../lib/money";
+import { isMoneyAccount } from "../../lib/money-account";
 import { CategoryHint } from "../common/CategoryHint";
 import { MoneyInput } from "../common/MoneyInput";
+import { NewMoneyAccount } from "../common/NewMoneyAccount";
 
 export interface ManualExpenseInitialValues {
 	amount?: string | undefined;
@@ -86,13 +88,7 @@ export function ManualExpenseForm({
 
 	// Filter usable source asset accounts: ASSET, TRY, not archived
 	const selectableAccounts = useMemo(
-		() =>
-			(accounts ?? []).filter(
-				(acc) =>
-					acc.accountType === "ASSET" &&
-					acc.currency === "TRY" &&
-					acc.archived === false,
-			),
+		() => (accounts ?? []).filter(isMoneyAccount),
 		[accounts],
 	);
 
@@ -779,6 +775,9 @@ export function ManualExpenseForm({
 						</>
 					)}
 				</select>
+				{!isSubmitting && (
+					<NewMoneyAccount onCreated={setSourceAssetAccountId} />
+				)}
 			</div>
 
 			{/* 3. Kategori */}

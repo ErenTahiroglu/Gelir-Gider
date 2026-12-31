@@ -64,7 +64,7 @@ vi.mock("../src/api/manual-expenses-api", () => ({
 			currency: "TRY",
 			archived: false,
 			balance: "1000.00",
-			code: "102.01",
+			code: "USR_102_01",
 		},
 	]),
 }));
@@ -785,7 +785,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				currency: "TRY",
 				archived: false,
 				name: "Kasa A",
-				code: "100.01",
+				code: "USR_100_01",
 				balance: "0.00",
 			},
 			{
@@ -795,7 +795,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				currency: "TRY",
 				archived: false,
 				name: "Hesap B",
-				code: "100.02",
+				code: "USR_100_02",
 				balance: "100.00",
 			},
 			{
@@ -805,7 +805,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				currency: "USD",
 				archived: false,
 				name: "Hesap C",
-				code: "100.03",
+				code: "USR_100_03",
 				balance: "100.00",
 			},
 			{
@@ -815,7 +815,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				currency: "TRY",
 				archived: true,
 				name: "Hesap D",
-				code: "100.04",
+				code: "USR_100_04",
 				balance: "100.00",
 			},
 		]);

@@ -20,7 +20,7 @@ vi.mock("../src/api/manual-expenses-api");
 const NAME = "Vakıf Bank Şube Hesabı";
 const account = {
 	accountId: "a1",
-	code: "X",
+	code: "USR_X",
 	name: NAME,
 	accountType: "ASSET",
 	normalBalance: "DEBIT",
@@ -73,7 +73,7 @@ describe("Midas setup: create the asset account in place", () => {
 		);
 		const [body] = create().mock.calls[0] ?? [];
 		expect(body).toMatchObject({ name: NAME, accountType: "ASSET" });
-		expect(body?.code).toMatch(/^VAKIF_BANK_SUBE_HESABI_[0-9A-F]{8}$/);
+		expect(body?.code).toMatch(/^ASSET_VAKIF_BANK_SUBE_HESABI_[0-9A-F]{8}$/);
 		expect(f7Api.setupMidasAccount).not.toHaveBeenCalled();
 	});
 

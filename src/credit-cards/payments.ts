@@ -19,6 +19,7 @@ import {
 	parseSignedAggregateMoneyString,
 } from "../ledger/money";
 import { lockLedgerAccountsInTransaction } from "../ledger/posting";
+import { isInternalAccount } from "../ledger/product-accounts";
 import { MidasError } from "../midas/errors";
 import {
 	createMidasAllocationTransferInTransaction,
@@ -394,6 +395,7 @@ export async function payCreditCardStatementInTransaction({
 			.select({
 				id: ledgerAccounts.id,
 				userId: ledgerAccounts.userId,
+				code: ledgerAccounts.code,
 				accountType: ledgerAccounts.accountType,
 				normalBalance: ledgerAccounts.normalBalance,
 				currency: ledgerAccounts.currency,
@@ -416,7 +418,8 @@ export async function payCreditCardStatementInTransaction({
 		}
 		if (
 			assetAcc.accountType !== "ASSET" ||
-			assetAcc.normalBalance !== "DEBIT"
+			assetAcc.normalBalance !== "DEBIT" ||
+			isInternalAccount(assetAcc.code)
 		) {
 			throw new CreditCardError(
 				"CREDIT_CARD_LEDGER_ACCOUNT_INVALID",

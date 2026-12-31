@@ -12,6 +12,7 @@ import {
 import { LedgerError } from "../ledger/errors";
 import { parsePositiveMoneyString } from "../ledger/money";
 import type { JournalLineInput } from "../ledger/posting";
+import { isInternalAccount } from "../ledger/product-accounts";
 import { ensureUserExpenseSystemAccountsInTransaction } from "../ledger/system-expense-accounts";
 import { upsertAssignment } from "../spending-categories/assignments";
 import { CanonicalTransactionError } from "../transactions/errors";
@@ -105,7 +106,7 @@ export async function verifyAssetAccountInTransaction(
 		);
 	}
 
-	if (acc.accountType !== "ASSET") {
+	if (acc.accountType !== "ASSET" || isInternalAccount(acc.code)) {
 		throw new ManualExpenseError(
 			"MANUAL_EXPENSE_INVALID_INPUT",
 			`Account ${assetAccountId} is not an ASSET account (type=${acc.accountType})`,

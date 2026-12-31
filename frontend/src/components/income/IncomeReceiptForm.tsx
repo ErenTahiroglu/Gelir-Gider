@@ -17,6 +17,7 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
 import { parseMoneyToCents } from "../../lib/money";
+import { isMoneyAccount } from "../../lib/money-account";
 import {
 	isDefiniteRejection,
 	PostWriteError,
@@ -91,13 +92,7 @@ export function IncomeReceiptForm({
 
 	// Eligible destination: ASSET, DEBIT, TRY, !archived
 	const eligibleAssetAccounts = useMemo(() => {
-		return (accounts ?? []).filter(
-			(acc) =>
-				acc.accountType === "ASSET" &&
-				acc.normalBalance === "DEBIT" &&
-				acc.currency === "TRY" &&
-				!acc.archived,
-		);
+		return (accounts ?? []).filter(isMoneyAccount);
 	}, [accounts]);
 
 	const handleAccountCreated = (account: ProductLedgerAccountItem) => {

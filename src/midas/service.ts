@@ -21,6 +21,7 @@ import {
 	parsePositiveMoneyString,
 	parseSignedAggregateMoneyString,
 } from "../ledger/money";
+import { isInternalAccount } from "../ledger/product-accounts";
 import { MidasError } from "./errors";
 import { calculateAllocationTransferFingerprint } from "./fingerprint";
 import {
@@ -226,6 +227,7 @@ export async function createMidasAccount({
 		.select({
 			id: ledgerAccounts.id,
 			userId: ledgerAccounts.userId,
+			code: ledgerAccounts.code,
 			accountType: ledgerAccounts.accountType,
 			normalBalance: ledgerAccounts.normalBalance,
 			currency: ledgerAccounts.currency,
@@ -244,6 +246,7 @@ export async function createMidasAccount({
 
 	if (
 		ledgerAcc.accountType !== "ASSET" ||
+		isInternalAccount(ledgerAcc.code) ||
 		ledgerAcc.normalBalance !== "DEBIT" ||
 		ledgerAcc.currency !== user.currency ||
 		ledgerAcc.archivedAt !== null

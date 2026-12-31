@@ -27,7 +27,7 @@ describe("Manual Expense Form Component — Create, Edit & OCC", () => {
 	const mockAccounts = [
 		{
 			accountId: "acc-111",
-			code: "100.01",
+			code: "USR_100_01",
 			name: "Nakit Kasa",
 			accountType: "ASSET",
 			normalBalance: "DEBIT" as const,
@@ -37,7 +37,7 @@ describe("Manual Expense Form Component — Create, Edit & OCC", () => {
 		},
 		{
 			accountId: "acc-archived",
-			code: "100.02",
+			code: "USR_100_02",
 			name: "Eski Kasa",
 			accountType: "ASSET",
 			normalBalance: "DEBIT" as const,

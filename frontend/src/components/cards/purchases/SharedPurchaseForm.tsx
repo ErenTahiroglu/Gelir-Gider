@@ -12,6 +12,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Plus, Trash2, Users } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { mapCreditCardError } from "../../../api/credit-card-errors";
@@ -341,8 +342,8 @@ export function SharedPurchaseForm({
 			>
 				<h4 style={{ margin: "0 0 0.5rem 0" }}>Ortak Harcama Kullanılamıyor</h4>
 				<p style={{ margin: 0 }}>
-					Ortak harcama için önce en az bir kişi kaydı gerekiyor. Kişi yönetimi
-					sonraki aşamada açılacak.
+					Ortak harcama için önce en az bir kişi kaydı gerekiyor.{" "}
+					<Link to="/people">Kişi ekle</Link>
 				</p>
 				{onCancel && (
 					<button

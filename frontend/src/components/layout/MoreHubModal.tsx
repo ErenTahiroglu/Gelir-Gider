@@ -107,7 +107,7 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 								<div className="more-hub-item-info">
 									<span className="more-hub-item-name">Ekstre İçe Aktar</span>
 									<span className="more-hub-item-desc">
-										CSV ekstre yükleme ve işlem eşleme
+										CSV ve PDF ekstre yükleme, işlem eşleme
 									</span>
 								</div>
 							</Link>

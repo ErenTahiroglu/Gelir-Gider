@@ -455,7 +455,8 @@ export function StatementDetailPage({
 											}}
 											data-testid="detail-reserve-shortfall-alert"
 										>
-											Kart Rezervi tutarı ekstre için eksik kalmaktadır.
+											Kart Rezervi tutarı ekstre için eksik kalmaktadır.{" "}
+											<Link to="/midas">Rezerve para ayır</Link>
 										</div>
 									)}
 								</div>
