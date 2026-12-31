@@ -35,6 +35,7 @@ import { midasRouter } from "./http/midas-routes";
 import { monthCloseRouter } from "./http/month-close-routes";
 import { notificationsRouter } from "./http/notifications-routes";
 import { ownMoneyRouter } from "./http/own-money-routes";
+import { withPageHeaders } from "./http/page-headers";
 import { peopleRouter } from "./http/people-routes";
 import { quickEntryTemplateRouter } from "./http/quick-entry-template-routes";
 import { recommendationRouter } from "./http/recommendation-routes";
@@ -188,7 +189,7 @@ export default {
 		ctx: ExecutionContext,
 	): Promise<Response> {
 		if (env.ASSETS && isSpaDocumentNavigation(request)) {
-			return env.ASSETS.fetch(request);
+			return withPageHeaders(await env.ASSETS.fetch(request));
 		}
 		return app.fetch(request, env, ctx);
 	},

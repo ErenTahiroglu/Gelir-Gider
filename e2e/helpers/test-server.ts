@@ -290,6 +290,15 @@ export async function startTestServer(): Promise<ServerInstance> {
 				return;
 			}
 
+			// Cloudflare applies dist/_headers to static files; this server has the
+			// one rule "/*".
+			for (const line of fs
+				.readFileSync(path.join(distDir, "_headers"), "utf8")
+				.split("\n")) {
+				const header = /^\s+([\w-]+): (.+)$/.exec(line);
+				if (header?.[1] && header[2]) res.setHeader(header[1], header[2]);
+			}
+
 			// 2. Static file resolution from dist/
 			let filePath = path.join(distDir, pathname);
 			let isFile = false;
