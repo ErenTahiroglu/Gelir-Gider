@@ -12,6 +12,7 @@ import { ensureDomainErrorsLoaded } from "./api/errors";
 import { AuthProvider, useAuth } from "./auth/auth-context";
 import { AuthGate } from "./components/auth/AuthGate";
 import { UnlockScreen } from "./components/auth/UnlockScreen";
+import { RouteError } from "./components/common/RouteError";
 import {
 	LazyAppShell,
 	preloadAppShell,
@@ -691,6 +692,7 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
 	routeTree,
 	defaultPreload: false,
+	defaultErrorComponent: RouteError,
 });
 
 declare module "@tanstack/react-router" {
