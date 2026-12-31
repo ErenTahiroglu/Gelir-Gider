@@ -28,7 +28,7 @@ const split = {
 	splitId: "s-1",
 	revisionNo: 4,
 	status: "ACTIVE",
-	splitMethod: "RATIO",
+	method: "RATIO",
 	userWeight: 2,
 	participants: [
 		{

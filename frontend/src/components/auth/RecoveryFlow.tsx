@@ -40,7 +40,7 @@ export function RecoveryFlow() {
 					className="auth-alert"
 					style={{
 						backgroundColor: "var(--color-warning-50)",
-						color: "var(--color-warning-700)",
+						color: "var(--text-warning)",
 						borderColor: "var(--color-warning-100)",
 						marginBottom: "var(--space-4)",
 						fontSize: "var(--font-size-xs)",

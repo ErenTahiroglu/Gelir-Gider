@@ -38,6 +38,14 @@ interface ImportRowResolverProps {
 	onResolved?: (updatedRow: ImportRowDetail) => void;
 }
 
+const CANDIDATE_REASON: Record<string, string> = {
+	SAME_CARD_DATE_AMOUNT: "Aynı kart, gün ve tutar",
+	SAME_CARD_DATE_AMOUNT_MERCHANT: "Aynı kart, gün, tutar ve işyeri",
+	SAME_INCOME_SOURCE_DATE_AMOUNT: "Aynı gelir kaynağı, gün ve tutar",
+	SAME_ACCOUNT_DATE_AMOUNT: "Aynı hesap, gün ve tutar",
+	SAME_BATCH_SEMANTICS: "Dosyada aynı bilgiler",
+};
+
 export function ImportRowResolver({
 	batchId: propBatchId,
 	rowId: propRowId,
@@ -729,7 +737,8 @@ export function ImportRowResolver({
 																				: "Aynı Dosyadaki Başka Bir Satır"}
 																</span>
 																<span className="candidate-reason">
-																	{cand.reasonCode}
+																	{CANDIDATE_REASON[cand.reasonCode] ??
+																		"Benzer kayıt"}
 																</span>
 															</div>
 
@@ -739,11 +748,7 @@ export function ImportRowResolver({
 																		? "Bu para aileye ait geri ödeme olarak kayıtlı; geliriniz değil. Aynı paraysa satırı atlayın."
 																		: "Aynı dosyada benzer bir satır var. Önce o satırın kararını tamamlayın."}
 																</p>
-															) : (
-																<span className="candidate-id">
-																	ID: {cand.candidateId}
-																</span>
-															)}
+															) : null}
 														</button>
 													);
 												})}

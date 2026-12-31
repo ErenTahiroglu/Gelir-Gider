@@ -318,7 +318,6 @@ export async function settlePersonReceivables(
 				cashAmount: formatCentsToMoney(toApplyCents),
 				destinationAssetAccountId,
 				occurredAt,
-				note: `Multi-obligation person settlement ${personId}`,
 				idempotencyKey: childKey,
 			});
 

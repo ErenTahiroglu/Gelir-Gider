@@ -265,10 +265,10 @@ export function StatementList({
 															: "rgba(148, 163, 184, 0.2)",
 												color:
 													stmt.status === "OPEN"
-														? "#ca8a04"
+														? "var(--text-warning)"
 														: stmt.status === "PAID"
-															? "#16a34a"
-															: "#64748b",
+															? "var(--text-success)"
+															: "var(--text-muted)",
 											}}
 										>
 											{stmt.status === "OPEN"
@@ -300,7 +300,9 @@ export function StatementList({
 										Rezerv:{" "}
 										<strong
 											style={{
-												color: stmt.reserveSatisfied ? "#16a34a" : "#ca8a04",
+												color: stmt.reserveSatisfied
+													? "var(--text-success)"
+													: "var(--text-warning)",
 											}}
 										>
 											{stmt.reserveSatisfied ? "Hazır" : "Eksik"}

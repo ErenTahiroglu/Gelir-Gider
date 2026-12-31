@@ -168,7 +168,7 @@ export function IncomeOverviewPanel({ onSelectTab }: IncomeOverviewPanelProps) {
 					<div className="metric-body">
 						<span
 							className="metric-value tabular-nums"
-							style={{ color: "var(--color-success-600)" }}
+							style={{ color: "var(--text-success)" }}
 						>
 							{formatMoneyToTry(
 								formatCentsToCanonical(currentMonthRealizedCents),

@@ -60,8 +60,6 @@ describe("F5 Card Purchases — List, Gross vs Personal & Void Invariants", () =
 					status: "ACTIVE",
 					userShareAmount: "300.00",
 					externalShareAmount: "600.00",
-					splitMethod: "EQUAL",
-					participantCount: 2,
 				},
 				purchaseDate: "2026-03-29",
 				occurredAt: "2026-03-29T12:00:00Z",

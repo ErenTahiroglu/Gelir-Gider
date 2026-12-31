@@ -84,7 +84,7 @@ export function MonthClosePage() {
 					<h1 className="page-title">
 						<CalendarCheck
 							size={26}
-							style={{ color: "var(--color-primary-600)" }}
+							style={{ color: "var(--text-link)" }}
 							aria-hidden="true"
 						/>
 						<span>Ayı Tamamla</span>
@@ -110,7 +110,7 @@ export function MonthClosePage() {
 					className="card text-center"
 					style={{
 						padding: "var(--space-8)",
-						color: "var(--color-danger-500)",
+						color: "var(--text-danger)",
 					}}
 				>
 					<p>Kapanış kayıtları alınırken bir hata oluştu.</p>

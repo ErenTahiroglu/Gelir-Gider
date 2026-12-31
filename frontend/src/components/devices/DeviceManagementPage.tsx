@@ -310,7 +310,7 @@ export function DeviceManagementPage() {
 												borderRadius: "var(--radius-full)",
 												fontSize: "var(--font-size-xs)",
 												background: "rgba(16, 185, 129, 0.15)",
-												color: "var(--color-success, #10b981)",
+												color: "var(--text-success)",
 											}}
 										>
 											Birincil / Aktif

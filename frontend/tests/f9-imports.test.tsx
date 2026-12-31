@@ -1200,6 +1200,9 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 			).toBeInTheDocument();
 		});
 
+		// The reason is a sentence, not a code
+		expect(screen.getByText("Aynı kart, gün ve tutar")).toBeInTheDocument();
+		expect(screen.queryByText(/SAME_CARD/)).toBeNull();
 		expect(
 			screen.queryByTestId("btn-link-candidate-row-other"),
 		).not.toBeInTheDocument();

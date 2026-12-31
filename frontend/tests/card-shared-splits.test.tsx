@@ -113,55 +113,32 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 		const mockSharedCreate = vi
 			.spyOn(creditCardsApi, "createSharedCreditCardPurchase")
 			.mockResolvedValue({
-				purchase: {
-					purchaseId: "pur-shared-1",
-					cardId: "card-1",
-					status: "POSTED",
-					revisionNo: 1,
-					amount: "300.00",
-					personalExpenseAmount: "100.00",
-					externalReceivableAmount: "200.00",
-					purchaseCategory: "RESTAURANT",
-					merchant: "Lokanta",
-					description: "Yemek",
-					installmentCount: 1,
-					split: {
-						splitId: "split-1",
-						status: "ACTIVE",
-						userShareAmount: "100.00",
-						externalShareAmount: "200.00",
-						splitMethod: "EQUAL",
-						participantCount: 2,
-					},
-					purchaseDate: "2026-03-29",
-					occurredAt: "2026-03-29T12:00:00Z",
-				},
+				purchase: { eventId: "pur-shared-1", revisionNo: 1 },
 				split: {
 					splitId: "split-1",
-					purchaseId: "pur-shared-1",
-					cardId: "card-1",
+					purchaseEventId: "pur-shared-1",
 					status: "ACTIVE",
 					revisionNo: 1,
-					splitMethod: "EQUAL",
+					method: "EQUAL",
 					grossAmount: "300.00",
 					userShareAmount: "100.00",
 					externalShareAmount: "200.00",
 					userWeight: null,
 					participants: [
 						{
-							participantId: "part-1",
 							personId: "p-ali",
 							displayName: "Ali Veli",
 							shareAmount: "100.00",
 							obligationId: "ob-1",
+							settledAmount: "0.00",
 							remainingAmount: "100.00",
 						},
 						{
-							participantId: "part-2",
 							personId: "p-ayse",
 							displayName: "Ayşe Kaya",
 							shareAmount: "100.00",
 							obligationId: "ob-2",
+							settledAmount: "0.00",
 							remainingAmount: "100.00",
 						},
 					],
@@ -262,22 +239,21 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 				} as any,
 				split: {
 					splitId: "s-1",
-					purchaseId: "p-1",
-					cardId: "card-1",
+					purchaseEventId: "p-1",
 					status: "ACTIVE",
 					revisionNo: 1,
-					splitMethod: "MANUAL",
+					method: "MANUAL",
 					grossAmount: "200.00",
 					userShareAmount: "120.00",
 					externalShareAmount: "80.00",
 					userWeight: null,
 					participants: [
 						{
-							participantId: "part-1",
 							personId: "p-ali",
 							displayName: "Ali Veli",
 							shareAmount: "80.00",
 							obligationId: "ob-1",
+							settledAmount: "0.00",
 							remainingAmount: "80.00",
 						},
 					],
@@ -333,7 +309,7 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 
 	it("uses coordinated shared-void for active shared purchase instead of unshared void", async () => {
 		const sharedPurchase: creditCardsApi.CreditCardPurchaseItem = {
-			purchaseId: "pur-shared-99",
+			eventId: "pur-shared-99",
 			cardId: "card-1",
 			status: "POSTED",
 			revisionNo: 2,
@@ -349,8 +325,6 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 				status: "ACTIVE",
 				userShareAmount: "250.00",
 				externalShareAmount: "250.00",
-				splitMethod: "EQUAL",
-				participantCount: 1,
 			},
 			purchaseDate: "2026-03-29",
 			occurredAt: "2026-03-29T10:00:00Z",
@@ -358,22 +332,21 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 
 		const splitDetail: creditCardsApi.PurchaseSplitItem = {
 			splitId: "split-99",
-			purchaseId: "pur-shared-99",
-			cardId: "card-1",
+			purchaseEventId: "pur-shared-99",
 			status: "ACTIVE",
 			revisionNo: 3,
-			splitMethod: "EQUAL",
+			method: "EQUAL",
 			grossAmount: "500.00",
 			userShareAmount: "250.00",
 			externalShareAmount: "250.00",
 			userWeight: null,
 			participants: [
 				{
-					participantId: "part-1",
 					personId: "p-ali",
 					displayName: "Ali Veli",
 					shareAmount: "250.00",
 					obligationId: "ob-1",
+					settledAmount: "0.00",
 					remainingAmount: "250.00",
 				},
 			],
@@ -389,7 +362,7 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 		const mockSharedVoid = vi
 			.spyOn(creditCardsApi, "voidSharedCreditCardPurchase")
 			.mockResolvedValue({
-				purchase: { ...sharedPurchase, status: "VOID" },
+				purchase: { eventId: "pur-shared-99", revisionNo: 2 },
 				split: { ...splitDetail, status: "VOID" },
 			});
 
@@ -442,7 +415,7 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 
 	it("shows natural remediation copy when backend returns CREDIT_CARD_SPLIT_CONFLICT due to settled shares", async () => {
 		const sharedPurchase: creditCardsApi.CreditCardPurchaseItem = {
-			purchaseId: "pur-shared-settled",
+			eventId: "pur-shared-settled",
 			cardId: "card-1",
 			status: "POSTED",
 			revisionNo: 1,
@@ -458,8 +431,6 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 				status: "ACTIVE",
 				userShareAmount: "300.00",
 				externalShareAmount: "300.00",
-				splitMethod: "EQUAL",
-				participantCount: 1,
 			},
 			purchaseDate: "2026-03-29",
 			occurredAt: "2026-03-29T10:00:00Z",
@@ -471,11 +442,10 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 		vi.spyOn(creditCardsApi, "fetchPurchaseSplit").mockResolvedValue({
 			split: {
 				splitId: "split-settled",
-				purchaseId: "pur-shared-settled",
-				cardId: "card-1",
+				purchaseEventId: "pur-shared-settled",
 				status: "ACTIVE",
 				revisionNo: 1,
-				splitMethod: "EQUAL",
+				method: "EQUAL",
 				grossAmount: "600.00",
 				userShareAmount: "300.00",
 				externalShareAmount: "300.00",

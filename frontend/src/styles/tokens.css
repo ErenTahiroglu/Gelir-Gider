@@ -57,8 +57,13 @@
   /* Text Hierarchy (Light) */
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #5b6a80;
   --text-inverse: #ffffff;
+  --text-danger: var(--color-danger-700);
+  --text-success: var(--color-success-700);
+  --text-warning: var(--color-warning-700);
+  --text-purple: var(--color-purple-700);
+  --text-link: var(--color-primary-700);
 
   /* Spacing Scale (4px base grid) */
   --space-1: 4px;
@@ -131,6 +136,22 @@
   /* Ergonomics */
   --min-touch-target: 44px;
 
+  /* Other names in use for the values above. Without them a page keeps its
+     light colours in the dark theme. */
+  --border-default: var(--border-subtle);
+  --color-border: var(--border-subtle);
+  --color-bg-secondary: var(--surface-base);
+  --color-bg-surface: var(--surface-card);
+  --color-text-main: var(--text-primary);
+  --color-text-muted: var(--text-muted);
+  --text-tertiary: var(--text-muted);
+  --surface-hover: var(--surface-muted);
+  --surface-raised: var(--surface-elevated);
+  --surface-subtle: var(--surface-muted);
+  --font-size-md: var(--font-size-base);
+  --shadow-2xl: var(--shadow-xl);
+  --transition-fast: var(--duration-fast) var(--ease-standard);
+
   /* Responsive Breakpoint Reference Tokens */
   --breakpoint-mobile: 640px;
   --breakpoint-tablet: 768px;
@@ -154,6 +175,22 @@
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
   --text-inverse: #0f172a;
+  --text-danger: #f87171;
+  --text-success: #34d399;
+  --text-warning: #fbbf24;
+  --text-purple: #a78bfa;
+  --text-link: #a5b4fc;
+
+  --color-primary-50: #1a1c3f;
+  --color-primary-100: #272a5c;
+  --color-success-50: #0b2a24;
+  --color-success-100: #0f3d33;
+  --color-warning-50: #2b1f0a;
+  --color-warning-100: #3f2d0d;
+  --color-danger-50: #2e1416;
+  --color-danger-100: #451a1d;
+  --color-purple-50: #221a3f;
+  --color-purple-100: #2e2357;
 
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.4);
@@ -178,6 +215,22 @@
     --text-secondary: #cbd5e1;
     --text-muted: #94a3b8;
     --text-inverse: #0f172a;
+  --text-danger: #f87171;
+  --text-success: #34d399;
+  --text-warning: #fbbf24;
+  --text-purple: #a78bfa;
+  --text-link: #a5b4fc;
+
+  --color-primary-50: #1a1c3f;
+  --color-primary-100: #272a5c;
+  --color-success-50: #0b2a24;
+  --color-success-100: #0f3d33;
+  --color-warning-50: #2b1f0a;
+  --color-warning-100: #3f2d0d;
+  --color-danger-50: #2e1416;
+  --color-danger-100: #451a1d;
+  --color-purple-50: #221a3f;
+  --color-purple-100: #2e2357;
 
     --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
     --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.4);

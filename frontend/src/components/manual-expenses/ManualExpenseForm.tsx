@@ -555,7 +555,7 @@ export function ManualExpenseForm({
 				<div
 					style={{
 						fontSize: "var(--font-size-3xl)",
-						color: "var(--color-warning-500)",
+						color: "var(--text-warning)",
 						marginBottom: "var(--space-2)",
 					}}
 				>

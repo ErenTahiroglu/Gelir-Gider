@@ -126,7 +126,6 @@ export function PurchaseList({
 									padding: "1rem",
 									borderRadius: "8px",
 									border: "1px solid var(--color-border, #e2e8f0)",
-									opacity: isVoid ? 0.75 : 1,
 									background: isVoid
 										? "var(--color-bg-secondary, #f8fafc)"
 										: "var(--color-bg-surface, #ffffff)",
@@ -200,7 +199,7 @@ export function PurchaseList({
 													padding: "0.15rem 0.5rem",
 													borderRadius: "4px",
 													background: "rgba(148, 163, 184, 0.2)",
-													color: "#64748b",
+													color: "var(--text-muted)",
 													fontWeight: 500,
 												}}
 											>
@@ -220,7 +219,7 @@ export function PurchaseList({
 													padding: "0.15rem 0.5rem",
 													borderRadius: "4px",
 													background: "rgba(99, 102, 241, 0.15)",
-													color: "#4f46e5",
+													color: "var(--text-link)",
 													fontWeight: 500,
 													textDecoration: "none",
 												}}
@@ -258,7 +257,7 @@ export function PurchaseList({
 										<span>
 											Diğerlerinden Alacak:{" "}
 											<strong
-												style={{ color: "#2563eb" }}
+												style={{ color: "var(--text-link)" }}
 												data-testid="purchase-external-receivable"
 											>
 												{formatMoneyToTry(purchase.externalReceivableAmount)}

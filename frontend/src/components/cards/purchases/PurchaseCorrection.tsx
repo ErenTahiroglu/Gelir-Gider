@@ -34,8 +34,8 @@ import { WriteStatus } from "../../common/WriteStatus";
 const participantsOf = (split: CreditCardPurchaseSplitProductDto) =>
 	split.participants.map((p) => ({
 		personId: p.personId,
-		...(split.splitMethod === "MANUAL" && { shareAmount: p.shareAmount }),
-		...(split.splitMethod === "RATIO" && { weight: p.weight ?? 1 }),
+		...(split.method === "MANUAL" && { shareAmount: p.shareAmount }),
+		...(split.method === "RATIO" && { weight: p.weight ?? 1 }),
 		...(p.dueDate && { dueDate: p.dueDate }),
 		...(p.description && { description: p.description }),
 	}));
@@ -137,8 +137,8 @@ export function PurchaseCorrection({
 							...body,
 							expectedPurchaseRevisionNo: purchase.revisionNo,
 							expectedSplitRevisionNo: split.revisionNo,
-							splitMethod: split.splitMethod,
-							...(split.splitMethod === "RATIO" && {
+							splitMethod: split.method,
+							...(split.method === "RATIO" && {
 								userWeight: split.userWeight ?? 1,
 							}),
 							participants: participantsOf(split),

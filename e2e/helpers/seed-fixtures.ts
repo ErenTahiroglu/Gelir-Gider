@@ -61,7 +61,7 @@ export async function seedE2EPrerequisites(
 		await runSql(
 			`INSERT INTO ledger_accounts (id, user_id, code, name, account_type, normal_balance, currency, created_at)
 			 VALUES 
-			 ($1, $2, 'VADESIZ_TL', 'Vadesiz TL Hesabı', 'ASSET', 'DEBIT', 'TRY', $3),
+			 ($1, $2, 'USR_VADESIZ_TL', 'Vadesiz TL Hesabı', 'ASSET', 'DEBIT', 'TRY', $3),
 			 ($4, $2, 'SERMAYE_TL', 'Açılış Sermayesi', 'EQUITY', 'CREDIT', 'TRY', $3),
 			 ($5, $2, 'MIDAS_TL', 'Midas Likidite Hesabı', 'ASSET', 'DEBIT', 'TRY', $3),
 			 ($6, $2, 'CC_GARANTI_BONUS_LIABILITY', 'Garanti Bonus Borç Hesabı', 'LIABILITY', 'CREDIT', 'TRY', $3),

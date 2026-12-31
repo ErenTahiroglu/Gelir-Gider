@@ -20,10 +20,6 @@ import type {
 	SplitMethod,
 	SplitParticipantInput,
 } from "../../../api/credit-cards-types";
-import {
-	formatIstanbulDateTimeLocal,
-	parseIstanbulDateTimeLocalToIso,
-} from "../../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../../lib/money";
 import {
 	calculateEqualSplitPreview,
@@ -69,9 +65,7 @@ export function ReviseSplitModal({
 
 	const activePeople = useMemo(() => people ?? [], [people]);
 
-	const [splitMethod, setSplitMethod] = useState<SplitMethod>(
-		split.splitMethod,
-	);
+	const [splitMethod, setSplitMethod] = useState<SplitMethod>(split.method);
 	const [userWeight, _setUserWeight] = useState<number>(split.userWeight ?? 1);
 	const [participants, setParticipants] = useState<FormParticipant[]>(() =>
 		split.participants.map((p) => ({
@@ -83,9 +77,6 @@ export function ReviseSplitModal({
 		})),
 	);
 	const [candidatePersonId, setCandidatePersonId] = useState<string>("");
-	const [occurredAtLocal] = useState<string>(() =>
-		formatIstanbulDateTimeLocal(new Date()),
-	);
 
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -156,14 +147,6 @@ export function ReviseSplitModal({
 			return;
 		}
 
-		let occurredAtIso: string;
-		try {
-			occurredAtIso = parseIstanbulDateTimeLocalToIso(occurredAtLocal);
-		} catch {
-			setErrorMessage("Tarih ve saat biçimi geçersiz.");
-			return;
-		}
-
 		const payloadParticipants: SplitParticipantInput[] = participants.map(
 			(p) => {
 				const base: SplitParticipantInput = {
@@ -188,7 +171,6 @@ export function ReviseSplitModal({
 					splitMethod,
 					userWeight: splitMethod === "RATIO" ? userWeight : undefined,
 					participants: payloadParticipants,
-					occurredAt: occurredAtIso,
 				},
 				idempotencyKeyRef.current,
 			);
@@ -363,7 +345,7 @@ export function ReviseSplitModal({
 								style={{
 									background: "none",
 									border: "none",
-									color: "#dc2626",
+									color: "var(--text-danger)",
 									cursor: "pointer",
 								}}
 								onClick={() => handleRemoveParticipant(part.personId)}

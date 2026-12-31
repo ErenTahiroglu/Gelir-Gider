@@ -19,10 +19,6 @@ import type {
 	SplitMethod,
 	SplitParticipantInput,
 } from "../../../api/credit-cards-types";
-import {
-	formatIstanbulDateTimeLocal,
-	parseIstanbulDateTimeLocalToIso,
-} from "../../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../../lib/money";
 import {
 	calculateEqualSplitPreview,
@@ -68,9 +64,6 @@ export function AttachSplitModal({
 	const [userWeight, _setUserWeight] = useState<number>(1);
 	const [participants, setParticipants] = useState<FormParticipant[]>([]);
 	const [candidatePersonId, setCandidatePersonId] = useState<string>("");
-	const [occurredAtLocal, _setOccurredAtLocal] = useState<string>(() =>
-		formatIstanbulDateTimeLocal(new Date()),
-	);
 
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -141,14 +134,6 @@ export function AttachSplitModal({
 			return;
 		}
 
-		let occurredAtIso: string;
-		try {
-			occurredAtIso = parseIstanbulDateTimeLocalToIso(occurredAtLocal);
-		} catch {
-			setErrorMessage("Tarih ve saat biçimi geçersiz.");
-			return;
-		}
-
 		const payloadParticipants: SplitParticipantInput[] = participants.map(
 			(p) => {
 				const base: SplitParticipantInput = {
@@ -172,7 +157,6 @@ export function AttachSplitModal({
 					splitMethod,
 					userWeight: splitMethod === "RATIO" ? userWeight : undefined,
 					participants: payloadParticipants,
-					occurredAt: occurredAtIso,
 				},
 				idempotencyKeyRef.current,
 			);
@@ -351,7 +335,7 @@ export function AttachSplitModal({
 								style={{
 									background: "none",
 									border: "none",
-									color: "#dc2626",
+									color: "var(--text-danger)",
 									cursor: "pointer",
 								}}
 								onClick={() => handleRemoveParticipant(part.personId)}

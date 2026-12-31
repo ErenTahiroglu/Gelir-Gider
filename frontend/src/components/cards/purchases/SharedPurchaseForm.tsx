@@ -307,7 +307,7 @@ export function SharedPurchaseForm({
 				try {
 					await assignSpendingCategory({
 						subjectType: "CREDIT_CARD_PURCHASE",
-						subjectId: res.purchase.eventId ?? res.purchase.purchaseId ?? "",
+						subjectId: res.purchase.eventId,
 						categoryId: spendingCategoryId,
 					});
 					await queryClient.invalidateQueries({
@@ -340,7 +340,7 @@ export function SharedPurchaseForm({
 					borderRadius: "8px",
 					background: "rgba(234, 179, 8, 0.15)",
 					border: "1px solid #eab308",
-					color: "#ca8a04",
+					color: "var(--text-warning)",
 				}}
 				data-testid="no-people-message"
 			>
@@ -371,19 +371,17 @@ export function SharedPurchaseForm({
 				style={{ padding: "1.5rem" }}
 				data-testid="shared-purchase-success-view"
 			>
-				<h3 style={{ color: "#16a34a", marginTop: 0 }}>
+				<h3 style={{ color: "var(--text-success)", marginTop: 0 }}>
 					Ortak Harcama Başarıyla Kaydedildi
 				</h3>
 				<p>
 					Toplam harcama tutarı:{" "}
-					<strong>
-						{formatMoneyToTry(successResult.purchase?.amount ?? "0.00")}
-					</strong>
+					<strong>{formatMoneyToTry(successResult.split.grossAmount)}</strong>
 				</p>
 				<p>
 					Senin Payın:{" "}
 					<strong>
-						{formatMoneyToTry(successResult.split?.userShareAmount ?? "0.00")}
+						{formatMoneyToTry(successResult.split.userShareAmount)}
 					</strong>
 				</p>
 
@@ -775,7 +773,7 @@ export function SharedPurchaseForm({
 											background: "none",
 											border: "none",
 											cursor: "pointer",
-											color: "#dc2626",
+											color: "var(--text-danger)",
 										}}
 									>
 										<Trash2 size={16} aria-hidden="true" />
@@ -804,7 +802,7 @@ export function SharedPurchaseForm({
 								fontSize: "0.85rem",
 								fontWeight: 600,
 								marginBottom: "0.25rem",
-								color: "#1e40af",
+								color: "var(--text-link)",
 							}}
 						>
 							Önizleme (Tahmini Paylar)
@@ -839,7 +837,7 @@ export function SharedPurchaseForm({
 								display: "block",
 								marginTop: "0.4rem",
 								fontSize: "0.75rem",
-								color: "#64748b",
+								color: "var(--text-muted)",
 							}}
 						>
 							Sunucu kayıtta kuruş farkını ve alacak kayıtlarını kesinleştirir.

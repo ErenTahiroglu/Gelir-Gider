@@ -424,7 +424,7 @@ export function CardsPage() {
 												<div
 													style={{
 														fontSize: "0.8rem",
-														color: "#1e40af",
+														color: "var(--text-link)",
 														fontWeight: 600,
 													}}
 												>
@@ -451,7 +451,7 @@ export function CardsPage() {
 												<div
 													style={{
 														fontSize: "0.8rem",
-														color: "#64748b",
+														color: "var(--text-muted)",
 														marginTop: "0.15rem",
 													}}
 												>
@@ -459,8 +459,8 @@ export function CardsPage() {
 													<strong
 														style={{
 															color: nearestOpenStatement.reserveSatisfied
-																? "#16a34a"
-																: "#ca8a04",
+																? "var(--text-success)"
+																: "var(--text-warning)",
 														}}
 													>
 														{nearestOpenStatement.reserveSatisfied
@@ -644,13 +644,13 @@ function MobileCardItem({
 						<div style={{ fontSize: "0.85rem", fontWeight: 600 }}>
 							{formatMoneyToTry(nearestOpenStmt.statementAmount)}
 						</div>
-						<div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+						<div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
 							Rezerv:{" "}
 							<span
 								style={{
 									color: nearestOpenStmt.reserveSatisfied
-										? "#16a34a"
-										: "#ca8a04",
+										? "var(--text-success)"
+										: "var(--text-warning)",
 									fontWeight: 600,
 								}}
 							>

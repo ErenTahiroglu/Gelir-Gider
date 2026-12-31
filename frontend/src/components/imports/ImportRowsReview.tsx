@@ -5,6 +5,7 @@ import { useState } from "react";
 import { getImportBatch, getImportRows } from "../../api/imports-api";
 import type { ImportRowDetail, ImportRowStatus } from "../../api/imports-types";
 import { formatIstanbulDateTime } from "../../lib/istanbul-date";
+import { SPENDING_CLASS, type SpendingClass } from "../../lib/spending-class";
 import { ImportApplyProgress } from "./ImportApplyProgress";
 import { ImportRowResolver } from "./ImportRowResolver";
 
@@ -198,7 +199,10 @@ export function ImportRowsReview() {
 															</strong>
 															{cardPayload?.purchaseCategory && (
 																<span className="category-subtext">
-																	Kategori: {cardPayload.purchaseCategory}
+																	Sınıf:{" "}
+																	{SPENDING_CLASS[
+																		cardPayload.purchaseCategory as SpendingClass
+																	] ?? "Sınıflanmamış"}
 																</span>
 															)}
 														</>

@@ -29,6 +29,11 @@ export interface SplitDetailPageProps {
 	purchaseId: string;
 }
 
+function paidState(share: { settledAmount: string; remainingAmount: string }) {
+	if (Number(share.remainingAmount) === 0) return "SETTLED";
+	return Number(share.settledAmount) === 0 ? "PENDING" : "PARTIALLY_SETTLED";
+}
+
 export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 	const queryClient = useQueryClient();
 
@@ -259,7 +264,11 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 							Senin Payın:
 						</div>
 						<div
-							style={{ fontSize: "1.4rem", fontWeight: 700, color: "#1e293b" }}
+							style={{
+								fontSize: "1.4rem",
+								fontWeight: 700,
+								color: "var(--text-primary)",
+							}}
 							data-testid="split-user-share"
 						>
 							{formatMoneyToTry(split.userShareAmount)}
@@ -273,7 +282,11 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 							Diğerlerinden Alacak:
 						</div>
 						<div
-							style={{ fontSize: "1.4rem", fontWeight: 700, color: "#2563eb" }}
+							style={{
+								fontSize: "1.4rem",
+								fontWeight: 700,
+								color: "var(--text-link)",
+							}}
 							data-testid="split-external-share"
 						>
 							{formatMoneyToTry(split.externalShareAmount)}
@@ -287,9 +300,9 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 							Paylaşım Yöntemi:
 						</div>
 						<strong data-testid="split-method-badge">
-							{split.splitMethod === "EQUAL"
+							{split.method === "EQUAL"
 								? "Eşit Paylaşım"
-								: split.splitMethod === "MANUAL"
+								: split.method === "MANUAL"
 									? "Belirlenen Tutarlarla"
 									: "Oran / Ağırlıkla"}
 						</strong>
@@ -334,18 +347,33 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 									data-testid={`split-participant-row-${part.personId}`}
 								>
 									<td style={{ padding: "0.75rem", fontWeight: 500 }}>
-										{part.displayName}
+										{/* The repayments of this share, and how to undo one. */}
+										{part.obligationId ? (
+											<Link
+												to="/people/$personId/obligations/$obligationId"
+												params={{
+													personId: part.personId,
+													obligationId: part.obligationId,
+												}}
+											>
+												{part.displayName}
+											</Link>
+										) : (
+											part.displayName
+										)}
 									</td>
 									<td style={{ padding: "0.75rem", fontWeight: 600 }}>
 										{formatMoneyToTry(part.shareAmount)}
 									</td>
-									<td style={{ padding: "0.75rem", color: "#16a34a" }}>
+									<td
+										style={{ padding: "0.75rem", color: "var(--text-success)" }}
+									>
 										{formatMoneyToTry(part.settledAmount ?? "0.00")}
 									</td>
 									<td
 										style={{
 											padding: "0.75rem",
-											color: "#2563eb",
+											color: "var(--text-link)",
 											fontWeight: 600,
 										}}
 									>
@@ -361,29 +389,29 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 									</td>
 									<td style={{ padding: "0.75rem" }}>
 										<span
-											className={`badge badge-${(part.settlementStatus ?? "PENDING").toLowerCase()}`}
+											className={`badge badge-${paidState(part).toLowerCase()}`}
 											style={{
 												fontSize: "0.75rem",
 												padding: "0.2rem 0.5rem",
 												borderRadius: "4px",
 												fontWeight: 500,
 												background:
-													part.settlementStatus === "SETTLED"
+													paidState(part) === "SETTLED"
 														? "rgba(34, 197, 94, 0.15)"
-														: part.settlementStatus === "PARTIALLY_SETTLED"
+														: paidState(part) === "PARTIALLY_SETTLED"
 															? "rgba(234, 179, 8, 0.15)"
 															: "rgba(148, 163, 184, 0.2)",
 												color:
-													part.settlementStatus === "SETTLED"
-														? "#16a34a"
-														: part.settlementStatus === "PARTIALLY_SETTLED"
-															? "#ca8a04"
-															: "#64748b",
+													paidState(part) === "SETTLED"
+														? "var(--text-success)"
+														: paidState(part) === "PARTIALLY_SETTLED"
+															? "var(--text-warning)"
+															: "var(--text-muted)",
 											}}
 										>
-											{part.settlementStatus === "SETTLED"
+											{paidState(part) === "SETTLED"
 												? "Tahsil Edildi"
-												: part.settlementStatus === "PARTIALLY_SETTLED"
+												: paidState(part) === "PARTIALLY_SETTLED"
 													? "Kısmi Tahsilat"
 													: "Bekliyor"}
 										</span>

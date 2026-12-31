@@ -272,7 +272,7 @@ export function PurchaseDetailPage({
 								background: isVoid
 									? "rgba(148, 163, 184, 0.2)"
 									: "rgba(34, 197, 94, 0.15)",
-								color: isVoid ? "#64748b" : "#16a34a",
+								color: isVoid ? "var(--text-muted)" : "var(--text-success)",
 								fontWeight: 600,
 							}}
 						>
@@ -307,14 +307,12 @@ export function PurchaseDetailPage({
 									display: "flex",
 									alignItems: "center",
 									gap: "0.5rem",
-									color: "#4338ca",
+									color: "var(--text-link)",
 									fontWeight: 600,
 								}}
 							>
 								<Users size={18} aria-hidden="true" />
-								<span>
-									Ortak Harcama ({purchase.split?.participantCount} Kişi)
-								</span>
+								<span>Ortak Harcama</span>
 							</div>
 
 							<Link
@@ -354,7 +352,7 @@ export function PurchaseDetailPage({
 						>
 							<span>Diğerlerinden Alacak:</span>
 							<strong
-								style={{ color: "#2563eb" }}
+								style={{ color: "var(--text-link)" }}
 								data-testid="detail-external-receivable"
 							>
 								{formatMoneyToTry(purchase.externalReceivableAmount)}

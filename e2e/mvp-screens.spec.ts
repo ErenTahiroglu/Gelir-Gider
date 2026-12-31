@@ -13,13 +13,24 @@ async function load(page: Page, path: string) {
 async function audit(page: Page, name: string) {
 	await page.waitForLoadState("networkidle");
 	await expect(page.getByText("Okunuyor…")).toHaveCount(0);
-	const { violations } = await new AxeBuilder({ page })
-		.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-		.analyze();
-	expect(
-		violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join()}`),
-		name,
-	).toEqual([]);
+	for (const colorScheme of ["dark", "light"] as const) {
+		await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+		// The colours are new only after the page has been painted again.
+		await page.evaluate(
+			() =>
+				new Promise((done) =>
+					requestAnimationFrame(() => setTimeout(done, 50)),
+				),
+		);
+		const { violations } = await new AxeBuilder({ page })
+			.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+			.analyze();
+		// Soft: one run lists every page that has a problem.
+		expect.soft(
+			violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join()}`),
+			`${name}, ${colorScheme}`,
+		).toEqual([]);
+	}
 	const { scrollWidth, clientWidth } = await page.evaluate(() => ({
 		scrollWidth: document.documentElement.scrollWidth,
 		clientWidth: document.documentElement.clientWidth,
@@ -242,6 +253,110 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		await opening.getByRole("button", { name: "Evet, iptal et" }).click();
 		await expect(debt).toHaveText("₺0,00");
 		await expect(opening).toContainText("yeniden yazılamaz");
+		expect(errors).toEqual([]);
+	});
+
+	test("a shared card purchase is repaid, undone and corrected", async ({
+		page,
+	}) => {
+		test.setTimeout(150_000);
+		const errors: string[] = [];
+		page.on("pageerror", (err) => errors.push(err.message));
+		page.on("response", (res) => {
+			if (res.status() >= 500) errors.push(`${res.status()} ${res.url()}`);
+		});
+		await attachVirtualAuthenticator(page);
+		await authenticateOrUnlock(page);
+
+		await load(page, "/people/new");
+		await page.getByTestId("person-name-input").fill("Deniz Örnek");
+		await page.getByTestId("person-submit-btn").click();
+		await expect(page.getByTestId("person-detail-page")).toBeVisible();
+		const person = new URL(page.url()).pathname;
+
+		await load(page, "/cards/new");
+		await page.getByTestId("card-display-name-input").fill("Ortak Kart");
+		await page.getByTestId("card-issuer-input").fill("Deneme Bankası");
+		await page.getByTestId("card-statement-day-input").fill("25");
+		await page.getByTestId("card-due-day-input").fill("5");
+		await page.locator("#card-credit-limit").fill("10.000,00");
+		await page.getByTestId("card-submit-button").click();
+		await expect(page).toHaveURL(/\/cards\/[0-9a-f-]{36}$/);
+		const card = new URL(page.url()).pathname;
+
+		// --- half of 400 belongs to a friend
+		await load(page, `${card}/purchases/new`);
+		await page.getByRole("button", { name: "Ortak Harcama" }).click();
+		await page.locator("#shared-amount").fill("400,00");
+		await page.getByTestId("shared-merchant-input").fill("Örnek Lokanta");
+		await page.getByLabel("Harcama sınıfı").selectOption("DISCRETIONARY_SPEND");
+		await page.getByTestId("shared-occurred-at-input").fill(`${month}-10T12:00`);
+		await page.getByTestId("candidate-person-select").selectOption({ index: 1 });
+		await page.getByTestId("add-participant-btn").click();
+		await expect(page.getByTestId("preview-external-share")).toContainText("200,00");
+		await page.getByTestId("submit-shared-purchase-button").click();
+		await expect(page).not.toHaveURL(/purchases\/new$/);
+
+		// --- the friend pays into an account that is made on the way
+		await load(page, `${person}/settle`);
+		await page.locator("#settle-amount").fill("200,00");
+		await page.getByTestId("method-cash-radio").check();
+		await page.getByRole("button", { name: "Yeni hesap ekle" }).click();
+		await page.getByLabel("Yeni hesabın adı").fill("Cüzdan");
+		await page.getByLabel("Yeni hesabın adı").press("Enter");
+		await expect(page.getByLabel("Yeni hesabın adı")).toBeHidden();
+		await page.getByLabel("Tarih ve saat").fill(`${month}-15T12:00`);
+		await audit(page, "repayment");
+		await page.getByTestId("settle-submit-btn").click();
+		await expect(page.getByTestId("result-receivable-applied")).toContainText("200,00");
+
+		// --- the payment was a mistake: until it is undone, the purchase is held
+		await load(page, card);
+		await page.getByRole("link", { name: "Örnek Lokanta" }).click();
+		const amount = page.getByLabel("Tutar (TL)");
+		await page.getByRole("button", { name: "Düzelt" }).click();
+		await amount.fill("300,00");
+		await page.getByRole("button", { name: "Kaydet" }).click();
+		await expect(page.getByRole("alert")).toBeVisible();
+		await page.getByTestId("view-split-details-link").click();
+		await page.getByRole("link", { name: "Deniz Örnek" }).click();
+		await page.getByRole("button", { name: /200,00 ödemesini geri al/ }).click();
+		await page.getByLabel("Neden").fill("Yanlış kişi");
+		await audit(page, "undo a repayment");
+		await page.getByRole("button", { name: "Ödemeyi geri al" }).click();
+		await expect(page.getByTestId("settlements-history-table")).toContainText("İptal");
+
+		await load(page, card);
+		await page.getByRole("link", { name: "Örnek Lokanta" }).click();
+		await page.getByRole("button", { name: "Düzelt" }).click();
+		await amount.fill("300,00");
+		await audit(page, "purchase correction");
+		await page.getByRole("button", { name: "Kaydet" }).click();
+		await expect(page.getByTestId("detail-external-receivable")).toContainText("150,00");
+		await expect(page.getByTestId("detail-personal-share")).toContainText("150,00");
+
+		// --- the other screens, with these records
+		for (const path of [
+			card,
+			`${card}/purchases/new`,
+			`${card}/statements/new`,
+			person,
+			`${person}/obligations/new`,
+			"/cards",
+			"/people",
+			"/transactions",
+			"/income",
+			"/midas",
+			"/goals",
+			"/long-term",
+			"/imports",
+			"/notifications",
+			"/settings/devices",
+			"/manual-expenses/new",
+		]) {
+			await load(page, path);
+			await audit(page, path.replace(/[0-9a-f-]{36}/, "…"));
+		}
 		expect(errors).toEqual([]);
 	});
 });

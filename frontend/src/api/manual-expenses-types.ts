@@ -90,7 +90,6 @@ export interface SpendingCategoryItem {
 		| "ASK";
 	status: "ACTIVE" | "ARCHIVED";
 	sortOrder: number;
-	systemDefined: boolean;
 }
 
 export interface SpendingCategoriesResponse {

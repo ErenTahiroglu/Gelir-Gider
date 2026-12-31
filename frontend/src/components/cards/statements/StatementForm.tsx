@@ -281,7 +281,7 @@ export function StatementForm({
 						background: "rgba(234, 179, 8, 0.15)",
 						border: "1px solid #eab308",
 						marginBottom: "1rem",
-						color: "#ca8a04",
+						color: "var(--text-warning)",
 					}}
 				>
 					Ekstre oluşturmak için önce Midas likidite hesabı yapılandırılmalı.{" "}

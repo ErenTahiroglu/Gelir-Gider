@@ -17,11 +17,6 @@ export type PurchaseStatus = "POSTED" | "VOID";
 export type ReservePlacement = "MIDAS_FUND" | "OUTSIDE_MIDAS";
 export type LiabilityCoverage = "READY" | "SHORTFALL";
 export type SplitMethod = "EQUAL" | "MANUAL" | "RATIO";
-export type ParticipantSettlementStatus =
-	| "PENDING"
-	| "PARTIALLY_SETTLED"
-	| "SETTLED";
-
 // ---------------------------------------------------------------------------
 // Credit Card DTOs
 // ---------------------------------------------------------------------------
@@ -230,10 +225,8 @@ export interface CreditCardPurchaseItem {
 	split: {
 		splitId: string;
 		status: "ACTIVE" | "VOID";
-		splitMethod: SplitMethod;
 		userShareAmount: string;
 		externalShareAmount: string;
-		participantCount: number;
 	} | null;
 	shortTermGoalId?: string | null;
 }
@@ -291,13 +284,11 @@ export interface CreateSharedPurchasePayload {
 }
 
 export interface SplitParticipantProductDto {
-	participantId?: string;
 	personId: string;
 	displayName: string;
 	shareAmount: string;
-	settledAmount?: string;
+	settledAmount: string;
 	remainingAmount: string;
-	settlementStatus?: ParticipantSettlementStatus;
 	weight?: number | null;
 	dueDate?: string | null;
 	description?: string | null;
@@ -306,25 +297,23 @@ export interface SplitParticipantProductDto {
 
 export interface CreditCardPurchaseSplitProductDto {
 	splitId: string;
-	purchaseEventId?: string;
-	purchaseId?: string;
-	cardId: string;
+	purchaseEventId: string;
 	revisionNo: number;
 	status: "ACTIVE" | "VOID";
-	splitMethod: SplitMethod;
+	/** Requests call this `splitMethod`; answers call it `method`. */
+	method: SplitMethod;
 	grossAmount: string;
 	userShareAmount: string;
 	externalShareAmount: string;
 	userWeight: number | null;
 	participants: SplitParticipantProductDto[];
-	createdAt?: string;
-	updatedAt?: string;
 }
 
 export type PurchaseSplitItem = CreditCardPurchaseSplitProductDto;
 
 export interface SharedPurchaseResponse {
-	purchase: CreditCardPurchaseItem;
+	/** Only what was written; the figures are in the split. */
+	purchase: { eventId: string; revisionNo: number };
 	split: CreditCardPurchaseSplitProductDto;
 	idempotentReplay?: boolean;
 }
@@ -337,7 +326,6 @@ export interface AttachSplitPayload {
 	splitMethod: SplitMethod;
 	userWeight?: number | undefined;
 	participants: SplitParticipantInput[];
-	occurredAt: string;
 }
 
 export interface ReviseSplitPayload {
@@ -345,7 +333,6 @@ export interface ReviseSplitPayload {
 	splitMethod: SplitMethod;
 	userWeight?: number | undefined;
 	participants: SplitParticipantInput[];
-	occurredAt: string;
 }
 
 export interface ReviseSharedPurchasePayload {
@@ -379,7 +366,7 @@ export interface MidasBucketDto {
 	bucketId: string;
 	name: string;
 	bucketType: string;
-	allocatedAmount: string;
+	balance: string;
 }
 
 export interface MidasLiquidityDto {

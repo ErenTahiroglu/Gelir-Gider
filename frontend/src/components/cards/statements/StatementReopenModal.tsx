@@ -182,7 +182,7 @@ export function StatementReopenModal({
 						disabled={isSubmitting}
 						data-testid="confirm-reopen-button"
 						style={{
-							background: "#f59e0b",
+							background: "#b45309",
 							color: "#fff",
 							border: "none",
 							padding: "0.5rem 1rem",

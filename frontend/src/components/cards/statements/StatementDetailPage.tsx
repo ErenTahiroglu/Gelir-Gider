@@ -233,10 +233,10 @@ export function StatementDetailPage({
 													: "rgba(148, 163, 184, 0.2)",
 										color:
 											statement.status === "OPEN"
-												? "#ca8a04"
+												? "var(--text-warning)"
 												: statement.status === "PAID"
-													? "#16a34a"
-													: "#64748b",
+													? "var(--text-success)"
+													: "var(--text-muted)",
 									}}
 								>
 									{statement.status === "OPEN"
@@ -309,7 +309,9 @@ export function StatementDetailPage({
 								</div>
 								<strong
 									style={{
-										color: isReserveSatisfied ? "#16a34a" : "#ca8a04",
+										color: isReserveSatisfied
+											? "var(--text-success)"
+											: "var(--text-warning)",
 									}}
 									data-testid="statement-detail-reserve-status"
 								>
@@ -395,8 +397,8 @@ export function StatementDetailPage({
 														: "rgba(239, 68, 68, 0.15)",
 												color:
 													readiness.liabilityCoverage === "READY"
-														? "#16a34a"
-														: "#dc2626",
+														? "var(--text-success)"
+														: "var(--text-danger)",
 											}}
 										>
 											{readiness.liabilityCoverage === "READY"
@@ -426,7 +428,9 @@ export function StatementDetailPage({
 												background: isReserveSatisfied
 													? "rgba(34, 197, 94, 0.15)"
 													: "rgba(234, 179, 8, 0.15)",
-												color: isReserveSatisfied ? "#16a34a" : "#ca8a04",
+												color: isReserveSatisfied
+													? "var(--text-success)"
+													: "var(--text-warning)",
 											}}
 										>
 											{isReserveSatisfied ? "Hazır" : "Eksik"}
@@ -451,7 +455,7 @@ export function StatementDetailPage({
 												padding: "0.75rem",
 												borderRadius: "6px",
 												background: "rgba(234, 179, 8, 0.15)",
-												color: "#ca8a04",
+												color: "var(--text-warning)",
 											}}
 											data-testid="detail-reserve-shortfall-alert"
 										>
