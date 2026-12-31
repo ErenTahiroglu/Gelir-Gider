@@ -412,6 +412,15 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 				screen.getByTestId("confirm-void-purchase-btn"),
 			).toBeInTheDocument();
 		});
+		// A refund does not erase a purchase that happened.
+		expect(screen.getByRole("dialog")).toHaveTextContent(
+			/iade edildiyse harcamayı iptal etmeyin/,
+		);
+		expect(
+			screen
+				.getByTestId("void-purchase-reason-input")
+				.getAttribute("placeholder"),
+		).not.toMatch(/iade/i);
 
 		fireEvent.click(screen.getByTestId("confirm-void-purchase-btn"));
 

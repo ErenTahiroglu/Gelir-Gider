@@ -23,6 +23,7 @@ import {
 } from "../../../api/credit-cards-api";
 import { formatMoneyToTry } from "../../../lib/money";
 import { AccessibleModal } from "../../common/AccessibleModal";
+import { VoidIsNotRefund } from "../../common/VoidIsNotRefund";
 import { AttachSplitModal } from "./AttachSplitModal";
 import { InstallmentPanel } from "./InstallmentPanel";
 
@@ -463,6 +464,8 @@ export function PurchaseDetailPage({
 								: ""}
 						</p>
 
+						<VoidIsNotRefund />
+
 						{voidError && (
 							<div
 								className="error-alert"
@@ -483,7 +486,7 @@ export function PurchaseDetailPage({
 								className="form-input"
 								value={voidReason}
 								onChange={(e) => setVoidReason(e.target.value)}
-								placeholder="Hatalı işlem, iade vb."
+								placeholder="Yanlış tutar, iki kez girildi vb."
 								maxLength={500}
 								data-testid="void-purchase-reason-input"
 							/>

@@ -10,6 +10,7 @@
 
 import { useState } from "react";
 import { AccessibleModal } from "../common/AccessibleModal";
+import { VoidIsNotRefund } from "../common/VoidIsNotRefund";
 
 export interface ManualExpenseVoidDialogProps {
 	isOpen: boolean;
@@ -50,6 +51,7 @@ export function ManualExpenseVoidDialog({
 					Muhasebe etkisi ters kayıtla iptal edilir ve geçmişte görünmeye devam
 					eder.
 				</p>
+				<VoidIsNotRefund />
 
 				<div className="form-group">
 					<label htmlFor="void-reason" className="form-label">

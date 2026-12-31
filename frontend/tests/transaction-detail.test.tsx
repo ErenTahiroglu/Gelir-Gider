@@ -167,6 +167,9 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 		await waitFor(() => {
 			expect(screen.getByTestId("void-confirm-btn")).toBeInTheDocument();
 		});
+		expect(
+			screen.getByText(/iade edildiyse harcamayı iptal etmeyin/),
+		).toBeInTheDocument();
 
 		// Enter optional reason
 		const reasonInput = screen.getByTestId("void-reason-input");
