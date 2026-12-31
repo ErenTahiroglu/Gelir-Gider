@@ -144,6 +144,28 @@ describe("Credit Card Quick Purchase Execution (Section 67-70)", () => {
 		expect(purchaseBody.budgetCategoryOverride).toBeUndefined();
 	});
 
+	it("sets the last category of the shop on a press", async () => {
+		vi.spyOn(quickEntryApi, "fetchAllActiveCreditCards").mockResolvedValue(
+			mockCards,
+		);
+		vi.spyOn(manualExpensesApi, "fetchSpendingCategories").mockResolvedValue({
+			categories: mockCategories,
+		});
+		vi.spyOn(manualExpensesApi, "fetchCategorySuggestion").mockResolvedValue({
+			categoryId: "cat-coffee",
+		});
+		render(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<CreditCardQuickPurchaseForm config={{ cardId: "card-xyz" }} />
+			</QueryClientProvider>,
+		);
+		fireEvent.change(await screen.findByTestId("cc-merchant-input"), {
+			target: { value: "Kahveci" },
+		});
+		fireEvent.click(await screen.findByRole("button", { name: /Son kullan/ }));
+		expect(screen.getByTestId("cc-category-select")).toHaveValue("cat-coffee");
+	});
+
 	it("Section 68: category assignment called with purchase eventId after financial commit", async () => {
 		vi.spyOn(quickEntryApi, "fetchAllActiveCreditCards").mockResolvedValue(
 			mockCards,

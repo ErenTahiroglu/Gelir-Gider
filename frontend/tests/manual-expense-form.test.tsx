@@ -74,6 +74,34 @@ describe("Manual Expense Form Component — Create, Edit & OCC", () => {
 		},
 	];
 
+	it("sets the last category of the shop, and its class, on a press", async () => {
+		global.fetch = vi.fn().mockImplementation((url: string) => {
+			const body = url.includes("/ledger/accounts")
+				? { accounts: mockAccounts, nextCursor: null }
+				: url.includes("/spending/category-suggestion?merchant=Migros")
+					? { categoryId: "cat-market" }
+					: { categories: mockCategories };
+			return Promise.resolve(Response.json(body));
+		});
+		render(
+			<QueryClientProvider client={queryClient}>
+				<ManualExpenseForm mode="create" />
+			</QueryClientProvider>,
+		);
+		await screen.findByRole("option", { name: "Market" });
+		fireEvent.click(screen.getByTestId("class-discretionary"));
+		fireEvent.change(screen.getByTestId("expense-merchant-input"), {
+			target: { value: "Migros" },
+		});
+		fireEvent.click(
+			await screen.findByRole("button", { name: /Son kullandığın.*Market/ }),
+		);
+		expect(screen.getByTestId("expense-category-select")).toHaveValue(
+			"cat-market",
+		);
+		expect(screen.getByTestId("class-mandatory")).toBeChecked();
+	});
+
 	it("shows only active TRY asset accounts and active categories", async () => {
 		global.fetch = vi.fn().mockImplementation((url: string) => {
 			if (url.includes("/ledger/accounts")) {

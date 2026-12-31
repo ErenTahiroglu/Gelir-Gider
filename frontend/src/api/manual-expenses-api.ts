@@ -106,6 +106,11 @@ export async function fetchSpendingCategories(): Promise<SpendingCategoriesRespo
 	return apiGet<SpendingCategoriesResponse>("/spending/categories");
 }
 
+export const fetchCategorySuggestion = (merchant: string) =>
+	apiGet<{ categoryId: string | null }>(
+		`/spending/category-suggestion?merchant=${encodeURIComponent(merchant)}`,
+	);
+
 export async function fetchCategoryAssignment(
 	transactionId: string,
 ): Promise<SpendingCategoryAssignmentsResponse> {

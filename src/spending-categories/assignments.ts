@@ -1,10 +1,12 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
+import { creditCardLiabilityEventRevisions } from "../db/schema/credit-card-ledger";
 import {
 	type SpendingCategorySubjectType,
 	spendingCategories,
 	spendingCategoryAssignments,
 } from "../db/schema/spending-categories";
+import { transactionRevisions } from "../db/schema/transactions";
 import { SpendingCategoryError } from "./errors";
 
 export const VALID_SUBJECT_TYPES = new Set<string>([
@@ -169,4 +171,67 @@ export async function getAssignment(
 		);
 
 	return row ?? null;
+}
+
+/** Letter case and the Turkish dotted and dotless i do not make another shop. */
+const folded = (text: SQL) => sql`lower(translate(${text}, 'İIı', 'iii'))`;
+
+/**
+ * The active category the owner gave last to a purchase or expense at the same
+ * shop, or null. A plain lookup of the owner's own choice, not a guess.
+ */
+export async function suggestCategory(
+	db: Database,
+	userId: string,
+	merchant: string,
+): Promise<string | null> {
+	const wanted = folded(sql`${merchant.trim()}::text`);
+	const cards = creditCardLiabilityEventRevisions;
+	const expenses = transactionRevisions;
+	const [last] = await db
+		.select({ categoryId: spendingCategoryAssignments.categoryId })
+		.from(spendingCategoryAssignments)
+		.innerJoin(
+			spendingCategories,
+			and(
+				eq(spendingCategories.id, spendingCategoryAssignments.categoryId),
+				eq(spendingCategories.status, "ACTIVE"),
+			),
+		)
+		.where(
+			and(
+				eq(spendingCategoryAssignments.userId, userId),
+				or(
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(cards)
+							.where(
+								and(
+									eq(cards.eventId, spendingCategoryAssignments.subjectId),
+									eq(cards.userId, userId),
+									sql`${folded(sql`${cards.merchant}`)} = ${wanted}`,
+								),
+							),
+					),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(expenses)
+							.where(
+								and(
+									eq(
+										expenses.transactionId,
+										spendingCategoryAssignments.subjectId,
+									),
+									sql`${folded(sql`${expenses.payload}->>'merchant'`)} = ${wanted}`,
+								),
+							),
+					),
+				),
+			),
+		)
+		.orderBy(desc(spendingCategoryAssignments.updatedAt))
+		.limit(1);
+	return last?.categoryId ?? null;
 }

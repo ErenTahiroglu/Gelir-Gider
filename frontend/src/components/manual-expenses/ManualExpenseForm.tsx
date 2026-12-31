@@ -37,6 +37,7 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
 import { formatMoneyToTry } from "../../lib/money";
+import { CategoryHint } from "../common/CategoryHint";
 import { MoneyInput } from "../common/MoneyInput";
 
 export interface ManualExpenseInitialValues {
@@ -878,6 +879,12 @@ export function ManualExpenseForm({
 					disabled={isSubmitting}
 					className="form-input"
 					data-testid="expense-merchant-input"
+				/>
+				<CategoryHint
+					merchant={merchant}
+					chosen={spendingCategoryId}
+					categories={activeCategories}
+					onUse={handleCategoryChange}
 				/>
 			</div>
 

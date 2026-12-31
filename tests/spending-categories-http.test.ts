@@ -207,6 +207,29 @@ describe("Spending Categories HTTP", () => {
 		expect(data.assignments["purchase-1"]).toBe(CAT1);
 	});
 
+	it("GET /spending/category-suggestion asks for the owner's shop only", async () => {
+		const suggest = vi
+			.spyOn(assignmentsModule, "suggestCategory")
+			.mockResolvedValue(CAT1);
+		const get = (query: string, headers: Record<string, string>) =>
+			app.request(
+				`http://localhost/spending/category-suggestion${query}`,
+				{ headers },
+				mockEnv,
+			);
+
+		const res = await get("?merchant=%20Migros", { Cookie: COOKIE });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ categoryId: CAT1 });
+		expect(suggest).toHaveBeenCalledWith(expect.anything(), U1, "Migros");
+
+		for (const query of ["", "?merchant=%20", `?merchant=${"a".repeat(201)}`]) {
+			expect((await get(query, { Cookie: COOKIE })).status).toBe(400);
+		}
+		expect((await get("?merchant=Migros", {})).status).toBe(401);
+		expect(suggest).toHaveBeenCalledTimes(1);
+	});
+
 	it("GET /spending/summary returns spending summary with percentages", async () => {
 		vi.spyOn(analyticsModule, "getSpendingSummary").mockResolvedValue({
 			periodMonth: "2026-09",

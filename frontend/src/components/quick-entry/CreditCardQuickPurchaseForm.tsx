@@ -33,6 +33,7 @@ import {
 	formatIstanbulDateTimeLocal,
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
+import { CategoryHint } from "../common/CategoryHint";
 import { MoneyInput } from "../common/MoneyInput";
 
 export interface CreditCardQuickPurchaseFormProps {
@@ -544,8 +545,8 @@ export function CreditCardQuickPurchaseForm({
 							{!selectedCardId && <option value="">Kart Seçin...</option>}
 							{activeCards.map((c) => (
 								<option key={c.cardId} value={c.cardId}>
-									{c.displayName || c.issuer} ({c.code}
-									{c.lastFour ? ` •••• ${c.lastFour}` : ""})
+									{c.displayName || c.issuer}
+									{c.lastFour ? ` •••• ${c.lastFour}` : ""}
 								</option>
 							))}
 						</>
@@ -647,6 +648,12 @@ export function CreditCardQuickPurchaseForm({
 					disabled={isSubmitting}
 					className="form-input"
 					data-testid="cc-merchant-input"
+				/>
+				<CategoryHint
+					merchant={merchant}
+					chosen={spendingCategoryId}
+					categories={activeCategories}
+					onUse={handleCategoryChange}
 				/>
 			</div>
 

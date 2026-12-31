@@ -6,6 +6,7 @@ import { createDatabase } from "../db/client";
 import { getSpendingSummary } from "../spending-categories/analytics";
 import {
 	bulkResolveAssignments,
+	suggestCategory,
 	upsertAssignment,
 } from "../spending-categories/assignments";
 import { SpendingCategoryError } from "../spending-categories/errors";
@@ -155,6 +156,28 @@ spendingCategoryRouter.post("/categories/:id/archive", async (c) => {
 	try {
 		const category = await archiveSpendingCategory(db, auth.userId, categoryId);
 		return c.json({ category }, 200);
+	} catch (err) {
+		return mapSpendingCategoryError(c, err);
+	}
+});
+
+/**
+ * GET /spending/category-suggestion?merchant=
+ * The category used last for the same shop, or null.
+ */
+spendingCategoryRouter.get("/category-suggestion", async (c) => {
+	const merchant = c.req.query("merchant")?.trim();
+	if (!merchant || merchant.length > 200) {
+		return fail(c, "SPENDING_CATEGORY_INVALID_INPUT", 400);
+	}
+	const db = createDatabase(getDatabaseUrl(c.env));
+	try {
+		const categoryId = await suggestCategory(
+			db,
+			c.get("auth").userId,
+			merchant,
+		);
+		return c.json({ categoryId }, 200);
 	} catch (err) {
 		return mapSpendingCategoryError(c, err);
 	}
