@@ -36,6 +36,11 @@ describe("the first figure of the dashboard", () => {
 		expect(await screen.findByText("₺14.250,00")).toBeInTheDocument();
 		expect(screen.getByText(/30 gün/)).toBeInTheDocument();
 		expect(screen.queryByText(/yaklaşık/i)).toBeNull();
+		// Only what is owed to people depends on the days.
+		const note = screen.getByText(/30 gün/);
+		expect(note).toHaveTextContent(/bütün açık ekstreler/);
+		expect(note).toHaveTextContent(/ayrılmış para/);
+		expect(note).toHaveTextContent(/kişilere/);
 	});
 
 	it("shows a negative figure as it is", async () => {

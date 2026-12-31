@@ -17,7 +17,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError } from "../../api/errors";
+import { ApiError, isNetworkUncertainError } from "../../api/errors";
 import {
 	createManualExpense,
 	fetchAllLedgerAccounts,
@@ -333,6 +333,9 @@ export function ManualExpenseForm({
 
 	// Map domain errors to natural Turkish
 	const mapFormError = (err: unknown): string => {
+		if (isNetworkUncertainError(err)) {
+			return "Harcamanın kaydedilip kaydedilmediği doğrulanamadı.";
+		}
 		if (err instanceof ApiError) {
 			switch (err.code) {
 				case "MANUAL_EXPENSE_INVALID_INPUT":
@@ -349,10 +352,8 @@ export function ManualExpenseForm({
 					return "Çakışma oluştu. Lütfen tekrar deneyin.";
 				case "UNAUTHENTICATED":
 					return "Oturum süresi doldu. Lütfen tekrar giriş yapın.";
-				case "NETWORK_ERROR":
-					return "Harcamanın kaydedilip kaydedilmediği doğrulanamadı.";
 				default:
-					return "Bir hata oluştu. Lütfen tekrar deneyin.";
+					return err.userMessage;
 			}
 		}
 		return "Harcama kaydedilirken beklenmeyen bir hata oluştu.";
@@ -440,11 +441,11 @@ export function ManualExpenseForm({
 			const mapped = mapFormError(err);
 			setErrorMessage(mapped);
 
-			if (err instanceof ApiError) {
-				if (err.code === "NETWORK_ERROR") {
-					// Network failure: offer retry with SAME key and payload
-					setCanRetry(true);
-				} else if (err.code === "MANUAL_EXPENSE_REVISION_CONFLICT") {
+			if (isNetworkUncertainError(err)) {
+				// Not known: offer retry with SAME key and payload
+				setCanRetry(true);
+			} else if (err instanceof ApiError) {
+				if (err.code === "MANUAL_EXPENSE_REVISION_CONFLICT") {
 					// Section 30: stop mutation, refetch latest expense detail
 					setCanRetry(false);
 					currentIdempotencyKeyRef.current = null;
@@ -466,6 +467,8 @@ export function ManualExpenseForm({
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
+		// Only the same request may go out while the first answer is open.
+		if (canRetry) return;
 
 		if (staleCategoryWarning) {
 			setErrorMessage(
@@ -955,7 +958,7 @@ export function ManualExpenseForm({
 				</button>
 				<button
 					type="submit"
-					disabled={isSubmitting || !amountValid}
+					disabled={isSubmitting || !amountValid || canRetry}
 					className="btn btn-primary"
 					data-testid="expense-submit-btn"
 				>

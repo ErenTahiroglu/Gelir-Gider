@@ -307,6 +307,37 @@ describe("F5 Shared Purchases & Splits Lifecycle", () => {
 		expect(payload.participants[0]?.weight).toBeUndefined();
 	});
 
+	it("does not offer to share a purchase again after its share was cancelled", async () => {
+		vi.spyOn(creditCardsApi, "fetchCreditCardPurchase").mockResolvedValue({
+			purchase: {
+				eventId: "pur-1",
+				cardId: "card-1",
+				revisionNo: 1,
+				status: "POSTED",
+				amount: "500.00",
+				personalExpenseAmount: "500.00",
+				externalReceivableAmount: "0.00",
+				purchaseCategory: "DISCRETIONARY_SPEND",
+				merchant: "Metro Market",
+				description: null,
+				installmentCount: null,
+				occurredAt: "2026-03-10T12:00:00.000Z",
+				split: {
+					splitId: "s-1",
+					status: "VOID",
+					userShareAmount: "250.00",
+					externalShareAmount: "250.00",
+				},
+			},
+		});
+		await renderWithRouter(
+			<PurchaseDetailPage cardId="card-1" purchaseId="pur-1" />,
+		);
+		await screen.findByRole("heading", { name: "Metro Market" });
+		expect(screen.queryByTestId("attach-split-btn")).toBeNull();
+		expect(screen.getByText(/yeniden paylaştırılamaz/)).toBeInTheDocument();
+	});
+
 	it("uses coordinated shared-void for active shared purchase instead of unshared void", async () => {
 		const sharedPurchase: creditCardsApi.CreditCardPurchaseItem = {
 			eventId: "pur-shared-99",

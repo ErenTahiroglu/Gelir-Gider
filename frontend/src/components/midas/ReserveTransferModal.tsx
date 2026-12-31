@@ -76,7 +76,7 @@ export function ReserveTransferModal({
 			if (isNetworkUncertainError(err)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
-					"Aktarımın kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
+					"Aktarımın kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz. Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol edin.",
 				);
 				return;
 			}

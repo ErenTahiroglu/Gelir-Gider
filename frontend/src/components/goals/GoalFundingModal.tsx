@@ -112,7 +112,7 @@ export function GoalFundingModal({
 			if (isNetworkUncertainError(err)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
-					"Fonlama işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
+					"Fonlama işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz. Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol edin.",
 				);
 				return;
 			}
@@ -153,7 +153,7 @@ export function GoalFundingModal({
 			if (isNetworkUncertainError(err)) {
 				setIsNetworkUncertain(true);
 				setErrorMessage(
-					"Serbest bırakma işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",
+					"Serbest bırakma işleminin kaydedilip kaydedilmediği doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz. Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol edin.",
 				);
 				return;
 			}

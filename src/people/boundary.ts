@@ -1,6 +1,7 @@
 import type { Database, DatabaseTransaction } from "../db/client";
 import { IncomeError } from "../income/errors";
 import { LedgerError } from "../ledger/errors";
+import { isMidasShort } from "../midas/short";
 import { CanonicalTransactionError } from "../transactions/errors";
 import { PeopleError } from "./errors";
 
@@ -429,6 +430,12 @@ async function withPeopleErrorBoundary<T>(exec: () => Promise<T>): Promise<T> {
 		}
 		if (err instanceof LedgerError) {
 			mapLedgerError(err);
+		}
+		if (isMidasShort(err)) {
+			throw new PeopleError(
+				"MONEY_SET_ASIDE",
+				"The money is set aside in the Midas account",
+			);
 		}
 		if (isDatabaseBoundaryError(err)) {
 			mapDbError(err);

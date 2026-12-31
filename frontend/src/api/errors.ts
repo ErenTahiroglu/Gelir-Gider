@@ -19,7 +19,7 @@ export class ApiError extends Error {
 		requestId?: string | null;
 		retryAfter?: number | null;
 	}) {
-		const userMessage = mapErrorCodeToUserMessage(params.code, params.message);
+		const userMessage = mapErrorCodeToUserMessage(params.code);
 		super(userMessage);
 		this.name = "ApiError";
 		this.status = params.status;
@@ -91,17 +91,13 @@ export function registerDomainErrorMessages(
 	Object.assign(domainErrorRegistry, messages);
 }
 
-export function mapErrorCodeToUserMessage(
-	code: string,
-	fallback?: string,
-): string {
-	const mapped = CORE_ERROR_MESSAGES[code] || domainErrorRegistry[code];
-	if (mapped) {
-		return mapped;
-	}
-	return fallback && fallback.trim() !== ""
-		? fallback
-		: "Bir hata oluştu. Lütfen tekrar deneyin.";
+/** The server writes English for a code; the owner never reads that text. */
+export function mapErrorCodeToUserMessage(code: string): string {
+	return (
+		CORE_ERROR_MESSAGES[code] ||
+		domainErrorRegistry[code] ||
+		"Bir hata oluştu. Lütfen tekrar deneyin."
+	);
 }
 
 export function isNetworkUncertainError(err: unknown): boolean {
@@ -109,8 +105,12 @@ export function isNetworkUncertainError(err: unknown): boolean {
 		// UNPARSEABLE_RESPONSE is only raised for a successful (2xx) status whose
 		// body could not be read: the server may have committed the write, so the
 		// outcome is unknown, not rejected.
+		// After a server error it is not known either: a retry has to be the same
+		// request with the same key, or a payment could be stored two times.
 		return (
 			err.status === 0 ||
+			err.status === 408 ||
+			err.status >= 500 ||
 			err.code === "NETWORK_ERROR" ||
 			err.code === "UNPARSEABLE_RESPONSE"
 		);

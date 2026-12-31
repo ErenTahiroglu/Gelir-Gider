@@ -15,7 +15,11 @@ import {
 	type AuthVariables,
 	requireAuthenticatedSession,
 } from "./auth-middleware";
-import { errorEnvelope, sameOriginMutationGuard } from "./transport";
+import {
+	errorEnvelope,
+	refuseFutureEvent,
+	sameOriginMutationGuard,
+} from "./transport";
 
 type ManualExpenseEnv = {
 	Bindings: AppEnv;
@@ -46,6 +50,7 @@ manualExpenseRouter.post(
 		onError: (c) => fail(c, "MANUAL_EXPENSE_INVALID_INPUT", 400),
 	}),
 );
+manualExpenseRouter.post("*", refuseFutureEvent());
 
 /**
  * GET /manual-expenses

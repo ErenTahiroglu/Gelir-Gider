@@ -259,6 +259,10 @@ export async function withImportTransaction<T>(
 		}
 		return await fn(db as DatabaseTransaction);
 	} catch (err) {
-		throw mapToImportError(err);
+		const mapped = mapToImportError(err);
+		if (err instanceof CreditCardError || err instanceof IncomeError) {
+			mapped.reason ??= err.code;
+		}
+		throw mapped;
 	}
 }

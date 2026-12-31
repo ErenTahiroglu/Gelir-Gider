@@ -33,6 +33,7 @@ import {
 } from "../transactions/ledger-lifecycle";
 import { runPeopleReadTransaction, runPeopleTransaction } from "./boundary";
 import {
+	assertNotBeforeDebt,
 	validateOccurredAt,
 	validateOptionalDateFilter,
 	validateOptionalIsoCalendarDate,
@@ -66,6 +67,7 @@ export interface ObligationReadModel {
 	fundingAssetAccountId: string | null;
 	budgetCategory: string | null;
 	revisionNo: number;
+	occurredAt: Date;
 	canonicalTransactionId: string;
 	canonicalRevisionId: string;
 }
@@ -237,6 +239,7 @@ async function getLatestObligationRevision(
 async function getActiveSettledAmountCents(
 	dbOrTx: DatabaseOrTransaction,
 	obligationId: string,
+	eachPayment?: (paidAt: Date) => void,
 ): Promise<bigint> {
 	const settlements = await dbOrTx
 		.select({ id: personSettlements.id })
@@ -254,6 +257,7 @@ async function getActiveSettledAmountCents(
 
 		if (latestRev && latestRev.operation !== "VOID") {
 			total += parsePositiveMoneyString(latestRev.appliedAmount).cents;
+			eachPayment?.(latestRev.occurredAt);
 		}
 	}
 	return total;
@@ -301,6 +305,7 @@ function buildObligationReadModel(
 		fundingAssetAccountId: latestRev.fundingAssetAccountId,
 		budgetCategory: latestRev.budgetCategory,
 		revisionNo: latestRev.revisionNo,
+		occurredAt: latestRev.occurredAt,
 		canonicalTransactionId: obligation.canonicalTransactionId,
 		canonicalRevisionId: latestRev.canonicalRevisionId,
 	};
@@ -839,6 +844,7 @@ async function updateObligationCore(
 		const activeSettledCents = await getActiveSettledAmountCents(
 			tx,
 			core.obligationId,
+			(paidAt) => assertNotBeforeDebt(paidAt, core.occurredAt),
 		);
 		if (
 			parsePositiveMoneyString(core.amountNormalized).cents < activeSettledCents

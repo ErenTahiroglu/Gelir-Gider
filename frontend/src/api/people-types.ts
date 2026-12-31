@@ -56,6 +56,8 @@ export interface ObligationProductDto {
 	budgetCategory: ObligationBudgetCategory | string | null;
 	revisionNo: number;
 	isSplitManaged: boolean;
+	/** When the debt was made. */
+	occurredAt: string;
 	fundingAssetAccountId?: string | null | undefined;
 }
 

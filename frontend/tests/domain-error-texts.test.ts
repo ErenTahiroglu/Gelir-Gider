@@ -1,9 +1,12 @@
+import fs from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CREDIT_CARD_ERROR_CODES } from "../../src/credit-cards/errors";
+import { mapCreditCardError } from "../src/api/credit-card-errors";
 import { ApiError, ensureDomainErrorsLoaded } from "../src/api/errors";
 
-const textOf = (code: string) =>
-	new ApiError({ status: 409, code, message: `RAW ${code}` }).userMessage;
+const refused = (code: string) =>
+	new ApiError({ status: 409, code, message: `RAW ${code}` });
+const textOf = (code: string) => refused(code).userMessage;
 
 describe("the owner reads why a record was refused", () => {
 	beforeAll(() => ensureDomainErrorsLoaded());
@@ -18,6 +21,32 @@ describe("the owner reads why a record was refused", () => {
 	])("%s has a text", (code) => {
 		expect(textOf(code)).not.toContain("RAW");
 		expect(textOf(code)).not.toBe(textOf("NO_SUCH_CODE_AT_ALL"));
+	});
+
+	// Rewards and campaigns have no screen; their texts are not shipped.
+	it("has a Turkish text for every code that a screen can get", () => {
+		const none = textOf("NO_SUCH_CODE_AT_ALL");
+		const list = fs
+			.readFileSync("src/http/transport.ts", "utf8")
+			.split("PUBLIC_ERROR_MESSAGES: Record<string, string> = {")[1]
+			?.split("\n};")[0];
+		const codes = [...(list ?? "").matchAll(/^\t([A-Z_0-9]+):/gm)].map(
+			(m) => m[1] as string,
+		);
+		expect(codes.length).toBeGreaterThan(150);
+		const missing = codes.filter(
+			(code) =>
+				!/^(REWARD|CAMPAIGN)_/.test(code) &&
+				(textOf(code).includes("RAW") || textOf(code) === none),
+		);
+		expect(missing).toEqual([]);
+	});
+
+	it("does not show the wording of the server for a new code", () => {
+		expect(mapCreditCardError(refused("NEW_CODE"))).not.toContain("RAW");
+		expect(mapCreditCardError(refused("INSTALLMENT_INVALID_INPUT"))).toBe(
+			textOf("INSTALLMENT_INVALID_INPUT"),
+		);
 	});
 
 	it("knows the codes the server really sends", () => {

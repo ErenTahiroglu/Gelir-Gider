@@ -223,6 +223,10 @@ export function PayableSettlementModal({
 						<AlertCircle size={18} aria-hidden="true" />
 						<div>
 							<p>Ödemenin kaydedilip kaydedilmediği doğrulanamadı.</p>
+							<p>
+								Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol
+								edin.
+							</p>
 							<button
 								type="button"
 								className="btn btn-secondary btn-sm mt-2"

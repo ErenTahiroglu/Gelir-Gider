@@ -22,7 +22,7 @@ import type {
 	CreditCardStatementItem,
 	PayStatementPayload,
 } from "../../../api/credit-cards-types";
-import { ApiError } from "../../../api/errors";
+import { isNetworkUncertainError } from "../../../api/errors";
 import { fetchAllLedgerAccounts } from "../../../api/manual-expenses-api";
 import type { LedgerAccountItem } from "../../../api/manual-expenses-types";
 import {
@@ -180,17 +180,11 @@ export function StatementPayModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			if (
-				(err instanceof ApiError && err.code === "NETWORK_ERROR") ||
-				err instanceof TypeError ||
-				(err instanceof Error &&
-					(err.name === "TypeError" ||
-						err.message.toLowerCase().includes("fetch")))
-			) {
+			if (isNetworkUncertainError(err)) {
 				// Section 29: Uncertain network response, offer retry with same key
 				setCanRetry(true);
 				setErrorMessage(
-					"Ödemenin tamamlanıp tamamlanmadığı doğrulanamadı. Tekrar deneyebilirsiniz.",
+					"Ödemenin tamamlanıp tamamlanmadığı doğrulanamadı. Tekrar deneyebilirsiniz. Pencereyi kapatırsanız yeni kayıt girmeden önce listeyi kontrol edin.",
 				);
 			} else {
 				setCanRetry(false);
@@ -205,6 +199,8 @@ export function StatementPayModal({
 
 	const handlePaySubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
+		// Only the same request may go out while the first answer is open.
+		if (canRetry) return;
 
 		if (!readinessConfirmed || !liabilityReady) {
 			if (isLiabilityShortfall) {
@@ -583,7 +579,7 @@ export function StatementPayModal({
 					<button
 						type="submit"
 						className="btn btn-primary"
-						disabled={!canPay || isSubmitting}
+						disabled={!canPay || isSubmitting || canRetry}
 						data-testid="confirm-statement-pay-button"
 					>
 						{isSubmitting ? "Ödeniyor..." : "Ekstreyi Öde"}

@@ -403,7 +403,7 @@ export async function settlePersonReceivables(
 					(b) => b.bucketId === stmt.midasReserveBucketId,
 				);
 				const bucketBalanceCents = bState
-					? parsePositiveMoneyString(bState.balance).cents
+					? parseMoneyString(bState.balance).cents
 					: 0n;
 
 				const stmtAmountCents = parsePositiveMoneyString(

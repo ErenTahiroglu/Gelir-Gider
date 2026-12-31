@@ -332,13 +332,13 @@
 }
 
 .btn-warning {
-  background-color: var(--color-warning-500);
+  background-color: var(--color-warning-700);
   color: #ffffff;
   border: 1px solid transparent;
 }
 
 .btn-warning:hover:not(:disabled) {
-  background-color: var(--color-warning-600);
+  background-color: var(--color-warning-800);
 }
 
 /* ==========================================================================

@@ -797,7 +797,8 @@ describe("Imports HTTP — POST /batches/:id/apply", () => {
 			failedCount: 0,
 			remainingReadyCount: 0,
 			hasMore: false,
-			results: [{ importRowId: ROW_ID, status: "APPLIED" }],
+			nextOrdinal: null,
+			results: [{ importRowId: ROW_ID, rowOrdinal: 1, status: "APPLIED" }],
 		});
 		const res = await app.request(
 			`/imports/batches/${BATCH_ID}/apply`,
@@ -1063,8 +1064,10 @@ describe("Imports HTTP — 7B.9 Bounded Scale & Chunking Verification", () => {
 			failedCount: 0,
 			remainingReadyCount: 70,
 			hasMore: true,
+			nextOrdinal: null,
 			results: Array.from({ length: 50 }, (_, i) => ({
 				importRowId: `row-${i}`,
+				rowOrdinal: 1,
 				status: "APPLIED",
 			})),
 		});
@@ -1094,8 +1097,10 @@ describe("Imports HTTP — 7B.9 Bounded Scale & Chunking Verification", () => {
 			failedCount: 0,
 			remainingReadyCount: 20,
 			hasMore: true,
+			nextOrdinal: null,
 			results: Array.from({ length: 50 }, (_, i) => ({
 				importRowId: `row-${50 + i}`,
+				rowOrdinal: 1,
 				status: "APPLIED",
 			})),
 		});
@@ -1125,8 +1130,10 @@ describe("Imports HTTP — 7B.9 Bounded Scale & Chunking Verification", () => {
 			failedCount: 0,
 			remainingReadyCount: 0,
 			hasMore: false,
+			nextOrdinal: null,
 			results: Array.from({ length: 20 }, (_, i) => ({
 				importRowId: `row-${100 + i}`,
+				rowOrdinal: 1,
 				status: "APPLIED",
 			})),
 		});

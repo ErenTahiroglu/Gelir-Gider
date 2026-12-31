@@ -10,7 +10,7 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError } from "../../../api/errors";
+import { ApiError, isNetworkUncertainError } from "../../../api/errors";
 import { fetchAllLedgerAccounts } from "../../../api/manual-expenses-api";
 import {
 	fetchMidasLiquidity,
@@ -176,15 +176,18 @@ export function PersonSettleReceivablesPage({
 			setSettlementResult(result);
 		},
 		onError: (err) => {
+			if (isNetworkUncertainError(err)) {
+				setIsNetworkUncertain(true);
+				setApiError(
+					"Ödemenin kaydedilip kaydedilmediği doğrulanamadı. Lütfen aynı bilgilerle tekrar deneyin.",
+				);
+				return;
+			}
+			// Nothing was stored: a corrected payment is a new request.
+			setIsNetworkUncertain(false);
+			idempotencyKeyRef.current = crypto.randomUUID();
 			if (err instanceof ApiError) {
-				if (err.status === 0 || err.code === "NETWORK_ERROR") {
-					setIsNetworkUncertain(true);
-					setApiError(
-						"Ödemenin kaydedilip kaydedilmediği doğrulanamadı. Lütfen aynı bilgilerle tekrar deneyin.",
-					);
-				} else {
-					setApiError(err.userMessage);
-				}
+				setApiError(err.userMessage);
 			} else if (err instanceof Error) {
 				setApiError(err.message);
 			} else {
@@ -197,6 +200,7 @@ export function PersonSettleReceivablesPage({
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
+		if (isNetworkUncertain) return;
 		setValidationError(null);
 		setApiError(null);
 

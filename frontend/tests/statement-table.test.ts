@@ -277,8 +277,8 @@ describe("which rows of a card statement are purchases", () => {
 			row("DEBIT", "-1234.56", 'A; "B"\nC'),
 			row("CREDIT", "50.00", "ÖDEME"),
 		];
-		expect(toCardCsv(rows, "card-1", "DEBIT")).toEqual({
-			csv: 'recordType,cardId,date,amount,merchant\nCREDIT_CARD_PURCHASE,card-1,2090-01-05,1234.56,"A; ""B"" C"\n',
+		expect(toCardCsv(rows, "card-1", "DEBIT", "UNCLASSIFIED")).toEqual({
+			csv: 'recordType,cardId,purchaseCategory,date,amount,merchant\nCREDIT_CARD_PURCHASE,card-1,UNCLASSIFIED,2090-01-05,1234.56,"A; ""B"" C"\n',
 			purchases: 1,
 			left: 1,
 			installments: [],
@@ -291,7 +291,7 @@ describe("which rows of a card statement are purchases", () => {
 			row("NONE", "20.00", "MAĞAZA 02/09"),
 			row("NONE", "5.00", "KAFE"),
 		];
-		expect(toCardCsv(rows, "c", "NONE")).toMatchObject({
+		expect(toCardCsv(rows, "c", "NONE", "UNCLASSIFIED")).toMatchObject({
 			purchases: 1,
 			left: 0,
 			installments: ["MARKET 3/6 TAKSİT", "MAĞAZA 02/09"],
@@ -303,6 +303,7 @@ describe("which rows of a card statement are purchases", () => {
 			[row("NONE", "1.00", "A".repeat(250))],
 			"c",
 			"NONE",
+			"UNCLASSIFIED",
 		);
 		expect(csv).toContain(`"${"A".repeat(200)}"`);
 		expect(csv).not.toContain("A".repeat(201));

@@ -12,31 +12,19 @@ describe("Domain Error Mapping Lazy Loading (Targeted Blocker C)", () => {
 		await ensureDomainErrorsLoaded();
 
 		// Family 1: People domain
-		const peopleErrorMsg = mapErrorCodeToUserMessage(
-			"PEOPLE_NOT_FOUND",
-			"Generic person not found",
-		);
+		const peopleErrorMsg = mapErrorCodeToUserMessage("PEOPLE_NOT_FOUND");
 		expect(peopleErrorMsg).toBe("Kişi kaydı bulunamadı.");
 
 		// Family 2: Goals domain
-		const goalErrorMsg = mapErrorCodeToUserMessage(
-			"SHORT_TERM_GOAL_NOT_FOUND",
-			"Generic goal not found",
-		);
+		const goalErrorMsg = mapErrorCodeToUserMessage("SHORT_TERM_GOAL_NOT_FOUND");
 		expect(goalErrorMsg).toBe("Kısa vadeli hedef bulunamadı.");
 
 		// Family 3: Midas domain
-		const midasErrorMsg = mapErrorCodeToUserMessage(
-			"MIDAS_ACCOUNT_NOT_FOUND",
-			"Generic midas account not found",
-		);
+		const midasErrorMsg = mapErrorCodeToUserMessage("MIDAS_ACCOUNT_NOT_FOUND");
 		expect(midasErrorMsg).toBe("Midas likidite hesabı bulunamadı.");
 
 		// Family 4: Income domain
-		const incomeErrorMsg = mapErrorCodeToUserMessage(
-			"INCOME_SOURCE_NOT_FOUND",
-			"Generic income source not found",
-		);
+		const incomeErrorMsg = mapErrorCodeToUserMessage("INCOME_SOURCE_NOT_FOUND");
 		expect(incomeErrorMsg).toBe("Gelir kaynağı bulunamadı.");
 	});
 

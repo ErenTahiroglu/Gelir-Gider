@@ -230,7 +230,10 @@ export function ObligationForm({
 		},
 	});
 
-	const when = useOccurredAt(mutation.isPending || isNetworkUncertain);
+	const when = useOccurredAt(
+		mutation.isPending || isNetworkUncertain,
+		mode === "edit" ? initialObligation?.occurredAt : undefined,
+	);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
@@ -609,7 +612,7 @@ export function ObligationForm({
 				</div>
 			)}
 
-			{mode === "create" && when.field}
+			{when.field}
 
 			{/* Vade Tarihi */}
 			<div className="form-group">

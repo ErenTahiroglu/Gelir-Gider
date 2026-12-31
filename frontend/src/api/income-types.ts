@@ -41,8 +41,6 @@ export interface ProductIncomeSourceItem {
 
 export interface IncomeSourcesResponse {
 	sources: ProductIncomeSourceItem[];
-	limit: number;
-	hasMore: boolean;
 	nextCursor: {
 		beforeCreatedAt: string;
 		beforeSourceId: string;
@@ -105,8 +103,6 @@ export interface IncomeEntitlementItem {
 
 export interface IncomeEntitlementsResponse {
 	entitlements: IncomeEntitlementItem[];
-	limit: number;
-	hasMore: boolean;
 	nextCursor: {
 		beforePeriodMonth: string;
 		beforeEntitlementId: string;
@@ -151,8 +147,6 @@ export interface IncomeReceiptItem {
 
 export interface IncomeReceiptsResponse {
 	receipts: IncomeReceiptItem[];
-	limit: number;
-	hasMore: boolean;
 	nextCursor: {
 		beforeReceivedAt: string;
 		beforeIncomeReceiptId: string;

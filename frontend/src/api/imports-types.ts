@@ -188,8 +188,11 @@ export interface ApplyReadyRowsResponse {
 	failedCount: number;
 	remainingReadyCount: number;
 	hasMore: boolean;
+	/** The last row of this answer when ready rows come after it. */
+	nextOrdinal: number | null;
 	results: Array<{
 		importRowId: string;
+		rowOrdinal: number;
 		status: "APPLIED" | "EXACT_DUPLICATE" | "FAILED";
 		errorCode?: string;
 		errorMessage?: string;

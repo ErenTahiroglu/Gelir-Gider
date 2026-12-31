@@ -35,6 +35,13 @@ describe("undoing one repayment", () => {
 		refresh.mockResolvedValue(undefined);
 	});
 
+	it("says what it does not undo", () => {
+		show();
+		expect(screen.getByText(/yalnız bu borç/)).toHaveTextContent(
+			/Hedefe.*yerinde kalır/,
+		);
+	});
+
 	it("asks for a reason first", async () => {
 		show();
 		confirm();

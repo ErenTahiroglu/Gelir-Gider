@@ -31,7 +31,7 @@ import {
 	voidCanonicalTransactionWithLedgerInTransaction,
 } from "../transactions/ledger-lifecycle";
 import { runPeopleReadTransaction, runPeopleTransaction } from "./boundary";
-import { validateOccurredAt } from "./calendar";
+import { assertNotBeforeDebt, validateOccurredAt } from "./calendar";
 import { PeopleError } from "./errors";
 import {
 	calculateSettlementCreateFingerprint,
@@ -409,6 +409,8 @@ export async function createSettlementCoreInTransaction(
 			`Obligation "${core.obligationId}" is VOID or has no revisions`,
 		);
 	}
+
+	assertNotBeforeDebt(core.occurredAt, latestObligationRev.occurredAt);
 
 	const existingSettlements = await tx
 		.select({ id: personSettlements.id })

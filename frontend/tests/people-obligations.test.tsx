@@ -99,6 +99,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 					budgetCategory: null,
 					revisionNo: 1,
 					isSplitManaged: false,
+					occurredAt: "2026-03-01T09:00:00.000Z",
 					fundingAssetAccountId: "acc-bank",
 				},
 			});
@@ -172,6 +173,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 					budgetCategory: "MANDATORY_EXPENSE",
 					revisionNo: 1,
 					isSplitManaged: false,
+					occurredAt: "2026-03-01T09:00:00.000Z",
 				},
 			});
 
@@ -233,7 +235,8 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			description: "Restoran bölüşümü",
 			budgetCategory: null,
 			revisionNo: 1,
-			isSplitManaged: true, // Split managed from card
+			isSplitManaged: true,
+			occurredAt: "2026-03-01T09:00:00.000Z", // Split managed from card
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -283,6 +286,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: null,
 			revisionNo: 3,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -339,6 +343,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: "MANDATORY_EXPENSE",
 			revisionNo: 2,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -394,6 +399,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: null,
 			revisionNo: 2,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -487,6 +493,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: null,
 			revisionNo: 4,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -554,6 +561,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: "MANDATORY_EXPENSE",
 			revisionNo: 2,
 			isSplitManaged: false,
+			occurredAt: "2026-02-03T09:15:20.500Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -596,93 +604,110 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 		const [, , payload] = mockUpdate.mock.calls[0]!;
 		expect(payload.amount).toBe("750.00");
 		expect(payload.expectedRevisionNo).toBe(2);
+		// The debt keeps the moment it was made; it does not move to today.
+		expect(payload.occurredAt).toBe("2026-02-03T09:15:20.500Z");
+		expect(screen.getByLabelText("Tarih ve saat")).toHaveValue(
+			"2026-02-03T12:15",
+		);
 		expect(payload.budgetCategory).toBe("MANDATORY_EXPENSE");
 	});
 
-	it("R2: receivable create uncertain retry uses exact same Idempotency-Key, payload, and occurredAt", async () => {
-		const networkError = new ApiError({
-			status: 0,
-			code: "NETWORK_ERROR",
-			message: "Network failure during POST",
-		});
-
-		const mockCreate = vi
-			.spyOn(peopleApi, "createPersonReceivable")
-			.mockRejectedValueOnce(networkError)
-			.mockResolvedValueOnce({
-				obligation: {
-					obligationId: "ob-created",
-					personId: "p1",
-					direction: "RECEIVABLE",
-					status: "OPEN",
-					principalAmount: "100.00",
-					settledAmount: "0.00",
-					remainingAmount: "100.00",
-					dueDate: null,
-					description: "Uncertain test",
-					budgetCategory: null,
-					revisionNo: 1,
-					isSplitManaged: false,
-				},
+	it.each([
+		[0, "NETWORK_ERROR"],
+		[500, "INTERNAL_ERROR"],
+	])(
+		"R2: receivable create uncertain retry uses exact same Idempotency-Key, payload, and occurredAt (%i %s)",
+		async (status, code) => {
+			const networkError = new ApiError({
+				status,
+				code,
+				message: "Network failure during POST",
 			});
 
-		render(
-			<ObligationForm
-				mode="create"
-				personId="p1"
-				initialDirection="RECEIVABLE"
-			/>,
-			{ wrapper: createWrapper() },
-		);
+			const mockCreate = vi
+				.spyOn(peopleApi, "createPersonReceivable")
+				.mockRejectedValueOnce(networkError)
+				.mockResolvedValueOnce({
+					obligation: {
+						obligationId: "ob-created",
+						personId: "p1",
+						direction: "RECEIVABLE",
+						status: "OPEN",
+						principalAmount: "100.00",
+						settledAmount: "0.00",
+						remainingAmount: "100.00",
+						dueDate: null,
+						description: "Uncertain test",
+						budgetCategory: null,
+						revisionNo: 1,
+						isSplitManaged: false,
+						occurredAt: "2026-03-01T09:00:00.000Z",
+					},
+				});
 
-		await waitFor(() => {
-			expect(
+			render(
+				<ObligationForm
+					mode="create"
+					personId="p1"
+					initialDirection="RECEIVABLE"
+				/>,
+				{ wrapper: createWrapper() },
+			);
+
+			await waitFor(() => {
+				expect(
+					screen.getByTestId("obligation-funding-account-select"),
+				).toBeInTheDocument();
+			});
+
+			// Fill form
+			fireEvent.change(screen.getByLabelText(/Tutar/i), {
+				target: { value: "100.00" },
+			});
+			fireEvent.change(
 				screen.getByTestId("obligation-funding-account-select"),
+				{
+					target: { value: "acc-bank" },
+				},
+			);
+			fireEvent.change(screen.getByLabelText(/Açıklama/i), {
+				target: { value: "Uncertain test" },
+			});
+
+			// Submit 1
+			fireEvent.click(screen.getByTestId("obligation-submit-btn"));
+
+			await waitFor(() => {
+				expect(mockCreate).toHaveBeenCalledTimes(1);
+			});
+
+			// Uncertain alert is displayed
+			expect(
+				await screen.findByTestId("obligation-uncertain-alert"),
 			).toBeInTheDocument();
-		});
+			expect(
+				screen.getByTestId("obligation-uncertain-alert"),
+			).toHaveTextContent(
+				"Kaydın tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar kontrol edebilirsiniz.",
+			);
 
-		// Fill form
-		fireEvent.change(screen.getByLabelText(/Tutar/i), {
-			target: { value: "100.00" },
-		});
-		fireEvent.change(screen.getByTestId("obligation-funding-account-select"), {
-			target: { value: "acc-bank" },
-		});
-		fireEvent.change(screen.getByLabelText(/Açıklama/i), {
-			target: { value: "Uncertain test" },
-		});
+			// Retry
+			fireEvent.click(screen.getByTestId("retry-uncertain-btn"));
 
-		// Submit 1
-		fireEvent.click(screen.getByTestId("obligation-submit-btn"));
+			await waitFor(() => {
+				expect(mockCreate).toHaveBeenCalledTimes(2);
+			});
 
-		await waitFor(() => {
-			expect(mockCreate).toHaveBeenCalledTimes(1);
-		});
+			const [call1Person, call1Payload, call1Key] = mockCreate.mock.calls[0]!;
+			const [call2Person, call2Payload, call2Key] = mockCreate.mock.calls[1]!;
 
-		// Uncertain alert is displayed
-		expect(
-			await screen.findByTestId("obligation-uncertain-alert"),
-		).toBeInTheDocument();
-		expect(screen.getByTestId("obligation-uncertain-alert")).toHaveTextContent(
-			"Kaydın tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar kontrol edebilirsiniz.",
-		);
-
-		// Retry
-		fireEvent.click(screen.getByTestId("retry-uncertain-btn"));
-
-		await waitFor(() => {
-			expect(mockCreate).toHaveBeenCalledTimes(2);
-		});
-
-		const [call1Person, call1Payload, call1Key] = mockCreate.mock.calls[0]!;
-		const [call2Person, call2Payload, call2Key] = mockCreate.mock.calls[1]!;
-
-		expect(call1Person).toBe("p1");
-		expect(call2Person).toBe("p1");
-		expect(call2Key).toBe(call1Key);
-		expect(call2Payload).toEqual(call1Payload);
-		expect(call2Payload.occurredAt).toBe(call1Payload.occurredAt);
-	});
+			expect(call1Person).toBe("p1");
+			expect(call2Person).toBe("p1");
+			expect(call2Key).toBe(call1Key);
+			expect(call2Payload).toEqual(call1Payload);
+			expect(call2Payload.occurredAt).toBe(call1Payload.occurredAt);
+		},
+	);
 
 	it("R2: payable create uncertain retry uses exact same Idempotency-Key, payload, and occurredAt", async () => {
 		const networkError = new ApiError({
@@ -708,6 +733,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 					budgetCategory: "MANDATORY_EXPENSE",
 					revisionNo: 1,
 					isSplitManaged: false,
+					occurredAt: "2026-03-01T09:00:00.000Z",
 				},
 			});
 
@@ -762,6 +788,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: null,
 			revisionNo: 2,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		const networkError = new ApiError({
@@ -840,6 +867,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: null,
 			revisionNo: 5,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({
@@ -921,6 +949,7 @@ describe("F6 Obligations — Standalone Receivable/Payable, Split-Managed Guard,
 			budgetCategory: null,
 			revisionNo: 1,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		vi.spyOn(peopleApi, "fetchPersonObligation").mockResolvedValue({

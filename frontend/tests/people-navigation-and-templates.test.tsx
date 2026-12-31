@@ -323,6 +323,7 @@ describe("F6 Navigation & Quick Entry Templates — More Hub, Desktop & Obligati
 					budgetCategory: null,
 					revisionNo: 1,
 					isSplitManaged: false,
+					occurredAt: "2026-03-01T09:00:00.000Z",
 				},
 			});
 

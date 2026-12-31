@@ -129,8 +129,6 @@ describe("F8 Income Tests", () => {
 		]);
 		vi.mocked(incomeApi.fetchIncomeSources).mockResolvedValue({
 			sources: [mockRegularSource, mockExtraSource],
-			hasMore: false,
-			limit: 100,
 			nextCursor: null,
 		});
 		vi.mocked(manualExpensesApi.fetchAllLedgerAccounts).mockResolvedValue([
@@ -513,8 +511,6 @@ describe("F8 Income Tests", () => {
 
 			vi.mocked(incomeApi.fetchIncomeEntitlements).mockResolvedValue({
 				entitlements: [mockEntitlement],
-				hasMore: false,
-				limit: 100,
 				nextCursor: null,
 			});
 
@@ -570,8 +566,6 @@ describe("F8 Income Tests", () => {
 
 			vi.mocked(incomeApi.fetchIncomeEntitlements).mockResolvedValue({
 				entitlements: [],
-				hasMore: false,
-				limit: 100,
 				nextCursor: null,
 			});
 			vi.mocked(incomeApi.reviseIncomeSettlement).mockResolvedValue({
@@ -966,8 +960,6 @@ describe("F8 Income Tests", () => {
 
 			vi.mocked(incomeApi.fetchIncomeEntitlements).mockResolvedValue({
 				entitlements: [],
-				hasMore: false,
-				limit: 100,
 				nextCursor: null,
 			});
 
@@ -1053,8 +1045,6 @@ describe("F8 Income Tests", () => {
 
 			vi.mocked(incomeApi.fetchIncomeEntitlements).mockResolvedValue({
 				entitlements: [mockEntitlement],
-				hasMore: false,
-				limit: 100,
 				nextCursor: null,
 			});
 
@@ -1185,8 +1175,6 @@ describe("F8 Income Tests", () => {
 
 			vi.mocked(incomeApi.fetchIncomeEntitlements).mockResolvedValue({
 				entitlements: [mockEntitlement],
-				hasMore: false,
-				limit: 100,
 				nextCursor: null,
 			});
 
@@ -1308,8 +1296,6 @@ describe("F8 Income Tests", () => {
 
 			vi.mocked(incomeApi.fetchIncomeEntitlements).mockResolvedValue({
 				entitlements: [mockEntitlement],
-				hasMore: false,
-				limit: 100,
 				nextCursor: null,
 			});
 

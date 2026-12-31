@@ -72,17 +72,23 @@ export function PurchaseCorrection({
 		categoryId,
 	};
 	const [form, setForm] = useState<typeof before | null>(null);
+	/** What the form was filled from; a newer revision must not be lost. */
+	const [base, setBase] = useState({ purchase, split, before });
 	const edit = (next: Partial<typeof before>) =>
 		setForm(form && { ...form, ...next });
 	const write = useExclusiveWrite({
 		refresh: () => client.invalidateQueries(),
-		reread: () => assigned.refetch(),
+		reread: async () => {
+			await client.invalidateQueries();
+			return assigned.refetch();
+		},
 		reset: () => setForm(null),
 	});
 
 	function submit(event: FormEvent) {
 		event.preventDefault();
 		if (!form) return;
+		const { purchase, split, before } = base;
 		const money = normalizeTurkishMoneyInput(form.amount);
 		const installments = Number(form.installmentCount);
 		if (!money.valid || !money.canonical) {
@@ -262,6 +268,15 @@ export function PurchaseCorrection({
 									))}
 							</select>
 						</label>
+						{Number(before.installmentCount) > 1 &&
+							(form.amount !== base.before.amount ||
+								form.day !== base.before.day ||
+								form.installmentCount !== base.before.installmentCount) && (
+								<p>
+									Kaydettikten sonra aşağıdaki taksit planını kontrol edin:
+									girilmiş bir plan kendiliğinden değişmez.
+								</p>
+							)}
 						{split && (
 							<p>
 								Bu ortak bir harcama: paylar aynı kurala göre yeniden
@@ -287,6 +302,7 @@ export function PurchaseCorrection({
 					disabled={!assigned.data && !assigned.isError}
 					onClick={() => {
 						write.setError(null);
+						setBase({ purchase, split, before });
 						setForm(before);
 					}}
 				>

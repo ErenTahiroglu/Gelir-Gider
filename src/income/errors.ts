@@ -19,7 +19,8 @@ export type IncomeErrorCode =
 	| "INCOME_SETTLEMENT_NOT_FOUND"
 	| "INCOME_SETTLEMENT_REVISION_CONFLICT"
 	| "INCOME_SETTLEMENT_ALREADY_EXISTS"
-	| "INCOME_SETTLEMENT_CONFLICT";
+	| "INCOME_SETTLEMENT_CONFLICT"
+	| "MONEY_SET_ASIDE";
 
 export class IncomeError extends Error {
 	readonly code: IncomeErrorCode;

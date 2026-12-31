@@ -71,6 +71,7 @@ import {
 	parseCanonicalInstant,
 	readIdempotencyKey,
 	readJsonObject,
+	refuseFutureEvent,
 	sameOriginMutationGuard,
 } from "./transport";
 
@@ -108,6 +109,8 @@ function mapPeopleDomainError(c: Context<PeopleEnv>, err: unknown) {
 			case "PEOPLE_PERSON_HAS_OUTSTANDING_BALANCE":
 			case "PEOPLE_SETTLEMENT_NOT_ACTIVE":
 			case "PEOPLE_NO_OPEN_RECEIVABLES":
+			case "PEOPLE_SETTLEMENT_BEFORE_DEBT":
+			case "MONEY_SET_ASIDE":
 				return fail(c, err.code, 409);
 			default:
 				return fail(c, "INTERNAL_ERROR", 500);
@@ -165,6 +168,7 @@ peopleRouter.post(
 		onError: (c) => fail(c, "PEOPLE_INVALID_INPUT", 400),
 	}),
 );
+peopleRouter.post("*", refuseFutureEvent());
 
 // ============================================================================
 // 1. PEOPLE IDENTITY SURFACE

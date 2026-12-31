@@ -270,68 +270,74 @@ describe("F6 Settlements — Root Orchestrator, Waterfall, Cash vs Midas & Payab
 		).toHaveAttribute("href", "/midas");
 	});
 
-	it("handles network uncertainty with identical idempotency key and payload on retry", async () => {
-		const networkError = new ApiError({
-			status: 0,
-			code: "NETWORK_ERROR",
-			message: "Failed to fetch",
-		});
-
-		const mockSettle = vi
-			.spyOn(peopleApi, "settlePersonReceivables")
-			.mockRejectedValueOnce(networkError)
-			.mockResolvedValueOnce({
-				cashReceived: "420.00",
-				receivableApplied: "420.00",
-				excess: "0.00",
-				remainingReceivable: "0.00",
-				routing: [],
+	it.each([
+		[0, "NETWORK_ERROR"],
+		[500, "INTERNAL_ERROR"],
+	])(
+		"handles network uncertainty with identical idempotency key and payload on retry (%i %s)",
+		async (status, code) => {
+			const networkError = new ApiError({
+				status,
+				code,
+				message: "Failed to fetch",
 			});
 
-		await renderWithRouter(<PersonSettleReceivablesPage personId="p1" />);
+			const mockSettle = vi
+				.spyOn(peopleApi, "settlePersonReceivables")
+				.mockRejectedValueOnce(networkError)
+				.mockResolvedValueOnce({
+					cashReceived: "420.00",
+					receivableApplied: "420.00",
+					excess: "0.00",
+					remainingReceivable: "0.00",
+					routing: [],
+				});
 
-		await waitFor(() => {
-			expect(screen.getByTestId("settle-submit-btn")).toBeInTheDocument();
-		});
+			await renderWithRouter(<PersonSettleReceivablesPage personId="p1" />);
 
-		fireEvent.change(screen.getByTestId("money-input"), {
-			target: { value: "420.00" },
-		});
+			await waitFor(() => {
+				expect(screen.getByTestId("settle-submit-btn")).toBeInTheDocument();
+			});
 
-		// First attempt
-		fireEvent.click(screen.getByTestId("settle-submit-btn"));
+			fireEvent.change(screen.getByTestId("money-input"), {
+				target: { value: "420.00" },
+			});
 
-		await waitFor(() => {
-			expect(screen.getByTestId("retry-settle-btn")).toBeInTheDocument();
-		});
+			// First attempt
+			fireEvent.click(screen.getByTestId("settle-submit-btn"));
 
-		// Natural copy per Section 47
-		expect(screen.getByTestId("network-uncertain-box")).toBeInTheDocument();
+			await waitFor(() => {
+				expect(screen.getByTestId("retry-settle-btn")).toBeInTheDocument();
+			});
 
-		const firstCall = mockSettle.mock.calls[0]!;
-		const firstKey = firstCall[2];
-		const firstPayload = firstCall[1];
+			// Natural copy per Section 47
+			expect(screen.getByTestId("network-uncertain-box")).toBeInTheDocument();
 
-		// Retry attempt
-		fireEvent.click(screen.getByTestId("retry-settle-btn"));
+			const firstCall = mockSettle.mock.calls[0]!;
+			const firstKey = firstCall[2];
+			const firstPayload = firstCall[1];
 
-		await waitFor(() => {
-			expect(mockSettle).toHaveBeenCalledTimes(2);
-		});
+			// Retry attempt
+			fireEvent.click(screen.getByTestId("retry-settle-btn"));
 
-		const secondCall = mockSettle.mock.calls[1]!;
-		const secondKey = secondCall[2];
-		const secondPayload = secondCall[1];
+			await waitFor(() => {
+				expect(mockSettle).toHaveBeenCalledTimes(2);
+			});
 
-		// Key and payload must be identical
-		expect(secondKey).toBe(firstKey);
-		expect(secondPayload.cashAmount).toBe(firstPayload.cashAmount);
-		expect(secondPayload.destinationAssetAccountId).toBe(
-			firstPayload.destinationAssetAccountId,
-		);
-		expect(secondPayload.isCash).toBe(firstPayload.isCash);
-		expect(secondPayload.occurredAt).toBe(firstPayload.occurredAt);
-	});
+			const secondCall = mockSettle.mock.calls[1]!;
+			const secondKey = secondCall[2];
+			const secondPayload = secondCall[1];
+
+			// Key and payload must be identical
+			expect(secondKey).toBe(firstKey);
+			expect(secondPayload.cashAmount).toBe(firstPayload.cashAmount);
+			expect(secondPayload.destinationAssetAccountId).toBe(
+				firstPayload.destinationAssetAccountId,
+			);
+			expect(secondPayload.isCash).toBe(firstPayload.isCash);
+			expect(secondPayload.occurredAt).toBe(firstPayload.occurredAt);
+		},
+	);
 
 	it("blocks payable settlement before POST when amount exceeds remainingAmount", async () => {
 		const openPayable: ObligationProductDto = {
@@ -347,6 +353,7 @@ describe("F6 Settlements — Root Orchestrator, Waterfall, Cash vs Midas & Payab
 			budgetCategory: "MANDATORY_EXPENSE",
 			revisionNo: 1,
 			isSplitManaged: false,
+			occurredAt: "2026-03-01T09:00:00.000Z",
 		};
 
 		const mockSettlePayable = vi.spyOn(peopleApi, "settlePersonPayable");
@@ -415,97 +422,106 @@ describe("F6 Settlements — Root Orchestrator, Waterfall, Cash vs Midas & Payab
 		expect(typeof idempotencyKey).toBe("string");
 	});
 
-	it("R2: payable settlement uncertain retry uses exact same Idempotency-Key, payload, and occurredAt", async () => {
-		const openPayable: ObligationProductDto = {
-			obligationId: "ob-pay-unc",
-			personId: "p1",
-			direction: "PAYABLE",
-			status: "OPEN",
-			principalAmount: "500.00",
-			settledAmount: "100.00",
-			remainingAmount: "400.00",
-			dueDate: null,
-			description: "Payable test",
-			budgetCategory: "MANDATORY_EXPENSE",
-			revisionNo: 3,
-			isSplitManaged: false,
-		};
+	it.each([
+		[0, "NETWORK_ERROR"],
+		[500, "INTERNAL_ERROR"],
+	])(
+		"R2: payable settlement uncertain retry uses exact same Idempotency-Key, payload, and occurredAt (%i %s)",
+		async (status, code) => {
+			const openPayable: ObligationProductDto = {
+				obligationId: "ob-pay-unc",
+				personId: "p1",
+				direction: "PAYABLE",
+				status: "OPEN",
+				principalAmount: "500.00",
+				settledAmount: "100.00",
+				remainingAmount: "400.00",
+				dueDate: null,
+				description: "Payable test",
+				budgetCategory: "MANDATORY_EXPENSE",
+				revisionNo: 3,
+				isSplitManaged: false,
+				occurredAt: "2026-03-01T09:00:00.000Z",
+			};
 
-		const networkError = new ApiError({
-			status: 0,
-			code: "NETWORK_ERROR",
-			message: "Network dropped",
-		});
-
-		const mockSettlePayable = vi
-			.spyOn(peopleApi, "settlePersonPayable")
-			.mockRejectedValueOnce(networkError)
-			.mockResolvedValueOnce({
-				settlement: {
-					settlementId: "set-p-unc",
-					obligationId: "ob-pay-unc",
-					personId: "p1",
-					direction: "PAYABLE",
-					status: "ACTIVE",
-					cashAmount: "200.00",
-					appliedAmount: "200.00",
-					excessAmount: "0.00",
-					note: "Taksit",
-					occurredAt: "2026-03-29T12:00:00Z",
-					revisionNo: 1,
-				},
+			const networkError = new ApiError({
+				status,
+				code,
+				message: "Network dropped",
 			});
 
-		render(
-			<PayableSettlementModal
-				isOpen={true}
-				onClose={vi.fn()}
-				personId="p1"
-				obligation={openPayable}
-			/>,
-			{ wrapper: createWrapper() },
-		);
+			const mockSettlePayable = vi
+				.spyOn(peopleApi, "settlePersonPayable")
+				.mockRejectedValueOnce(networkError)
+				.mockResolvedValueOnce({
+					settlement: {
+						settlementId: "set-p-unc",
+						obligationId: "ob-pay-unc",
+						personId: "p1",
+						direction: "PAYABLE",
+						status: "ACTIVE",
+						cashAmount: "200.00",
+						appliedAmount: "200.00",
+						excessAmount: "0.00",
+						note: "Taksit",
+						occurredAt: "2026-03-29T12:00:00Z",
+						revisionNo: 1,
+					},
+				});
 
-		await waitFor(() => {
-			expect(screen.getByTestId("payable-settlement-form")).toBeInTheDocument();
-		});
+			render(
+				<PayableSettlementModal
+					isOpen={true}
+					onClose={vi.fn()}
+					personId="p1"
+					obligation={openPayable}
+				/>,
+				{ wrapper: createWrapper() },
+			);
 
-		fireEvent.change(screen.getByTestId("money-input"), {
-			target: { value: "200.00" },
-		});
-		fireEvent.change(screen.getByTestId("payable-note-input"), {
-			target: { value: "Taksit" },
-		});
+			await waitFor(() => {
+				expect(
+					screen.getByTestId("payable-settlement-form"),
+				).toBeInTheDocument();
+			});
 
-		fireEvent.click(screen.getByTestId("confirm-settle-payable-btn"));
+			fireEvent.change(screen.getByTestId("money-input"), {
+				target: { value: "200.00" },
+			});
+			fireEvent.change(screen.getByTestId("payable-note-input"), {
+				target: { value: "Taksit" },
+			});
 
-		await waitFor(() => {
-			expect(mockSettlePayable).toHaveBeenCalledTimes(1);
-		});
+			fireEvent.click(screen.getByTestId("confirm-settle-payable-btn"));
 
-		expect(
-			await screen.findByTestId("settle-payable-uncertain-alert"),
-		).toBeInTheDocument();
-		expect(
-			screen.getByText("Ödemenin kaydedilip kaydedilmediği doğrulanamadı."),
-		).toBeInTheDocument();
+			await waitFor(() => {
+				expect(mockSettlePayable).toHaveBeenCalledTimes(1);
+			});
 
-		fireEvent.click(screen.getByTestId("retry-uncertain-btn"));
+			expect(
+				await screen.findByTestId("settle-payable-uncertain-alert"),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText("Ödemenin kaydedilip kaydedilmediği doğrulanamadı."),
+			).toBeInTheDocument();
 
-		await waitFor(() => {
-			expect(mockSettlePayable).toHaveBeenCalledTimes(2);
-		});
+			fireEvent.click(screen.getByTestId("retry-uncertain-btn"));
 
-		const [, , call1Payload, call1Key] = mockSettlePayable.mock.calls[0]!;
-		const [, , call2Payload, call2Key] = mockSettlePayable.mock.calls[1]!;
+			await waitFor(() => {
+				expect(mockSettlePayable).toHaveBeenCalledTimes(2);
+			});
 
-		expect(call2Key).toBe(call1Key);
-		expect(call2Payload).toEqual(call1Payload);
-		expect(call2Payload.amount).toBe("200.00");
-		expect(call2Payload.note).toBe("Taksit");
-		expect(call2Payload.sourceAssetAccountId).toBe(
-			call1Payload.sourceAssetAccountId,
-		);
-		expect(call2Payload.occurredAt).toBe(call1Payload.occurredAt);
-	});
+			const [, , call1Payload, call1Key] = mockSettlePayable.mock.calls[0]!;
+			const [, , call2Payload, call2Key] = mockSettlePayable.mock.calls[1]!;
+
+			expect(call2Key).toBe(call1Key);
+			expect(call2Payload).toEqual(call1Payload);
+			expect(call2Payload.amount).toBe("200.00");
+			expect(call2Payload.note).toBe("Taksit");
+			expect(call2Payload.sourceAssetAccountId).toBe(
+				call1Payload.sourceAssetAccountId,
+			);
+			expect(call2Payload.occurredAt).toBe(call1Payload.occurredAt);
+		},
+	);
 });

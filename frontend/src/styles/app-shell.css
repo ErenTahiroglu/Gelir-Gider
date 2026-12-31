@@ -1485,11 +1485,6 @@
   color: var(--text-secondary);
 }
 
-.form-label.required::after {
-  content: " *";
-  color: var(--text-danger);
-}
-
 .form-input,
 .form-select {
   width: 100%;
@@ -2115,7 +2110,7 @@
 
 .badge-danger {
   background-color: rgba(239, 68, 68, 0.15);
-  color: #dc2626;
+  color: var(--text-danger);
 }
 
 .purchase-card.is-void {

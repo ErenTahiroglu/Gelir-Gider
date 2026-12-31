@@ -603,7 +603,7 @@ importsRouter.post(
 		onError: (c) => c.json(errorEnvelope("IMPORT_INVALID_INPUT"), 400),
 	}),
 	async (c) => {
-		if (!validateStrictQueryParams(c, ["limit"])) {
+		if (!validateStrictQueryParams(c, ["limit", "after"])) {
 			return fail(c, "IMPORT_INVALID_INPUT", 400);
 		}
 
@@ -618,6 +618,11 @@ importsRouter.post(
 			maxLimit: 100,
 		});
 		if (!limitResult.ok) {
+			return fail(c, "IMPORT_INVALID_INPUT", 400);
+		}
+
+		const rawAfter = c.req.query("after");
+		if (rawAfter !== undefined && !/^\d{1,6}$/.test(rawAfter)) {
 			return fail(c, "IMPORT_INVALID_INPUT", 400);
 		}
 
@@ -649,6 +654,7 @@ importsRouter.post(
 				userId,
 				batchId: id,
 				limit: limitResult.limit,
+				...(rawAfter !== undefined && { afterOrdinal: Number(rawAfter) }),
 			});
 			return c.json(result, 200);
 		} catch (err) {

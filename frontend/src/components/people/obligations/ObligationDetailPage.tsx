@@ -13,7 +13,7 @@ import {
 	History,
 	Info,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { ApiError, isNetworkUncertainError } from "../../../api/errors";
 import "../../../api/domain-errors";
 import {
@@ -398,26 +398,31 @@ export function ObligationDetailPage({
 							</thead>
 							<tbody>
 								{settlements.map((s) => (
-									<tr
-										key={s.settlementId}
-										data-testid={`settlement-row-${s.settlementId}`}
-									>
-										<td>{formatIstanbulDateTimeTurkish(s.occurredAt)}</td>
-										<td>{formatMoneyToTry(s.cashAmount)}</td>
-										<td>{formatMoneyToTry(s.appliedAmount)}</td>
-										<td>{formatMoneyToTry(s.excessAmount)}</td>
-										<td>{s.note ?? "-"}</td>
-										<td>
-											<span
-												className={`status-pill status-${s.status.toLowerCase()}`}
-											>
-												{s.status === "ACTIVE" ? "Aktif" : "İptal"}
-											</span>
-											{s.status === "ACTIVE" && (
-												<SettlementUndo settlement={s} />
-											)}
-										</td>
-									</tr>
+									<Fragment key={s.settlementId}>
+										<tr data-testid={`settlement-row-${s.settlementId}`}>
+											<td>{formatIstanbulDateTimeTurkish(s.occurredAt)}</td>
+											<td>{formatMoneyToTry(s.cashAmount)}</td>
+											<td>{formatMoneyToTry(s.appliedAmount)}</td>
+											<td>{formatMoneyToTry(s.excessAmount)}</td>
+											<td>{s.note ?? "-"}</td>
+											<td>
+												<span
+													className={`status-pill status-${s.status.toLowerCase()}`}
+												>
+													{s.status === "ACTIVE" ? "Aktif" : "İptal"}
+												</span>
+											</td>
+										</tr>
+										{s.status === "ACTIVE" && (
+											<tr>
+												<td colSpan={6}>
+													<div className="table-row-form">
+														<SettlementUndo settlement={s} />
+													</div>
+												</td>
+											</tr>
+										)}
+									</Fragment>
 								))}
 							</tbody>
 						</table>

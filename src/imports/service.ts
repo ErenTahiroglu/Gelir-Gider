@@ -2511,14 +2511,22 @@ export async function applyImportRow(
  */
 export async function applyReadyImportRows(
 	db: Database | DatabaseTransaction,
-	params: { userId: string; batchId: string; limit?: number },
+	params: {
+		userId: string;
+		batchId: string;
+		limit?: number;
+		afterOrdinal?: number;
+	},
 ): Promise<{
 	appliedCount: number;
 	failedCount: number;
 	remainingReadyCount: number;
 	hasMore: boolean;
+	/** The last row that was tried, when ready rows come after it. */
+	nextOrdinal: number | null;
 	results: Array<{
 		importRowId: string;
+		rowOrdinal: number;
 		status: "APPLIED" | "EXACT_DUPLICATE" | "FAILED";
 		errorCode?: string | undefined;
 		errorMessage?: string | undefined;
@@ -2541,6 +2549,8 @@ export async function applyReadyImportRows(
 		);
 	}
 
+	// The first row of a file has the number 0.
+	const afterOrdinal = params.afterOrdinal ?? -1;
 	const applyLimit = Math.min(Math.max(params.limit ?? 50, 1), 100);
 
 	const rawReadyRows = await db.execute(sql`
@@ -2562,6 +2572,7 @@ export async function applyReadyImportRows(
 		WHERE ${importRows.batchId} = ${params.batchId}
 		  AND ${importRows.userId} = ${params.userId}
 		  AND lr.status = 'READY'
+		  AND ${importRows.rowOrdinal} > ${afterOrdinal}
 		ORDER BY ${importRows.rowOrdinal} ASC
 		LIMIT ${applyLimit}
 	`);
@@ -2580,6 +2591,7 @@ export async function applyReadyImportRows(
 	let failedCount = 0;
 	const results: Array<{
 		importRowId: string;
+		rowOrdinal: number;
 		status: "APPLIED" | "EXACT_DUPLICATE" | "FAILED";
 		errorCode?: string | undefined;
 		errorMessage?: string | undefined;
@@ -2609,6 +2621,7 @@ export async function applyReadyImportRows(
 				appliedCount++;
 				results.push({
 					importRowId: r.id,
+					rowOrdinal: r.row_ordinal,
 					status: res.row.status,
 					result: res.row.result,
 				});
@@ -2616,6 +2629,7 @@ export async function applyReadyImportRows(
 				failedCount++;
 				results.push({
 					importRowId: r.id,
+					rowOrdinal: r.row_ordinal,
 					status: "FAILED",
 					errorCode: "IMPORT_INVALID_STATE",
 					errorMessage: "Row did not transition to APPLIED or EXACT_DUPLICATE",
@@ -2624,11 +2638,14 @@ export async function applyReadyImportRows(
 		} catch (err) {
 			failedCount++;
 			const code =
-				err instanceof ImportError ? err.code : "IMPORT_DATABASE_ERROR";
+				err instanceof ImportError
+					? (err.reason ?? err.code)
+					: "IMPORT_DATABASE_ERROR";
 			const msg =
 				err instanceof ImportError ? err.message : "Failed to apply import row";
 			results.push({
 				importRowId: r.id,
+				rowOrdinal: r.row_ordinal,
 				status: "FAILED",
 				errorCode: code,
 				errorMessage: msg,
@@ -2645,7 +2662,11 @@ export async function applyReadyImportRows(
 			WHERE ${importRowRevisions.userId} = ${params.userId}
 			ORDER BY ${importRowRevisions.importRowId}, ${importRowRevisions.revisionNo} DESC
 		)
-		SELECT COUNT(*)::int AS count
+		SELECT
+			COUNT(*)::int AS count,
+			COUNT(*) FILTER (
+				WHERE ${importRows.rowOrdinal} > ${readyRows.at(-1)?.row_ordinal ?? afterOrdinal}
+			)::int AS later
 		FROM ${importRows}
 		INNER JOIN latest_revisions lr ON ${importRows.id} = lr.import_row_id
 		WHERE ${importRows.batchId} = ${params.batchId}
@@ -2657,7 +2678,7 @@ export async function applyReadyImportRows(
 		Array.isArray(rawRemaining)
 			? rawRemaining
 			: ((rawRemaining as { rows?: unknown[] }).rows ?? [])
-	) as Array<{ count: number | string }>;
+	) as Array<{ count: number | string; later: number | string }>;
 	const remainingReadyCount = Number(remainingRows[0]?.count ?? 0);
 	const hasMore = remainingReadyCount > 0;
 
@@ -2666,6 +2687,10 @@ export async function applyReadyImportRows(
 		failedCount,
 		remainingReadyCount,
 		hasMore,
+		nextOrdinal:
+			Number(remainingRows[0]?.later ?? 0) > 0
+				? (readyRows.at(-1)?.row_ordinal ?? null)
+				: null,
 		results,
 	};
 }

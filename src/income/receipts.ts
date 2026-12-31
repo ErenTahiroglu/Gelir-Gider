@@ -15,6 +15,7 @@ import {
 } from "../ledger/money";
 import { isInternalAccount } from "../ledger/product-accounts";
 import { recordedBefore } from "../lib/current-revisions";
+import { orMidasShort } from "../midas/short";
 import { CanonicalTransactionError } from "../transactions/errors";
 import {
 	type BoundCanonicalTransactionResult,
@@ -500,9 +501,19 @@ export async function createIncomeReceipt(
 /**
  * Revises an existing income receipt: reverses previous ledger entry, posts new corrected entry, and records domain revision.
  */
-export async function reviseIncomeReceipt(
+export function reviseIncomeReceipt(
 	params: ReviseIncomeReceiptParams,
-): Promise<{
+): ReturnType<typeof reviseReceipt> {
+	return orMidasShort(() => reviseReceipt(params), moneySetAside);
+}
+
+const moneySetAside = () =>
+	new IncomeError(
+		"MONEY_SET_ASIDE",
+		"The money is set aside in the Midas account",
+	);
+
+async function reviseReceipt(params: ReviseIncomeReceiptParams): Promise<{
 	incomeReceipt: IncomeReceiptItem;
 	idempotentReplay: boolean;
 }> {
@@ -1096,9 +1107,11 @@ export async function voidIncomeReceipt(
 	idempotentReplay: boolean;
 }> {
 	const { db, ...rest } = params;
-	return await db.transaction(async (tx) => {
-		return await voidIncomeReceiptInTransaction({ tx, ...rest });
-	});
+	return await orMidasShort(
+		() =>
+			db.transaction((tx) => voidIncomeReceiptInTransaction({ tx, ...rest })),
+		moneySetAside,
+	);
 }
 
 /**

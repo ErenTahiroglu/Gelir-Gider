@@ -79,7 +79,7 @@ export async function fetchAllActiveIncomeSources(
 			...(beforeSourceId !== undefined ? { beforeSourceId } : {}),
 		});
 		allSources.push(...page.sources);
-		if (page.hasMore && page.nextCursor) {
+		if (page.nextCursor) {
 			beforeCreatedAt = page.nextCursor.beforeCreatedAt;
 			beforeSourceId = page.nextCursor.beforeSourceId;
 		} else {

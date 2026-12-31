@@ -7,6 +7,13 @@ import type { ImportRowDetail } from "../../api/imports-types";
 import { formatIstanbulDateTime } from "../../lib/istanbul-date";
 import { ImportApplyProgress } from "./ImportApplyProgress";
 import { ImportRowResolver } from "./ImportRowResolver";
+import {
+	ROW_STATUS,
+	ROW_TYPE,
+	rowAmount,
+	rowDay,
+	sourceName,
+} from "./import-text";
 
 export function ImportBatchPage() {
 	const { batchId } = useParams({ strict: false }) as { batchId: string };
@@ -69,9 +76,7 @@ export function ImportBatchPage() {
 						<ArrowLeft size={20} aria-hidden="true" />
 					</button>
 					<div>
-						<h1 className="page-title">
-							{batch.sourceFileName || "Ekstre İçe Aktarma"}
-						</h1>
+						<h1 className="page-title">{sourceName(batch)}</h1>
 						<span className="page-subtitle">
 							Yüklenme: {formatIstanbulDateTime(batch.createdAt)}
 						</span>
@@ -146,17 +151,7 @@ export function ImportBatchPage() {
 			{/* Batch Metadata Info */}
 			<div className="batch-meta-card card">
 				<div className="meta-row">
-					<span className="meta-label">Kaynak Türü:</span>
-					<span className="meta-val">{batch.sourceKind}</span>
-				</div>
-				<div className="meta-row">
-					<span className="meta-label">Ayrıştırıcı:</span>
-					<span className="meta-val">
-						{batch.parserType} (v{batch.parserVersion})
-					</span>
-				</div>
-				<div className="meta-row">
-					<span className="meta-label">Gözlemlenme Zamanı:</span>
+					<span className="meta-label">Okunma zamanı:</span>
 					<span className="meta-val">
 						{formatIstanbulDateTime(batch.observedAt)}
 					</span>
@@ -202,15 +197,13 @@ export function ImportBatchPage() {
 						<tbody>
 							{preview?.rowSample.map((row) => (
 								<tr key={row.id} data-testid={`preview-row-${row.id}`}>
-									<td>{row.rowOrdinal}</td>
+									<td>{row.rowOrdinal + 1}</td>
 									<td>
-										<span className="type-badge">{row.recordType}</span>
+										<span className="type-badge">
+											{ROW_TYPE[row.recordType]}
+										</span>
 									</td>
-									<td>
-										{row.occurredAt
-											? formatIstanbulDateTime(row.occurredAt)
-											: "-"}
-									</td>
+									<td>{rowDay(row.occurredAt)}</td>
 									<td>
 										<div className="row-detail-cell">
 											{row.recordType === "CREDIT_CARD_PURCHASE" && (
@@ -234,17 +227,13 @@ export function ImportBatchPage() {
 											)}
 										</div>
 									</td>
-									<td>
-										{row.payload && "amount" in row.payload
-											? `${(row.payload as { amount: string }).amount} ₺`
-											: "-"}
-									</td>
+									<td>{rowAmount(row)}</td>
 									<td>
 										<span
 											className={`status-pill status-${row.status.toLowerCase()}`}
 											data-testid={`row-status-${row.id}`}
 										>
-											{row.status}
+											{ROW_STATUS[row.status]}
 										</span>
 									</td>
 									<td>

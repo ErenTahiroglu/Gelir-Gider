@@ -1,6 +1,7 @@
 import type { Database, DatabaseTransaction } from "../db/client";
 import { LedgerError } from "../ledger/errors";
 import { MidasError } from "../midas/errors";
+import { isMidasShort } from "../midas/short";
 import { CanonicalTransactionError } from "../transactions/errors";
 import { CreditCardError } from "./errors";
 
@@ -436,6 +437,13 @@ export function mapDbError(err: unknown, _context?: string): never {
 		throw new CreditCardError(
 			"CREDIT_CARD_INVALID_INPUT",
 			"Duplicate person in split revision",
+		);
+	}
+
+	if (isMidasShort(err)) {
+		throw new CreditCardError(
+			"CREDIT_CARD_INSUFFICIENT_MIDAS_LIQUIDITY",
+			"The money is set aside in the Midas account",
 		);
 	}
 

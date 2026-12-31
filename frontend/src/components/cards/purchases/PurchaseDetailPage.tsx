@@ -202,7 +202,7 @@ export function PurchaseDetailPage({
 					<div style={{ display: "flex", gap: "0.5rem" }}>
 						{!isVoid && (
 							<>
-								{!hasActiveSplit && (
+								{!purchase.split && (
 									<button
 										type="button"
 										className="btn btn-secondary btn-sm"
@@ -432,6 +432,14 @@ export function PurchaseDetailPage({
 			</div>
 
 			{/* Shared: the split is read first, its revision is part of the request. */}
+			{!isVoid && purchase.split?.status === "VOID" && (
+				<p>
+					Bu harcamanın paylaşımı iptal edildi; aynı kayıt yeniden
+					paylaştırılamaz. Paylaşmak için harcamayı iptal edip ortak harcama
+					olarak yeniden girin.
+				</p>
+			)}
+
 			{!isVoid && (!hasActiveSplit || splitData) && (
 				<PurchaseCorrection
 					cardId={cardId}

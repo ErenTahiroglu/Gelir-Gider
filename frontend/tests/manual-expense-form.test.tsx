@@ -553,7 +553,7 @@ describe("Manual Expense Form Component — Create, Edit & OCC", () => {
 			screen.getByText("Kategori eşlemesi doğrulanamadı."),
 		).toBeInTheDocument();
 		// Retry financial mutation button must NOT be offered
-		expect(screen.queryByTestId("expense-retry-btn")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("form-retry-btn")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("expense-submit-btn")).not.toBeInTheDocument();
 
 		// User clicks return to transactions

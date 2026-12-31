@@ -5,8 +5,6 @@ import { ApiError, isNetworkUncertainError } from "../api/errors";
 const outcomeUnknown = (error: unknown) =>
 	!(error instanceof ApiError) ||
 	isNetworkUncertainError(error) ||
-	error.status >= 500 ||
-	error.status === 408 ||
 	error.status === 429;
 
 /** One write with its body and idempotency key fixed, so a retry is identical. */

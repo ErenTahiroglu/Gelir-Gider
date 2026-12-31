@@ -4,24 +4,25 @@ import { AlertCircle, ArrowLeft, Play } from "lucide-react";
 import { useState } from "react";
 import { getImportBatch, getImportRows } from "../../api/imports-api";
 import type { ImportRowDetail, ImportRowStatus } from "../../api/imports-types";
-import { formatIstanbulDateTime } from "../../lib/istanbul-date";
-import { SPENDING_CLASS, type SpendingClass } from "../../lib/spending-class";
 import { ImportApplyProgress } from "./ImportApplyProgress";
 import { ImportRowResolver } from "./ImportRowResolver";
+import {
+	ROW_STATUS,
+	ROW_TYPE,
+	rowAmount,
+	rowDay,
+	sourceName,
+	spendingClass,
+} from "./import-text";
 
 const STATUS_FILTERS: Array<{ label: string; value: ImportRowStatus | "ALL" }> =
 	[
 		{ label: "Tümü", value: "ALL" },
-		{ label: "Hazır", value: "READY" },
-		{ label: "İnceleme Gerekiyor", value: "NEEDS_REVIEW" },
-		{ label: "Olası Tekrar", value: "POSSIBLE_DUPLICATE" },
-		{ label: "Aynı Kayıt", value: "EXACT_DUPLICATE" },
-		{ label: "Uygulandı", value: "APPLIED" },
-		{ label: "Mevcut Kayda Bağlandı", value: "LINKED_EXISTING" },
-		{ label: "Atlandı", value: "SKIPPED" },
-		{ label: "Desteklenmiyor", value: "UNSUPPORTED" },
+		...(Object.keys(ROW_STATUS) as ImportRowStatus[]).map((value) => ({
+			label: ROW_STATUS[value],
+			value,
+		})),
 	];
-
 export function ImportRowsReview() {
 	const { batchId } = useParams({ strict: false }) as { batchId: string };
 	const navigate = useNavigate();
@@ -81,7 +82,7 @@ export function ImportRowsReview() {
 					<div>
 						<h1 className="page-title">Satır İnceleme & Eşleme</h1>
 						<span className="page-subtitle">
-							{batch?.sourceFileName || "Ekstre İçe Aktarma"} (Toplam{" "}
+							{batch ? sourceName(batch) : "Ekstre İçe Aktarma"} (Toplam{" "}
 							{batch?.totalRows ?? 0} satır)
 						</span>
 					</div>
@@ -179,15 +180,13 @@ export function ImportRowsReview() {
 											data-testid={`review-row-${row.id}`}
 											className={`row-status-${row.status.toLowerCase()}`}
 										>
-											<td>{row.rowOrdinal}</td>
+											<td>{row.rowOrdinal + 1}</td>
 											<td>
-												<span className="type-badge">{row.recordType}</span>
+												<span className="type-badge">
+													{ROW_TYPE[row.recordType]}
+												</span>
 											</td>
-											<td>
-												{row.occurredAt
-													? formatIstanbulDateTime(row.occurredAt)
-													: "-"}
-											</td>
+											<td>{rowDay(row.occurredAt)}</td>
 											<td>
 												<div className="row-detail-cell">
 													{isCard && (
@@ -200,9 +199,7 @@ export function ImportRowsReview() {
 															{cardPayload?.purchaseCategory && (
 																<span className="category-subtext">
 																	Sınıf:{" "}
-																	{SPENDING_CLASS[
-																		cardPayload.purchaseCategory as SpendingClass
-																	] ?? "Sınıflanmamış"}
+																	{spendingClass(cardPayload.purchaseCategory)}
 																</span>
 															)}
 														</>
@@ -221,18 +218,14 @@ export function ImportRowsReview() {
 													)}
 												</div>
 											</td>
-											<td>
-												{row.payload && "amount" in row.payload
-													? `${(row.payload as { amount: string }).amount} ₺`
-													: "-"}
-											</td>
+											<td>{rowAmount(row)}</td>
 											<td>
 												<div className="status-col">
 													<span
 														className={`status-pill status-${row.status.toLowerCase()}`}
 														data-testid={`row-status-pill-${row.id}`}
 													>
-														{row.status}
+														{ROW_STATUS[row.status]}
 													</span>
 													{row.duplicateCandidates.length > 0 && (
 														<span

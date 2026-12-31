@@ -11,11 +11,15 @@ import {
 	type TextLine,
 	toCardCsv,
 } from "../frontend/src/lib/statement-table.ts";
-import { recordCreditCardPurchase } from "../src/credit-cards/purchases.ts";
+import {
+	recordCreditCardOpeningBalance,
+	recordCreditCardPurchase,
+} from "../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
 import { parseGenericCsvV1 } from "../src/imports/generic-csv.ts";
 import {
 	applyImportRow,
+	applyReadyImportRows,
 	resolveImportRow,
 	stageImportBatch,
 } from "../src/imports/service.ts";
@@ -74,13 +78,14 @@ const lines = [
 	line([10, "07.01.2026"], [100, "ÖDEME"], [400, "900,00"]),
 	line([10, "08.01.2026"], [100, "MAĞAZA 3/6"], [295, "40,00"]),
 ];
-const stage = (card: string) => {
-	const read = readStatementTable(lines);
+const stage = (card: string, spendingClass = "", source = lines) => {
+	const read = readStatementTable(source);
 	if ("error" in read) throw new Error(read.error);
 	const { csv } = toCardCsv(
 		read.rows,
 		card,
 		purchaseMark(read.rows) ?? "MINUS",
+		spendingClass,
 	);
 	return stageImportBatch(db, {
 		userId: USER,
@@ -174,6 +179,63 @@ eq(
 	[lateRow.status, lateRow.duplicateCandidates.length],
 	["POSSIBLE_DUPLICATE", 1],
 	"a purchase recorded after the document was read is found too",
+);
+
+console.log("\n== ONE CLASS FOR ALL ROWS ==");
+const third = await newCard("CARD_C");
+await buy(third, "85.00", "2026-01-06");
+const classed = await stage(third, "MANDATORY_EXPENSE");
+eq(
+	classed.rows.map((r) => r.status),
+	["READY", "POSSIBLE_DUPLICATE"],
+	"a new row is ready at once; a purchase that exists is still asked about",
+);
+eq(
+	(await stage(await newCard("CARD_D"), "UNCLASSIFIED")).rows.map(
+		(r) => r.status,
+	),
+	["READY", "READY"],
+	"the class can stay open",
+);
+
+console.log("\n== REFUSED ROWS DO NOT STAND IN THE WAY ==");
+const fourth = await newCard("CARD_E");
+await recordCreditCardOpeningBalance({
+	db,
+	userId: USER,
+	cardId: fourth,
+	amount: "300.00",
+	occurredAt: at("2026-01-06"),
+	idempotencyKey: key(),
+} as never);
+const mixed = await stage(fourth, "UNCLASSIFIED", [
+	lines[0] as TextLine,
+	line([10, "03.01.2026"], [100, "ESKI A"], [295, "10,00"]),
+	line([10, "04.01.2026"], [100, "ESKI B"], [295, "20,00"]),
+	line([10, "08.01.2026"], [100, "YENI"], [295, "30,00"]),
+]);
+const go = (afterOrdinal?: number) =>
+	applyReadyImportRows(db, {
+		userId: USER,
+		batchId: mixed.batch.id,
+		limit: 2,
+		...(afterOrdinal !== undefined && { afterOrdinal }),
+	});
+const first = await go();
+eq(
+	first.results.map((r) => [r.rowOrdinal, r.errorCode]),
+	[
+		[0, "CREDIT_CARD_BEFORE_OPENING"],
+		[1, "CREDIT_CARD_BEFORE_OPENING"],
+	],
+	"each refused row has its reason",
+);
+eq(first.nextOrdinal, 1, "a later row is ready");
+const second = await go(1);
+eq(
+	[second.appliedCount, second.remainingReadyCount, second.nextOrdinal],
+	[1, 2, null],
+	"the later row is recorded; the refused rows stay",
 );
 
 await finish(close);

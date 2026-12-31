@@ -14,6 +14,7 @@ import {
 import { getImportBatches } from "../../api/imports-api";
 import type { ImportBatchSummary } from "../../api/imports-types";
 import { formatIstanbulDateTime } from "../../lib/istanbul-date";
+import { sourceName } from "./import-text";
 
 export function ImportBatchList() {
 	const {
@@ -89,9 +90,7 @@ export function ImportBatchList() {
 									className="batch-icon"
 									aria-hidden="true"
 								/>
-								<span className="batch-file-name">
-									{batch.sourceFileName || "İsimsiz Ekstre Dosyası"}
-								</span>
+								<span className="batch-file-name">{sourceName(batch)}</span>
 							</div>
 							<ChevronRight
 								size={18}

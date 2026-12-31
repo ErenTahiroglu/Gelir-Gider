@@ -39,7 +39,8 @@ export function HeroAvailableSpend() {
 			{nearest && (
 				<div className="hero-footer">
 					<span className="hero-note">
-						Kullanılabilir paradan önümüzdeki {nearest.days} gün içindeki
+						Midas hesabındaki paradan bütün açık ekstreler ve kart borcu,
+						ayrılmış paralar ve kişilere {nearest.days} gün içinde ödenecek
 						borçlar çıkarıldı. Beklenen gelir ve günlük yaşam gideri dahil
 						değildir.
 					</span>

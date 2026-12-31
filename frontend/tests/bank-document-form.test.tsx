@@ -72,6 +72,9 @@ describe("bank document", () => {
 		});
 		expect(send).toBeDisabled();
 		fireEvent.click(screen.getByRole("checkbox", { name: /karşılaştırdım/ }));
+		fireEvent.change(screen.getByLabelText("Harcama sınıfı"), {
+			target: { value: "MANDATORY_EXPENSE" },
+		});
 		fireEvent.click(send);
 		await waitFor(() =>
 			expect(navigate).toHaveBeenCalledWith({
@@ -87,7 +90,7 @@ describe("bank document", () => {
 		// The name of the file and the document itself stay on the device.
 		expect(JSON.stringify(body)).not.toContain("gizli-ad");
 		expect((body as { sourceContent: string }).sourceContent).toBe(
-			'recordType,cardId,date,amount,merchant\nCREDIT_CARD_PURCHASE,card-1,2026-01-05,100.00,"MARKET"\nCREDIT_CARD_PURCHASE,card-1,2026-01-06,50.00,"KAFE"\n',
+			'recordType,cardId,purchaseCategory,date,amount,merchant\nCREDIT_CARD_PURCHASE,card-1,MANDATORY_EXPENSE,2026-01-05,100.00,"MARKET"\nCREDIT_CARD_PURCHASE,card-1,MANDATORY_EXPENSE,2026-01-06,50.00,"KAFE"\n',
 		);
 	});
 

@@ -28,6 +28,7 @@ test.describe("Bank document (S8)", () => {
 		await page.locator("#card-credit-limit").fill("10.000,00");
 		await page.getByTestId("card-submit-button").click();
 		await expect(page).toHaveURL(/\/cards\/[0-9a-f-]{36}$/);
+		const card = new URL(page.url()).pathname;
 
 		await load("/imports");
 		// The purchases have to be in the past to be recorded.
@@ -65,6 +66,36 @@ test.describe("Bank document (S8)", () => {
 		// Neither the payment nor the name of the document leaves the device.
 		expect(sent.join()).toContain("ÖRNEK KAFE");
 		expect(sent.join()).not.toMatch(/TEŞEKKÜRLER|ornek\.pdf|%PDF/);
+
+		// --- the rows become purchases of the card, one time
+		await page.getByTestId("btn-apply-ready").click();
+		await page.getByTestId("btn-start-apply").click();
+		await expect(page.getByTestId("metric-applied-count")).toHaveText("2");
+		await load(card);
+		const debt = page.getByTestId("card-detail-live-liability");
+		await expect(debt).toHaveText("₺1.319,56");
+		await expect(page.getByRole("link", { name: /DENEME MARKET/ })).toHaveCount(1);
+
+		// --- the same document again adds nothing
+		await load("/imports");
+		await page.getByLabel("Banka belgesi (PDF)").setInputFiles({
+			name: "kopya.pdf",
+			mimeType: "application/pdf",
+			buffer: Buffer.from(syntheticPdf(pages)),
+		});
+		await read.getByRole("combobox").first().selectOption({
+			label: "Belge Kartı",
+		});
+		await read.getByRole("checkbox").check();
+		await read
+			.getByRole("button", { name: "2 harcamayı incelemeye al" })
+			.click();
+		await expect(page).toHaveURL(/\/imports\/[0-9a-f-]{36}$/);
+		await expect(page.getByTestId("import-batch-page")).toBeVisible();
+		await expect(page.getByText("DENEME MARKET İSTANBUL")).toBeVisible();
+		await expect(page.getByTestId("btn-apply-ready")).toHaveCount(0);
+		await load(card);
+		await expect(debt).toHaveText("₺1.319,56");
 		expect(errors).toEqual([]);
 	});
 });

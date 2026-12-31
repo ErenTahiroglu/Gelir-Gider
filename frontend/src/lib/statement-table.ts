@@ -348,7 +348,13 @@ const INSTALLMENT = /(^|\D)\d{1,2}\s?\/\s?\d{1,2}(?!\d)|taksit/;
  * The purchases of a card statement for the CSV import, where they are
  * reviewed. Other rows and installments stay out and are shown.
  */
-export function toCardCsv(rows: StatementRow[], cardId: string, mark: Mark) {
+export function toCardCsv(
+	rows: StatementRow[],
+	cardId: string,
+	mark: Mark,
+	/** The same for each row; the owner can change one in the review. */
+	spendingClass: string,
+) {
 	const marked = rows.filter((row) => row.mark === mark);
 	const isPart = (row: StatementRow) =>
 		INSTALLMENT.test(lower(row.description));
@@ -357,11 +363,12 @@ export function toCardCsv(rows: StatementRow[], cardId: string, mark: Mark) {
 	const quoted = (text: string) =>
 		`"${clean(text).slice(0, 200).replaceAll('"', '""')}"`;
 	const csv = [
-		"recordType,cardId,date,amount,merchant",
+		"recordType,cardId,purchaseCategory,date,amount,merchant",
 		...purchases.map((row) =>
 			[
 				"CREDIT_CARD_PURCHASE",
 				cardId,
+				spendingClass,
 				row.date,
 				row.amount.replace("-", ""),
 				quoted(row.description),

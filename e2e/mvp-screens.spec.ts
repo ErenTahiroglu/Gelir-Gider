@@ -359,4 +359,87 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		}
 		expect(errors).toEqual([]);
 	});
+
+	test("a payment of a chosen card makes a report (F-01)", async ({ page }) => {
+		test.setTimeout(120_000);
+		const errors: string[] = [];
+		page.on("pageerror", (err) => errors.push(err.message));
+		page.on("response", (res) => {
+			if (res.status() >= 500) errors.push(`${res.status()} ${res.url()}`);
+		});
+		await attachVirtualAuthenticator(page);
+		await authenticateOrUnlock(page);
+
+		// --- an account with money, a card, a purchase and its statement
+		await load(page, "/midas");
+		await page.getByTestId("midas-create-account-btn").click();
+		await page.locator("#provision-name").fill("Yatırım Hesabı");
+		await page.getByTestId("btn-create-account-submit").click();
+		await expect(page.locator("#provision-name")).toHaveCount(0);
+		await page.getByTestId("midas-setup-submit-btn").click();
+		await expect(page.getByTestId("midas-setup-card")).toBeHidden();
+		await load(page, "/income/receipts/new");
+		await page.getByRole("button", { name: "Hesap Oluştur" }).click();
+		await page.locator("#provision-name").fill("Banka");
+		await page.getByTestId("btn-create-account-submit").click();
+		await expect(page.locator("#provision-name")).toBeHidden();
+		await load(page, "/midas");
+		const own = page.getByRole("region", { name: "Hesaplarım arası kayıt" });
+		await own.getByLabel("Kayıt türü").selectOption("OPENING");
+		await own.getByLabel("Hangi hesap").selectOption({ label: "Banka" });
+		await own.getByLabel("Tarih").fill(`${month}-01`);
+		await own.getByLabel("Gün başındaki bakiye (TL)").fill("5.000,00");
+		await own.getByRole("button", { name: "Kaydet" }).click();
+		await expect(own.getByRole("listitem")).toContainText("5.000,00");
+
+		await load(page, "/cards/new");
+		await page.getByTestId("card-display-name-input").fill("Rapor Kartı");
+		await page.getByTestId("card-issuer-input").fill("Deneme Bankası");
+		await page.getByTestId("card-statement-day-input").fill("25");
+		await page.getByTestId("card-due-day-input").fill("5");
+		await page.locator("#card-credit-limit").fill("10.000,00");
+		await page.getByTestId("card-submit-button").click();
+		await expect(page).toHaveURL(/\/cards\/[0-9a-f-]{36}$/);
+		const card = new URL(page.url()).pathname;
+		await load(page, `${card}/purchases/new`);
+		await page.locator("#unshared-amount").fill("120,50");
+		await page.getByTestId("unshared-merchant-input").fill("Kırtasiye");
+		await page.getByTestId("submit-unshared-purchase-button").click();
+		await expect(page.getByTestId("unshared-purchase-form")).toHaveCount(0);
+		await load(page, `${card}/statements/new`);
+		await page.locator("#statement-amount").fill("120,50");
+		await page.getByTestId("reserve-placement-outside").check();
+		await page.getByTestId("statement-submit-button").click();
+		await expect(page.getByTestId("statement-form")).toHaveCount(0);
+
+		// --- only a card that the owner chooses starts a report
+		await load(page, "/month-close");
+		const choice = page
+			.getByRole("region", { name: "Rapor kartları" })
+			.getByRole("checkbox", { name: "Rapor Kartı" });
+		await expect(choice).not.toBeChecked();
+		await choice.click();
+		await expect(choice).toBeChecked();
+
+		await load(page, card);
+		await page.getByRole("link", { name: /Dönemi$/ }).click();
+		await page.getByTestId("detail-pay-btn").click();
+		await page.getByTestId("pay-asset-select").selectOption({ label: "Banka" });
+		await page.getByTestId("confirm-statement-pay-button").click();
+		await expect(page.getByTestId("detail-reopen-btn")).toBeVisible();
+
+		// --- the job of the next day writes it, one time
+		const job = () =>
+			page.request
+				.post("/__test_run_month_reports__")
+				.then((res) => res.json());
+		expect(await job()).toEqual({ built: 1, superseded: 0, failed: 0 });
+		expect(await job()).toEqual({ built: 0, superseded: 0, failed: 0 });
+		await load(page, "/month-close");
+		const reports = page.getByRole("region", { name: "Dönem raporları" });
+		await expect(reports.getByText(/^Ödeme raporu:/)).toHaveCount(1);
+		await expect(reports).toContainText("120,50");
+		await audit(page, "payment report");
+		expect(errors).toEqual([]);
+	});
 });

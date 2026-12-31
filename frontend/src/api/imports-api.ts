@@ -102,8 +102,12 @@ export async function resolveImportRow(
 export async function applyReadyImportRows(
 	batchId: string,
 	limit = 50,
+	/** Rows up to this number stay as they are. */
+	afterOrdinal?: number,
 ): Promise<ApplyReadyRowsResponse> {
 	return apiPost<ApplyReadyRowsResponse>(
-		`/imports/batches/${encodeURIComponent(batchId)}/apply?limit=${limit}`,
+		`/imports/batches/${encodeURIComponent(batchId)}/apply?limit=${limit}${
+			afterOrdinal === undefined ? "" : `&after=${afterOrdinal}`
+		}`,
 	);
 }

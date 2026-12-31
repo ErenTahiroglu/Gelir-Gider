@@ -60,6 +60,7 @@ export interface ObligationProductDto {
 	budgetCategory: string | null;
 	revisionNo: number;
 	isSplitManaged: boolean;
+	occurredAt: string;
 	fundingAssetAccountId?: string | null | undefined;
 }
 
@@ -124,6 +125,7 @@ export function toObligationProductDto(
 				description: string | null;
 				budgetCategory: string | null;
 				revisionNo: number;
+				occurredAt: Date;
 				fundingAssetAccountId?: string | null;
 		  },
 	isSplitManaged: boolean,
@@ -141,6 +143,7 @@ export function toObligationProductDto(
 		budgetCategory: model.budgetCategory ?? null,
 		revisionNo: model.revisionNo,
 		isSplitManaged,
+		occurredAt: model.occurredAt.toISOString(),
 	};
 
 	if (
@@ -449,6 +452,7 @@ export async function listBoundedObligations({
 				budgetCategory: personObligationRevisions.budgetCategory,
 				dueDate: personObligationRevisions.dueDate,
 				description: personObligationRevisions.description,
+				occurredAt: personObligationRevisions.occurredAt,
 				personId: personObligations.personId,
 				direction: personObligations.direction,
 				createdAt: personObligations.createdAt,
@@ -516,6 +520,7 @@ export async function listBoundedObligations({
 				budgetCategory: latestOblRevsSq.budgetCategory,
 				dueDate: latestOblRevsSq.dueDate,
 				description: latestOblRevsSq.description,
+				occurredAt: latestOblRevsSq.occurredAt,
 				createdAt: latestOblRevsSq.createdAt,
 				settledAmount:
 					sql<string>`COALESCE(${activeSettlementsSq.totalSettled}, 0)`.as(
@@ -627,6 +632,7 @@ export async function listBoundedObligations({
 				budgetCategory: row.budgetCategory ?? null,
 				revisionNo: row.revisionNo,
 				isSplitManaged: splitObligationIds.has(row.obligationId),
+				occurredAt: row.occurredAt.toISOString(),
 			};
 
 			if (row.direction === "RECEIVABLE" && row.fundingAssetAccountId) {

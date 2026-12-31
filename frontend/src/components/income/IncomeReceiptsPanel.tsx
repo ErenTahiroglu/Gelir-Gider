@@ -36,7 +36,7 @@ export function IncomeReceiptsPanel() {
 			| { beforeReceivedAt: string; beforeIncomeReceiptId: string }
 			| undefined,
 		getNextPageParam: (lastPage) => {
-			if (lastPage.hasMore && lastPage.nextCursor) {
+			if (lastPage.nextCursor) {
 				return lastPage.nextCursor;
 			}
 			return undefined;

@@ -235,6 +235,30 @@ export async function startTestServer(): Promise<ServerInstance> {
 				return;
 			}
 
+			// The hourly report job of the Worker, as it runs two days from now.
+			if (pathname === "/__test_run_month_reports__" && req.method === "POST") {
+				const { createDatabase } = await import("../../src/db/client");
+				const { processMonthReports } = await import(
+					"../../src/month-report/service"
+				);
+				const { setServerClockForTest } = await import(
+					"../../src/credit-cards/clock"
+				);
+				const later = new Date(Date.now() + 2 * 86_400_000);
+				setServerClockForTest(() => later);
+				try {
+					const result = await processMonthReports({
+						db: createDatabase(env.DATABASE_URL),
+					});
+					res.statusCode = 200;
+					res.setHeader("Content-Type", "application/json");
+					res.end(JSON.stringify(result));
+				} finally {
+					setServerClockForTest(null);
+				}
+				return;
+			}
+
 			// 1. The Worker runs first for the API paths (wrangler.jsonc)
 			const isApiRequest = isApiPathname(pathname);
 

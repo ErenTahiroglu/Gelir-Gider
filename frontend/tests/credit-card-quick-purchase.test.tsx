@@ -305,84 +305,92 @@ describe("Credit Card Quick Purchase Execution (Section 67-70)", () => {
 		expect(ackBtn).toBeInTheDocument();
 	});
 
-	it("Section 70: uncertain network failure offers retry with same exact key, cardId, and payload", async () => {
-		vi.spyOn(quickEntryApi, "fetchAllActiveCreditCards").mockResolvedValue(
-			mockCards,
-		);
-		vi.spyOn(manualExpensesApi, "fetchSpendingCategories").mockResolvedValue({
-			categories: mockCategories,
-		});
-
-		let attempt = 0;
-		const capturedKeys: string[] = [];
-
-		const _apiPostSpy = vi
-			.spyOn(client, "apiPost")
-			.mockImplementation((url, _payload, options) => {
-				if (url.includes("/purchases")) {
-					attempt++;
-					const headers = options?.headers as
-						| Record<string, string>
-						| undefined;
-					const key = headers?.["Idempotency-Key"] ?? "";
-					capturedKeys.push(key);
-
-					if (attempt === 1) {
-						return Promise.reject(
-							new ApiError({
-								status: 0,
-								code: "NETWORK_ERROR",
-								message: "Network failure",
-							}),
-						);
-					}
-
-					return Promise.resolve({
-						eventId: "purchase-retry-123",
-						revisionId: "rev-1",
-						revisionNo: 1,
-						operation: "RECORD_PURCHASE",
-						status: "POSTED",
-						idempotentReplay: false,
-						snapshot: {},
-					});
-				}
-				return Promise.resolve({});
+	it.each([
+		[0, "NETWORK_ERROR"],
+		[500, "INTERNAL_ERROR"],
+	])(
+		"Section 70: uncertain network failure offers retry with same exact key, cardId, and payload (%i %s)",
+		async (status, code) => {
+			vi.spyOn(quickEntryApi, "fetchAllActiveCreditCards").mockResolvedValue(
+				mockCards,
+			);
+			vi.spyOn(manualExpensesApi, "fetchSpendingCategories").mockResolvedValue({
+				categories: mockCategories,
 			});
 
-		const queryClient = createTestQueryClient();
-		render(
-			<QueryClientProvider client={queryClient}>
-				<CreditCardQuickPurchaseForm
-					config={{
-						cardId: "card-xyz",
-						defaultAmount: "250.00",
-					}}
-				/>
-			</QueryClientProvider>,
-		);
+			let attempt = 0;
+			const capturedKeys: string[] = [];
 
-		await screen.findByDisplayValue("250,00");
-		await screen.findByText(/Bonus Platinum/i);
-		fireEvent.click(screen.getByTestId("cc-submit-btn"));
+			const _apiPostSpy = vi
+				.spyOn(client, "apiPost")
+				.mockImplementation((url, _payload, options) => {
+					if (url.includes("/purchases")) {
+						attempt++;
+						const headers = options?.headers as
+							| Record<string, string>
+							| undefined;
+						const key = headers?.["Idempotency-Key"] ?? "";
+						capturedKeys.push(key);
 
-		// Network failure message & retry button appears
-		expect(await screen.findByTestId("cc-form-error-banner")).toHaveTextContent(
-			"Kart harcamasının kaydedilip kaydedilmediği doğrulanamadı.",
-		);
-		const retryBtn = screen.getByTestId("cc-form-retry-btn");
-		expect(retryBtn).toBeInTheDocument();
+						if (attempt === 1) {
+							return Promise.reject(
+								new ApiError({
+									status,
+									code,
+									message: "Network failure",
+								}),
+							);
+						}
 
-		// Click Tekrar Dene
-		fireEvent.click(retryBtn);
+						return Promise.resolve({
+							eventId: "purchase-retry-123",
+							revisionId: "rev-1",
+							revisionNo: 1,
+							operation: "RECORD_PURCHASE",
+							status: "POSTED",
+							idempotentReplay: false,
+							snapshot: {},
+						});
+					}
+					return Promise.resolve({});
+				});
 
-		await waitFor(() => {
-			expect(attempt).toBe(2);
-		});
+			const queryClient = createTestQueryClient();
+			render(
+				<QueryClientProvider client={queryClient}>
+					<CreditCardQuickPurchaseForm
+						config={{
+							cardId: "card-xyz",
+							defaultAmount: "250.00",
+						}}
+					/>
+				</QueryClientProvider>,
+			);
 
-		// Both attempts must use the EXACT same Idempotency-Key!
-		expect(capturedKeys).toHaveLength(2);
-		expect(capturedKeys[0]).toBeDefined();
-		expect(capturedKeys[0]).toBe(capturedKeys[1]);
-	});
+			await screen.findByDisplayValue("250,00");
+			await screen.findByText(/Bonus Platinum/i);
+			fireEvent.click(screen.getByTestId("cc-submit-btn"));
+
+			// Network failure message & retry button appears
+			expect(
+				await screen.findByTestId("cc-form-error-banner"),
+			).toHaveTextContent(
+				"Kart harcamasının kaydedilip kaydedilmediği doğrulanamadı.",
+			);
+			const retryBtn = screen.getByTestId("cc-form-retry-btn");
+			expect(retryBtn).toBeInTheDocument();
+
+			// Click Tekrar Dene
+			fireEvent.click(retryBtn);
+
+			await waitFor(() => {
+				expect(attempt).toBe(2);
+			});
+
+			// Both attempts must use the EXACT same Idempotency-Key!
+			expect(capturedKeys).toHaveLength(2);
+			expect(capturedKeys[0]).toBeDefined();
+			expect(capturedKeys[0]).toBe(capturedKeys[1]);
+		},
+	);
 });

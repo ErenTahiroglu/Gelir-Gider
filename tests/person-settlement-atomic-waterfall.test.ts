@@ -304,6 +304,7 @@ describe("Person Settlement Atomicity, Idempotency & Waterfall", () => {
 								operation: "CREATE",
 								principalAmount: "100.00",
 								dueDate: null,
+								occurredAt,
 							},
 						];
 					if (table === ledgerAccounts)

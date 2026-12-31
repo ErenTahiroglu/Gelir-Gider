@@ -17,7 +17,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CreditCardItem } from "../../api/dashboard-types";
-import { ApiError } from "../../api/errors";
+import { ApiError, isNetworkUncertainError } from "../../api/errors";
 import { fetchSpendingCategories } from "../../api/manual-expenses-api";
 import {
 	assignSpendingCategory,
@@ -219,6 +219,9 @@ export function CreditCardQuickPurchaseForm({
 
 	// Map domain errors
 	const mapDomainError = (err: unknown): string => {
+		if (isNetworkUncertainError(err)) {
+			return "Kart harcamasının kaydedilip kaydedilmediği doğrulanamadı.";
+		}
 		if (err instanceof ApiError) {
 			switch (err.code) {
 				case "CREDIT_CARD_INVALID_INPUT":
@@ -233,10 +236,8 @@ export function CreditCardQuickPurchaseForm({
 					return "Kart harcaması aktif değil.";
 				case "UNAUTHENTICATED":
 					return "Oturum süresi doldu. Lütfen tekrar giriş yapın.";
-				case "NETWORK_ERROR":
-					return "Kart harcamasının kaydedilip kaydedilmediği doğrulanamadı.";
 				default:
-					return "Bir hata oluştu. Lütfen tekrar deneyin.";
+					return err.userMessage;
 			}
 		}
 		return "Kart harcaması kaydedilirken beklenmeyen bir hata oluştu.";
@@ -302,7 +303,7 @@ export function CreditCardQuickPurchaseForm({
 			const mapped = mapDomainError(err);
 			setErrorMessage(mapped);
 
-			if (err instanceof ApiError && err.code === "NETWORK_ERROR") {
+			if (isNetworkUncertainError(err)) {
 				// Section 50: Offer retry with same key and payload
 				setCanRetry(true);
 			} else {
@@ -318,6 +319,8 @@ export function CreditCardQuickPurchaseForm({
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
+		// Only the same request may go out while the first answer is open.
+		if (canRetry) return;
 
 		if (staleCardWarning && !selectedCardId) {
 			setErrorMessage(
@@ -705,7 +708,7 @@ export function CreditCardQuickPurchaseForm({
 				</button>
 				<button
 					type="submit"
-					disabled={isSubmitting || !amountValid}
+					disabled={isSubmitting || !amountValid || canRetry}
 					className="btn btn-primary"
 					data-testid="cc-submit-btn"
 				>

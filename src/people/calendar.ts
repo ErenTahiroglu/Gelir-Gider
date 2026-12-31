@@ -1,3 +1,4 @@
+import { getIstanbulCalendarDate } from "../income/calendar";
 import { PeopleError } from "./errors";
 
 const DATE_FORMAT_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -136,4 +137,14 @@ export function validateOptionalDateFilter(
 		);
 	}
 	return validateIsoCalendarDate(value);
+}
+
+/** A debt is paid back on its own day or later, by the calendar of Istanbul. */
+export function assertNotBeforeDebt(paidAt: Date, debtAt: Date): void {
+	if (getIstanbulCalendarDate(paidAt) < getIstanbulCalendarDate(debtAt)) {
+		throw new PeopleError(
+			"PEOPLE_SETTLEMENT_BEFORE_DEBT",
+			"The repayment is older than its debt",
+		);
+	}
 }

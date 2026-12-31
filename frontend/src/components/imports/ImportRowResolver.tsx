@@ -24,10 +24,11 @@ import type {
 } from "../../api/imports-types";
 import { fetchAllActiveIncomeSources } from "../../api/income-api";
 import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
-import { formatIstanbulDateTime } from "../../lib/istanbul-date";
+import { formatMoneyToTry } from "../../lib/money";
 import { isMoneyAccount } from "../../lib/money-account";
 import { AccessibleModal } from "../common/AccessibleModal";
 import { NewMoneyAccount } from "../common/NewMoneyAccount";
+import { rowDay } from "./import-text";
 
 interface ImportRowResolverProps {
 	batchId?: string;
@@ -914,12 +915,14 @@ function CardPurchaseSummary({
 			<div className="payload-row">
 				<span className="label">Tarih:</span>
 				<span className="value">
-					{occurredAt ? formatIstanbulDateTime(occurredAt) : "Belirtilmemiş"}
+					{occurredAt ? rowDay(occurredAt) : "Belirtilmemiş"}
 				</span>
 			</div>
 			<div className="payload-row">
 				<span className="label">Tutar:</span>
-				<span className="value font-mono font-bold">₺{payload.amount}</span>
+				<span className="value font-mono font-bold">
+					{formatMoneyToTry(payload.amount)}
+				</span>
 			</div>
 			{payload.merchant && (
 				<div className="payload-row">
@@ -949,12 +952,14 @@ function IncomeReceiptSummary({
 			<div className="payload-row">
 				<span className="label">Tarih:</span>
 				<span className="value">
-					{occurredAt ? formatIstanbulDateTime(occurredAt) : "Belirtilmemiş"}
+					{occurredAt ? rowDay(occurredAt) : "Belirtilmemiş"}
 				</span>
 			</div>
 			<div className="payload-row">
 				<span className="label">Tutar:</span>
-				<span className="value font-mono font-bold">₺{payload.amount}</span>
+				<span className="value font-mono font-bold">
+					{formatMoneyToTry(payload.amount)}
+				</span>
 			</div>
 			{payload.note && (
 				<div className="payload-row">

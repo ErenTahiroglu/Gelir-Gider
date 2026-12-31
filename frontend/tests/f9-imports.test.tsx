@@ -442,6 +442,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				failedCount: 0,
 				remainingReadyCount: 0,
 				hasMore: false,
+				nextOrdinal: null,
 				results: [],
 			});
 
@@ -526,9 +527,11 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				failedCount: 1,
 				remainingReadyCount: 1,
 				hasMore: true,
+				nextOrdinal: null,
 				results: [
 					{
 						importRowId: "row-failing",
+						rowOrdinal: 1,
 						status: "FAILED",
 						errorMessage: "Kart limiti yetersiz",
 					},
@@ -1216,6 +1219,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				failedCount: 0,
 				remainingReadyCount: 30,
 				hasMore: true,
+				nextOrdinal: null,
 				results: [],
 			})
 			.mockResolvedValueOnce({
@@ -1223,6 +1227,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				failedCount: 0,
 				remainingReadyCount: 0,
 				hasMore: false,
+				nextOrdinal: null,
 				results: [],
 			});
 
@@ -1261,6 +1266,7 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				failedCount: 0,
 				remainingReadyCount: 10,
 				hasMore: true,
+				nextOrdinal: null,
 				results: [],
 			});
 

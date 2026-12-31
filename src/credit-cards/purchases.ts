@@ -1020,6 +1020,19 @@ function normalizeUpdatePurchaseInput(params: {
 	};
 }
 
+async function goalOfRevision(
+	tx: DatabaseTransaction,
+	canonicalRevisionId: string,
+): Promise<string | null> {
+	const [revision] = await tx
+		.select({ payload: transactionRevisions.payload })
+		.from(transactionRevisions)
+		.where(eq(transactionRevisions.id, canonicalRevisionId))
+		.limit(1);
+	const payload = revision?.payload as { shortTermGoalId?: string } | undefined;
+	return payload?.shortTermGoalId ?? null;
+}
+
 /**
  * Updates an existing credit card purchase.
  */
@@ -1293,7 +1306,11 @@ export async function updateCreditCardPurchaseInTransaction({
 			.where(eq(shortTermGoalRevisions.goalId, validGoalId))
 			.orderBy(desc(shortTermGoalRevisions.revisionNo))
 			.limit(1);
-		if (goalRev?.status !== "ACTIVE") {
+		// A purchase keeps its goal also after the goal has ended.
+		if (
+			goalRev?.status !== "ACTIVE" &&
+			validGoalId !== (await goalOfRevision(tx, latestRev.canonicalRevisionId))
+		) {
 			throw new CreditCardError(
 				"CREDIT_CARD_INVALID_INPUT",
 				`Short-term goal "${validGoalId}" is not active`,

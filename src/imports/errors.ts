@@ -21,6 +21,8 @@ export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];
 
 export class ImportError extends Error {
 	readonly code: ImportErrorCode;
+	/** The code of the card or income rule that refused the row. */
+	reason?: string | undefined;
 	readonly details?: Record<string, unknown> | undefined;
 
 	constructor(

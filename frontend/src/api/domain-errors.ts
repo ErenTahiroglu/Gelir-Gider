@@ -1,12 +1,21 @@
 import { registerDomainErrorMessages } from "./errors";
 
+const CHANGED =
+	"Kayıt başka bir işlemle değişti. Sayfayı yenileyip tekrar deneyin.";
+const WRONG_STATE =
+	"Kayıt bu işlem için uygun durumda değil. Sayfayı yenileyin.";
+const NOT_THERE = "Kayıt bulunamadı.";
+const OTHER_REQUEST =
+	"Bu istek farklı bilgilerle daha önce gönderildi. Sayfayı yenileyin.";
+
 export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	CASH_FLOW_INVALID_INPUT: "Nakit akışı isteği geçersiz.",
-	CREDIT_CARD_INVALID_INPUT: "Kart bilgileri geçersiz.",
+	CREDIT_CARD_INVALID_INPUT:
+		"Girdiğiniz kart, ekstre veya harcama bilgilerini kontrol edin.",
 	CREDIT_CARD_NOT_FOUND: "Kredi kartı bulunamadı.",
 	CREDIT_CARD_NOT_ACTIVE: "Bu kart aktif değil.",
 	CREDIT_CARD_FUTURE_DATE:
-		"İşlem zamanı gelecekte olamaz. Cihazınızın saatini kontrol edin.",
+		"İşlem zamanı gelecekte olamaz. Tarih ve saati, gerekirse cihazınızın saatini kontrol edin.",
 	CREDIT_CARD_OPENING_BALANCE_CONFLICT:
 		"Bu kartın başlangıç borcu daha önce yazılmış. Sayfayı yenileyin.",
 	CREDIT_CARD_RECORDS_BEFORE_OPENING:
@@ -18,17 +27,18 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	CREDIT_CARD_INVALID_STATE:
 		"Kart kaydı bu işlem için uygun durumda değil. Sayfayı yenileyin.",
 	CREDIT_CARD_LEDGER_ACCOUNT_INVALID:
-		"Seçilen hesap bu kart işlemi için uygun değil.",
+		"Seçilen hesap bu işlem için uygun değil.",
 	LEDGER_ACCOUNT_ARCHIVED: "Bu hesap arşivlenmiş. Başka bir hesap seçin.",
-	CREDIT_CARD_REVISION_CONFLICT: "Kayıt başka yerde değişti. Yeniden açın.",
+	CREDIT_CARD_REVISION_CONFLICT:
+		"Kart bilgileri başka bir işlemle güncellenmiş. Lütfen sayfayı yenileyip tekrar deneyin.",
 	CREDIT_CARD_IDEMPOTENCY_CONFLICT:
-		"Bu istek daha önce farklı bilgiyle gönderildi.",
-	CREDIT_CARD_PURCHASE_NOT_FOUND: "Kart kaydı bulunamadı.",
-	CREDIT_CARD_PURCHASE_NOT_ACTIVE: "Bu kart kaydı iptal edilmiş.",
+		"Bu işlem daha önce farklı bilgilerle gönderilmiş. Lütfen formu gözden geçirin.",
+	CREDIT_CARD_PURCHASE_NOT_FOUND: "Kart harcaması bulunamadı.",
+	CREDIT_CARD_PURCHASE_NOT_ACTIVE: "Bu kart harcaması iptal edilmiş.",
 	CREDIT_CARD_PAYMENT_CONFLICT:
 		"Bu borcun ödenmiş kısmı var; bu değişiklik ödemeyle çelişiyor.",
 	CREDIT_CARD_LIABILITY_SHORTFALL:
-		"Bu borcun ödenmiş kısmı var; bu değişiklik ödemeyle çelişiyor.",
+		"Kayıtlı kart borcu bu ekstre tutarından az. Eksik harcamaları veya kartın başlangıç borcunu girin.",
 	INSTALLMENT_INVALID_INPUT: "Taksit satırları geçersiz.",
 	INSTALLMENT_NOT_FOUND: "Kart harcaması bulunamadı.",
 	INSTALLMENT_PURCHASE_VOID: "Harcama iptal edilmiş.",
@@ -321,6 +331,79 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	LEDGER_ACCOUNT_CODE_CONFLICT:
 		"Bu adla bir hesap zaten var. Başka bir ad yazın.",
 	LEDGER_INVALID_INPUT: "Girilen hesap bilgileri geçersiz.",
+
+	// Codes of card screens and of the shared services
+	CREDIT_CARD_STATEMENT_NOT_FOUND: "Ekstre bulunamadı.",
+	CREDIT_CARD_CANNOT_ARCHIVE_WITH_LIABILITY:
+		"Bu kartın açık yükümlülüğü bulunduğu için arşivlenemiyor.",
+	CREDIT_CARD_STATEMENT_PERIOD_CONFLICT:
+		"Bu dönem için zaten bir ekstre kaydı mevcut.",
+	CREDIT_CARD_STATEMENT_NOT_OPEN: "Bu ekstre açık durumda değil.",
+	CREDIT_CARD_STATEMENT_REVISION_CONFLICT:
+		"Ekstre bilgileri başka bir işlemle güncellenmiş. Lütfen sayfayı yenileyip tekrar deneyin.",
+	CREDIT_CARD_STATEMENT_ALREADY_PAID: "Bu ekstre zaten ödenmiş.",
+	CREDIT_CARD_STATEMENT_NOT_PAID: "Bu ekstre henüz ödenmemiş.",
+	CREDIT_CARD_RESERVE_CONFLICT:
+		"Ekstre rezervi bu arada değişti. Sayfayı yenileyip tekrar deneyin.",
+	CREDIT_CARD_STATEMENT_RECONCILIATION_NOT_BALANCED:
+		"Satırların toplamı ekstre tutarına eşit değil.",
+	CREDIT_CARD_STATEMENT_RECONCILIATION_CONFLICT:
+		"Ekstre, harcama veya mutabakat kaydı değişmiş.",
+	CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED:
+		"Bu satırlar, diğer ekstrelerdekilerle birlikte harcama tutarını aşıyor veya bir kişinin payını geçiyor.",
+	CREDIT_CARD_STATEMENT_RECONCILIATION_IDEMPOTENCY_CONFLICT:
+		"Bu istek daha önce farklı bilgilerle gönderilmiş.",
+	CREDIT_CARD_VOID_TIME_INVALID:
+		"İptal şu an yapılamıyor: kaydın zamanı sunucu saatinden ileride görünüyor. Kısa süre sonra tekrar deneyin.",
+	CREDIT_CARD_SPLIT_NOT_FOUND: "Ortak harcama paylaşımı bulunamadı.",
+	CREDIT_CARD_SPLIT_NOT_ACTIVE: "Ortak harcama paylaşımı aktif değil.",
+	CREDIT_CARD_SPLIT_REVISION_CONFLICT:
+		"Paylaşım bilgileri başka bir işlemle güncellenmiş. Lütfen güncel bilgileri inceleyin.",
+	CREDIT_CARD_SPLIT_IDEMPOTENCY_CONFLICT:
+		"Paylaşım işlemi daha önce farklı bilgilerle gönderilmiş.",
+	CREDIT_CARD_SPLIT_CONFLICT:
+		"Bu ortak harcamanın bazı paylarında tahsilat kaydı bulunduğu için değişiklik bu şekilde yapılamıyor.",
+	CREDIT_CARD_INSUFFICIENT_MIDAS_LIQUIDITY:
+		"Midas hesabındaki serbest para yetmiyor. Bir hedefe veya rezerve ayrılmış para varsa önce onu serbest bırakın.",
+	CREDIT_CARD_PAYMENT_NOT_FOUND: "Ekstre ödemesi bulunamadı.",
+	CREDIT_CARD_STATEMENT_RECONCILIATION_NOT_FOUND:
+		"Ekstre mutabakatı bulunamadı.",
+	CREDIT_CARD_LEDGER_LINK_NOT_FOUND: WRONG_STATE,
+	CREDIT_CARD_SYSTEM_ACCOUNT_NOT_FOUND: WRONG_STATE,
+	EVENT_IN_FUTURE:
+		"İşlem zamanı gelecekte olamaz. Tarih ve saati, gerekirse cihazınızın saatini kontrol edin.",
+	MONEY_SET_ASIDE:
+		"Bu para Midas hesabında bir hedefe veya rezerve ayrılmış. Önce oradan serbest bırakın, sonra tekrar deneyin.",
+	PEOPLE_SETTLEMENT_BEFORE_DEBT:
+		"Ödeme günü, borcun oluştuğu günden önce olamaz. İki tarihi kontrol edin.",
+	TRANSACTION_INVALID_INPUT: "Kayıt bilgileri geçersiz.",
+	TRANSACTION_NOT_FOUND: NOT_THERE,
+	TRANSACTION_IDEMPOTENCY_CONFLICT: OTHER_REQUEST,
+	TRANSACTION_REVISION_CONFLICT: CHANGED,
+	TRANSACTION_ALREADY_VOIDED: "Bu kayıt zaten iptal edilmiş.",
+	TRANSACTION_SOURCE_CONFLICT: WRONG_STATE,
+	LEDGER_ACCOUNT_NOT_FOUND: "Hesap bulunamadı.",
+	LEDGER_UNBALANCED: WRONG_STATE,
+	LEDGER_IDEMPOTENCY_CONFLICT: OTHER_REQUEST,
+	LEDGER_CURRENCY_MISMATCH: "Hesapların para birimi farklı.",
+	LEDGER_ENTRY_NOT_FOUND: NOT_THERE,
+	LEDGER_ALREADY_REVERSED: "Bu kayıt zaten geri alınmış.",
+	BUDGET_CHECKPOINT_NOT_FOUND: NOT_THERE,
+	BUDGET_RECOMMENDATION_NOT_FOUND: NOT_THERE,
+	BUDGET_RECOMMENDATION_NOT_ACTIVE: "Bu öneri artık geçerli değil.",
+	BUDGET_RECOMMENDATION_STALE:
+		"Bu öneri artık geçerli değil; kayıtlar değişti.",
+	PEOPLE_INVALID_STATE: WRONG_STATE,
+	SHORT_TERM_GOAL_INVALID_STATE: WRONG_STATE,
+	MIDAS_INVALID_STATE: WRONG_STATE,
+	LONG_TERM_INVALID_STATE: WRONG_STATE,
+	MONTH_CLOSE_INVALID_STATE: WRONG_STATE,
+	NOTIFICATION_INVALID_STATE: WRONG_STATE,
+	IMPORT_DATABASE_ERROR:
+		"İçe aktarma sırasında sunucuda bir hata oluştu. Listeyi kontrol edip tekrar deneyin.",
+	NOT_FOUND: NOT_THERE,
+	INTERNAL_ERROR:
+		"Sunucuda bir hata oluştu. Bir kayıt gönderdiyseniz yazılmış olabilir; yenisini girmeden önce listeyi kontrol edin.",
 };
 
 registerDomainErrorMessages(DOMAIN_ERROR_MESSAGES);

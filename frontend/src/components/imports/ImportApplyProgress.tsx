@@ -1,7 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isNetworkUncertainError } from "../../api/errors";
+import {
+	ensureDomainErrorsLoaded,
+	isNetworkUncertainError,
+	mapErrorCodeToUserMessage,
+} from "../../api/errors";
 import {
 	applyReadyImportRows,
 	getImportBatch,
@@ -32,6 +36,9 @@ export function ImportApplyProgress({
 	const [statusMessage, setStatusMessage] = useState<string | null>(null);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [hasFailedRows, setHasFailedRows] = useState(false);
+	const [refused, setRefused] = useState<{ row: number; why: string }[]>([]);
+	/** Ready rows after this one were not tried yet. */
+	const [next, setNext] = useState<number | null>(null);
 	const [isDone, setIsDone] = useState(false);
 	const [isNetworkUncertain, setIsNetworkUncertain] = useState(false);
 
@@ -62,7 +69,7 @@ export function ImportApplyProgress({
 		]);
 	};
 
-	const startApplyLoop = async () => {
+	const startApplyLoop = async (startAfter?: number) => {
 		setIsApplying(true);
 		setErrorMessage(null);
 		setHasFailedRows(false);
@@ -72,19 +79,37 @@ export function ImportApplyProgress({
 
 		let currentAppliedTotal = totalAppliedSoFar;
 		let localHasFailed = false;
+		let after = startAfter;
+		let lastRemaining = 0;
 
 		try {
 			let hasMore = true;
 			while (hasMore) {
-				const response = await applyReadyImportRows(batchId, 50);
+				const response =
+					after === undefined
+						? await applyReadyImportRows(batchId, 50)
+						: await applyReadyImportRows(batchId, 50, after);
 
 				currentAppliedTotal += response.appliedCount;
 				setTotalAppliedSoFar(currentAppliedTotal);
 				setRemainingReady(response.remainingReadyCount);
+				lastRemaining = response.remainingReadyCount;
 
 				// If any row failed, stop loop immediately (Section 5 review gate)
 				if (response.failedCount > 0) {
 					localHasFailed = true;
+					await ensureDomainErrorsLoaded().catch(() => undefined);
+					const failed = response.results
+						.filter((r) => r.status === "FAILED")
+						.map((r) => ({
+							row: r.rowOrdinal + 1,
+							why: mapErrorCodeToUserMessage(r.errorCode ?? ""),
+						}));
+					setRefused((known) => [
+						...known.filter((k) => !failed.some((f) => f.row === k.row)),
+						...failed,
+					]);
+					setNext(response.nextOrdinal);
 					setHasFailedRows(true);
 					setStatusMessage(
 						"Bazı satırlar uygulanamadı. İnceleme gerekiyor; lütfen satırları inceleyiniz.",
@@ -94,7 +119,11 @@ export function ImportApplyProgress({
 				}
 
 				// Zero-progress safety guard (Section 5 review gate)
-				if (response.hasMore && response.appliedCount === 0) {
+				const more =
+					after === undefined
+						? response.hasMore
+						: response.nextOrdinal !== null;
+				if (more && response.appliedCount === 0) {
 					localHasFailed = true;
 					setHasFailedRows(true);
 					setStatusMessage(
@@ -104,12 +133,19 @@ export function ImportApplyProgress({
 					break;
 				}
 
-				hasMore = response.hasMore;
+				hasMore = more;
+				if (after !== undefined) after = response.nextOrdinal ?? undefined;
 			}
 
 			await invalidateFinancialQueries();
 
-			if (!localHasFailed) {
+			if (!localHasFailed && startAfter !== undefined) {
+				setHasFailedRows(true);
+				setNext(null);
+				setStatusMessage(
+					`Diğer satırlar aktarıldı. ${lastRemaining} satır aktarılmadı.`,
+				);
+			} else if (!localHasFailed) {
 				setIsDone(true);
 				setStatusMessage("Tüm hazır satırlar başarıyla sisteme aktarıldı.");
 				onComplete?.();
@@ -220,7 +256,26 @@ export function ImportApplyProgress({
 					</div>
 				)}
 
+				{refused.length > 0 && (
+					<ul>
+						{refused.map(({ row, why }) => (
+							<li key={row}>
+								{row}. satır: {why}
+							</li>
+						))}
+					</ul>
+				)}
+
 				<div className="modal-actions">
+					{!isApplying && hasFailedRows && next !== null && (
+						<button
+							type="button"
+							className="btn btn-primary"
+							onClick={() => void startApplyLoop(next)}
+						>
+							Diğer satırlarla devam et
+						</button>
+					)}
 					{!isApplying && !isDone && !hasFailedRows && (
 						<button
 							type="button"

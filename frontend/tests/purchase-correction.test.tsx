@@ -113,6 +113,39 @@ describe("correcting a card purchase", () => {
 		expect(quickApi.assignSpendingCategory).not.toHaveBeenCalled();
 	});
 
+	it("does not write over a revision that came while the form was open", async () => {
+		const client = new QueryClient();
+		const page = (over: object) => (
+			<QueryClientProvider client={client}>
+				<PurchaseCorrection
+					cardId="card-1"
+					purchase={{ ...purchase, ...over } as never}
+					split={undefined}
+				/>
+			</QueryClientProvider>
+		);
+		const { rerender } = render(page({}));
+		await screen.findByText("Market");
+		fireEvent.click(screen.getByRole("button", { name: "Düzelt" }));
+		rerender(page({ revisionNo: 3, amount: "310.00" }));
+		type(/Harcama sınıfı/, "DISCRETIONARY_SPEND");
+		save();
+		await screen.findByText("Kaydedildi.");
+		expect(cardsApi.updateCreditCardPurchase).toHaveBeenCalledWith(
+			"card-1",
+			"p-1",
+			expect.objectContaining({ expectedRevisionNo: 2, amount: "300.00" }),
+			expect.any(String),
+		);
+	});
+
+	it("says that the installment plan has to be checked", async () => {
+		await open();
+		expect(screen.queryByText(/taksit planı/i)).toBeNull();
+		type(/Tutar/, "450,00");
+		expect(screen.getByText(/taksit planı/i)).toBeInTheDocument();
+	});
+
 	it("writes no new revision when only the category changes", async () => {
 		await open();
 		type(/Kategori/, "gift");

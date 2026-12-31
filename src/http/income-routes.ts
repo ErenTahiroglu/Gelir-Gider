@@ -49,6 +49,7 @@ import {
 	parseCanonicalInstant,
 	readIdempotencyKey,
 	readJsonObject,
+	refuseFutureEvent,
 	sameOriginMutationGuard,
 	validateStrictQueryParams,
 } from "./transport";
@@ -90,6 +91,7 @@ function mapIncomeDomainError(c: Context<IncomeEnv>, err: unknown) {
 			case "INCOME_SETTLEMENT_ALREADY_EXISTS":
 			case "INCOME_SETTLEMENT_REVISION_CONFLICT":
 			case "INCOME_SETTLEMENT_CONFLICT":
+			case "MONEY_SET_ASIDE":
 				return fail(c, err.code, 409);
 			default:
 				return fail(c, "INTERNAL_ERROR", 500);
@@ -108,6 +110,7 @@ incomeRouter.post(
 		onError: (c) => fail(c, "INCOME_INVALID_INPUT", 400),
 	}),
 );
+incomeRouter.post("*", refuseFutureEvent());
 
 // ============================================================================
 // 1. SOURCES

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { CreditCardItem } from "../../api/dashboard-types";
-import { ApiError } from "../../api/errors";
+import { ApiError, isNetworkUncertainError } from "../../api/errors";
 import { fetchAllActiveIncomeSources } from "../../api/income-api";
 import {
 	fetchAllLedgerAccounts,
@@ -498,7 +498,7 @@ export function TemplateManagement() {
 			});
 			closeModal();
 		} catch (err) {
-			if (err instanceof ApiError && err.code === "NETWORK_ERROR") {
+			if (isNetworkUncertainError(err)) {
 				// Section 30: Network uncertainty
 				setNetworkUncertaintyWarning(
 					"Şablon işleminin tamamlanıp tamamlanmadığı doğrulanamadı. Liste yenilendi; tekrar işlem yapmadan önce kontrol edin.",

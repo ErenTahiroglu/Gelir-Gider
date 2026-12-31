@@ -99,6 +99,7 @@ export async function apiFetch<T>(
 		: null;
 
 	if (!response.ok) {
+		if (response.status >= 500) wrote();
 		let haveTexts = true;
 		try {
 			await ensureDomainErrorsLoaded();

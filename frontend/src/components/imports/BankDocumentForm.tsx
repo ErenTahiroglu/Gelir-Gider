@@ -11,6 +11,7 @@ import { stageImportBatch } from "../../api/imports-api";
 import type { StageImportBatchResponse } from "../../api/imports-types";
 import { formatMoneyToTry } from "../../lib/money";
 import { type PdfError, readPdfFile } from "../../lib/pdf-text";
+import { SPENDING_CLASS, type SpendingClass } from "../../lib/spending-class";
 import {
 	hasDirection,
 	type Mark,
@@ -51,6 +52,12 @@ const MARK: Record<Mark, string> = {
 	DEBIT: "Borç / çıkan sütunu",
 	CREDIT: "Alacak / giren sütunu",
 };
+/** A planned purchase needs its goal, so it is chosen for one row. */
+const CLASSES = [
+	"UNCLASSIFIED",
+	"MANDATORY_EXPENSE",
+	"DISCRETIONARY_SPEND",
+] as const;
 interface Found {
 	rows: StatementRow[];
 	skipped: string[];
@@ -71,6 +78,8 @@ export function BankDocumentForm({
 	const [mark, setMark] = useState<Mark | null>(null);
 	const [kind, setKind] = useState<"CARD" | "ACCOUNT">("CARD");
 	const [cardId, setCardId] = useState("");
+	const [spendingClass, setSpendingClass] =
+		useState<SpendingClass>("UNCLASSIFIED");
 	const [compared, setCompared] = useState(false);
 	// A slow file must not replace the one that was chosen after it.
 	const latest = useRef(0);
@@ -117,7 +126,7 @@ export function BankDocumentForm({
 	const marks = (Object.keys(MARK) as Mark[])
 		.map((key) => ({ key, rows: rows.filter((row) => row.mark === key) }))
 		.filter((group) => group.rows.length > 0);
-	const card = mark && toCardCsv(rows, cardId, mark);
+	const card = mark && toCardCsv(rows, cardId, mark, spendingClass);
 
 	function send() {
 		if (!card || !cardId) return;
@@ -278,6 +287,25 @@ export function BankDocumentForm({
 										))}
 									</select>
 								</label>
+								<label className="form-label">
+									Harcama sınıfı
+									<select
+										className="form-input"
+										value={spendingClass}
+										onChange={(e) =>
+											setSpendingClass(e.target.value as SpendingClass)
+										}
+									>
+										{CLASSES.map((key) => (
+											<option key={key} value={key}>
+												{SPENDING_CLASS[key]}
+											</option>
+										))}
+									</select>
+								</label>
+								<p className="form-hint">
+									Bütün satırlar için geçerlidir; tek tek değiştirebilirsiniz.
+								</p>
 								{card && card.left > 0 && (
 									<p>
 										Diğer {card.left} satır (ödeme, iade) alınmaz; onları kendi

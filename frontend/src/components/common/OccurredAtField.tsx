@@ -4,9 +4,15 @@ import {
 	parseIstanbulDateTimeLocalToIso,
 } from "../../lib/istanbul-date";
 
-/** When something happened: now, unless the owner enters another time. */
-export function useOccurredAt(disabled = false) {
-	const [opened] = useState(() => formatIstanbulDateTimeLocal(new Date()));
+/**
+ * When something happened: the time it already has, or now, unless the owner
+ * enters another time.
+ */
+export function useOccurredAt(disabled = false, original?: string) {
+	const [now] = useState(() => formatIstanbulDateTimeLocal(new Date()));
+	const opened = original
+		? formatIstanbulDateTimeLocal(new Date(original))
+		: now;
 	const [entered, setEntered] = useState<string | null>(null);
 	return {
 		field: (
@@ -17,6 +23,7 @@ export function useOccurredAt(disabled = false) {
 						type="datetime-local"
 						className="form-input"
 						value={entered ?? opened}
+						max={formatIstanbulDateTimeLocal(new Date())}
 						disabled={disabled}
 						onChange={(e) => setEntered(e.target.value)}
 					/>
@@ -25,7 +32,7 @@ export function useOccurredAt(disabled = false) {
 		),
 		/** The instant, or null when what was entered is not a date. */
 		read: (): string | null => {
-			if (entered === null) return new Date().toISOString();
+			if (entered === null) return original ?? new Date().toISOString();
 			try {
 				return parseIstanbulDateTimeLocalToIso(entered);
 			} catch {

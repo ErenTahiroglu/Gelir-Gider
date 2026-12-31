@@ -23,7 +23,6 @@ describe("Income Receipt Date Filter Contract (Targeted Blocker B)", () => {
 	it("fetchIncomeReceipts sends canonical UTC ISO instant query parameters", async () => {
 		const apiGetSpy = vi.spyOn(clientModule, "apiGet").mockResolvedValueOnce({
 			receipts: [],
-			hasMore: false,
 		});
 
 		const fromInstant = getIstanbulMonthStartUtcInstant("2026-10");

@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { type AppEnv, getWebAuthnConfig } from "../config/env";
+import { getServerNow } from "../credit-cards/clock";
 
 /**
  * PRODUCT HTTP TRANSPORT HELPERS (Checkpoint 7B.0).
@@ -323,6 +324,9 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 		"Statement reconciliation idempotency conflict",
 	CREDIT_CARD_STATEMENT_RECONCILIATION_OVERALLOCATED:
 		"Statement lines exceed the purchase amount",
+	EVENT_IN_FUTURE: "The event time is in the future",
+	MONEY_SET_ASIDE: "The money is set aside in the Midas account",
+	PEOPLE_SETTLEMENT_BEFORE_DEBT: "The repayment is older than its debt",
 	PEOPLE_INVALID_INPUT: "Invalid people request",
 	PEOPLE_NOT_FOUND: "Person not found",
 	PEOPLE_NOT_ACTIVE: "Person is not active",
@@ -511,6 +515,28 @@ export function sameOriginMutationGuard(): MiddlewareHandler<{
 		const origin = c.req.header("origin");
 		if (!origin || origin.trim() !== expectedOrigin) {
 			return c.json(errorEnvelope("INVALID_ORIGIN"), 403);
+		}
+		return next();
+	};
+}
+
+/** A phone clock may be a little fast; that is not a future event. */
+const CLOCK_ALLOWANCE_MS = 5 * 60_000;
+
+/**
+ * An amount that was received, spent, lent or paid back has happened. Its time
+ * cannot be later than the server clock. A repeated request stays accepted:
+ * the clock only moves forward.
+ */
+export function refuseFutureEvent(): MiddlewareHandler {
+	return async (c, next) => {
+		const body = await readJsonObject(c);
+		if (body.ok) {
+			const at = body.value.occurredAt ?? body.value.receivedAt;
+			const time = typeof at === "string" ? Date.parse(at) : Number.NaN;
+			if (time > getServerNow().getTime() + CLOCK_ALLOWANCE_MS) {
+				return c.json(errorEnvelope("EVENT_IN_FUTURE"), 400);
+			}
 		}
 		return next();
 	};

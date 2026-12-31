@@ -48,6 +48,11 @@ export function SettlementUndo({
 		<>
 			{open ? (
 				<fieldset disabled={write.locked} style={{ border: 0, padding: 0 }}>
+					<p>
+						Ödeme yalnız bu borç için geri alınır. Ödeme başka borçlara da
+						dağıtıldıysa onları ayrıca geri alın. Hedefe veya rezerve aktarılan
+						para yerinde kalır; gerekirse oradan geri çekin.
+					</p>
 					<label className="form-label">
 						Neden
 						<input

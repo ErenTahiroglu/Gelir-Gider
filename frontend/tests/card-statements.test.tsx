@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as creditCardsApi from "../src/api/credit-cards-api";
+import { ApiError } from "../src/api/errors";
 import * as manualExpensesApi from "../src/api/manual-expenses-api";
 import { StatementForm } from "../src/components/cards/statements/StatementForm";
 import { StatementPayModal } from "../src/components/cards/statements/StatementPayModal";
@@ -388,118 +389,126 @@ describe("F5 Card Statements & Payment Lifecycle", () => {
 		expect(typeof key).toBe("string");
 	});
 
-	it("requires non-Midas ASSET account for OUTSIDE_MIDAS payment and retains same key on retry", async () => {
-		const statement: creditCardsApi.CreditCardStatementItem = {
-			statementId: "stmt-outside",
-			cardId: "card-1",
-			cycleYear: 2026,
-			cycleMonth: 3,
-			status: "OPEN",
-			revisionNo: 1,
-			statementAmount: "1200.00",
-			statementDate: "2026-03-15",
-			dueDate: "2026-03-25",
-			reservePlacement: "OUTSIDE_MIDAS",
-			reserveAmount: "0.00",
-			reserveSatisfied: true,
-			note: null,
-		};
-
-		vi.spyOn(creditCardsApi, "fetchStatementReadiness").mockResolvedValue({
-			readiness: {
+	it.each([
+		[0, "NETWORK_ERROR"],
+		[500, "INTERNAL_ERROR"],
+	])(
+		"requires non-Midas ASSET account for OUTSIDE_MIDAS payment and retains same key on retry (%i %s)",
+		async (status, code) => {
+			const statement: creditCardsApi.CreditCardStatementItem = {
 				statementId: "stmt-outside",
 				cardId: "card-1",
+				cycleYear: 2026,
+				cycleMonth: 3,
+				status: "OPEN",
+				revisionNo: 1,
 				statementAmount: "1200.00",
-				cardLiabilityBalance: "2000.00",
+				statementDate: "2026-03-15",
+				dueDate: "2026-03-25",
 				reservePlacement: "OUTSIDE_MIDAS",
 				reserveAmount: "0.00",
-				liabilityCoverage: "READY",
-				liabilityAfterPayment: "800.00",
-			},
-		});
+				reserveSatisfied: true,
+				note: null,
+			};
 
-		vi.spyOn(creditCardsApi, "fetchMidasLiquidity").mockResolvedValue({
-			liquidity: {
-				midasAccountId: "midas-1",
-				ledgerAccountId: "asset-midas", // Excluded from outside assets!
-				currency: "TRY",
-				physicalBalance: "10000.00",
-				totalEarmarked: "0.00",
-				unallocatedBalance: "10000.00",
-				buckets: [],
-			},
-		});
-
-		vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
-			{
-				accountId: "asset-bank",
-				code: "USR_102_01",
-				name: "Vakıfbank Vadesiz",
-				accountType: "ASSET",
-				normalBalance: "DEBIT",
-				currency: "TRY",
-				balance: "10000.00",
-				archived: false,
-			},
-		]);
-
-		const mockPay = vi
-			.spyOn(creditCardsApi, "payCreditCardStatement")
-			.mockRejectedValueOnce(new TypeError("Failed to fetch")) // Uncertain network failure!
-			.mockResolvedValueOnce({
-				statementId: statement.statementId,
-				revisionId: "rev-mock",
-				revisionNo: statement.revisionNo + 1,
-				operation: "PAY",
-				status: "PAID",
-				idempotentReplay: false,
-				snapshot: {},
+			vi.spyOn(creditCardsApi, "fetchStatementReadiness").mockResolvedValue({
+				readiness: {
+					statementId: "stmt-outside",
+					cardId: "card-1",
+					statementAmount: "1200.00",
+					cardLiabilityBalance: "2000.00",
+					reservePlacement: "OUTSIDE_MIDAS",
+					reserveAmount: "0.00",
+					liabilityCoverage: "READY",
+					liabilityAfterPayment: "800.00",
+				},
 			});
 
-		render(
-			<StatementPayModal
-				cardId="card-1"
-				statement={statement}
-				isOpen={true}
-				onClose={vi.fn()}
-				onSuccess={vi.fn()}
-			/>,
-			{ wrapper: createWrapper() },
-		);
+			vi.spyOn(creditCardsApi, "fetchMidasLiquidity").mockResolvedValue({
+				liquidity: {
+					midasAccountId: "midas-1",
+					ledgerAccountId: "asset-midas", // Excluded from outside assets!
+					currency: "TRY",
+					physicalBalance: "10000.00",
+					totalEarmarked: "0.00",
+					unallocatedBalance: "10000.00",
+					buckets: [],
+				},
+			});
 
-		await waitFor(() => {
-			expect(screen.getByLabelText(/Ödeme Kaynağı Hesap/i)).toBeInTheDocument();
-		});
+			vi.spyOn(manualExpensesApi, "fetchAllLedgerAccounts").mockResolvedValue([
+				{
+					accountId: "asset-bank",
+					code: "USR_102_01",
+					name: "Vakıfbank Vadesiz",
+					accountType: "ASSET",
+					normalBalance: "DEBIT",
+					currency: "TRY",
+					balance: "10000.00",
+					archived: false,
+				},
+			]);
 
-		fireEvent.change(screen.getByLabelText(/Ödeme Kaynağı Hesap/i), {
-			target: { value: "asset-bank" },
-		});
+			const mockPay = vi
+				.spyOn(creditCardsApi, "payCreditCardStatement")
+				.mockRejectedValueOnce(new ApiError({ status, code, message: "x" })) // Uncertain network failure!
+				.mockResolvedValueOnce({
+					statementId: statement.statementId,
+					revisionId: "rev-mock",
+					revisionNo: statement.revisionNo + 1,
+					operation: "PAY",
+					status: "PAID",
+					idempotentReplay: false,
+					snapshot: {},
+				});
 
-		fireEvent.click(screen.getByTestId("confirm-statement-pay-button"));
+			render(
+				<StatementPayModal
+					cardId="card-1"
+					statement={statement}
+					isOpen={true}
+					onClose={vi.fn()}
+					onSuccess={vi.fn()}
+				/>,
+				{ wrapper: createWrapper() },
+			);
 
-		// Network failure -> shows retry button with explanation
-		await waitFor(() => {
-			expect(
-				screen.getByText(/Ödemenin tamamlanıp tamamlanmadığı doğrulanamadı/i),
-			).toBeInTheDocument();
-		});
+			await waitFor(() => {
+				expect(
+					screen.getByLabelText(/Ödeme Kaynağı Hesap/i),
+				).toBeInTheDocument();
+			});
 
-		const retryBtn = screen.getByRole("button", { name: /Tekrar Dene/i });
-		expect(retryBtn).toBeInTheDocument();
+			fireEvent.change(screen.getByLabelText(/Ödeme Kaynağı Hesap/i), {
+				target: { value: "asset-bank" },
+			});
 
-		// Retry payment
-		fireEvent.click(retryBtn);
+			fireEvent.click(screen.getByTestId("confirm-statement-pay-button"));
 
-		await waitFor(() => {
-			expect(mockPay).toHaveBeenCalledTimes(2);
-		});
+			// Network failure -> shows retry button with explanation
+			await waitFor(() => {
+				expect(
+					screen.getByText(/Ödemenin tamamlanıp tamamlanmadığı doğrulanamadı/i),
+				).toBeInTheDocument();
+			});
 
-		// Both calls must have the EXACT SAME Idempotency-Key!
-		const firstKey = mockPay.mock.calls[0]?.[3];
-		const secondKey = mockPay.mock.calls[1]?.[3];
-		expect(firstKey).toBe(secondKey);
-		expect(mockPay.mock.calls[1]?.[2]).toEqual(mockPay.mock.calls[0]?.[2]);
-	});
+			const retryBtn = screen.getByRole("button", { name: /Tekrar Dene/i });
+			expect(retryBtn).toBeInTheDocument();
+
+			// Retry payment
+			fireEvent.click(retryBtn);
+
+			await waitFor(() => {
+				expect(mockPay).toHaveBeenCalledTimes(2);
+			});
+
+			// Both calls must have the EXACT SAME Idempotency-Key!
+			const firstKey = mockPay.mock.calls[0]?.[3];
+			const secondKey = mockPay.mock.calls[1]?.[3];
+			expect(firstKey).toBe(secondKey);
+			expect(mockPay.mock.calls[1]?.[2]).toEqual(mockPay.mock.calls[0]?.[2]);
+		},
+	);
 
 	it("reopens a paid statement with reversal lifecycle and natural copy", async () => {
 		const paidStatement: creditCardsApi.CreditCardStatementItem = {
