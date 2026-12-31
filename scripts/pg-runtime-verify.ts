@@ -248,16 +248,18 @@ async function applyChain(db: PGlite, upTo: number) {
 		readFileSync(path.join(migDir, "meta/_journal.json"), "utf8"),
 	) as { entries: { idx: number; tag: string }[] };
 	for (const entry of journal.entries) {
-		// The income services read the context table (0083) at any phase.
+		// The income services read the context table (0083, 0093) at any phase.
 		// A statement payment reads the report marks (0090) at any late phase, and
-		// the Midas balance reads the family money (0092, built on 0081 and 0091).
+		// the Midas balance reads the family money (0092) and what that table is built on.
 		const needed =
 			(entry.tag === "0083_financial_context" && upTo >= 14) ||
 			([
+				"0077_yielding_sphinx",
 				"0081_family_funded_consumption",
 				"0090_budget_v3_reports",
 				"0091_budget_v3_report_versions",
 				"0092_family_money",
+				"0093_context_place_currency_reserve",
 			].includes(entry.tag) &&
 				upTo >= 74);
 		if (entry.idx > upTo && !needed) continue;
@@ -20932,7 +20934,7 @@ async function resolverRuntime7B9R1R5(): Promise<void> {
 		);
 		// Mark sub1 as already delivered (SUCCESS) for evtId
 		await pg.query(
-			"insert into notification_events (id, user_id, notification_type, subject_id, scheduled_local_date, scheduled_for, payload, created_at) values ($1, $2, 'CREDIT_CARD_DUE', gen_random_uuid(), '2026-09-21', now(), '{}', now())",
+			"insert into notification_events (id, user_id, notification_type, subject_id, scheduled_local_date, scheduled_for, payload, created_at, dedupe_key) values ($1, $2, 'CREDIT_CARD_DUE', gen_random_uuid(), '2026-09-21', now(), '{}', now(), 'CC_DUE:' || gen_random_uuid()::text)",
 			[evtId, USER_R1R5],
 		);
 		await pg.query(
@@ -21574,7 +21576,7 @@ async function resolverRuntime7B9R1R6() {
 			await pg.query("SET session_replication_role = replica");
 			await pg.query("INSERT INTO users (id, display_name, currency, timezone, auth_initialized_at) VALUES ($1, 'User M05', 'TRY', 'Europe/Istanbul', now())", [USER_M05]);
 			await pg.query(
-				"INSERT INTO notification_events (id, user_id, notification_type, subject_id, scheduled_local_date, scheduled_for, payload, created_at) VALUES ($1, $2, 'CREDIT_CARD_DUE', gen_random_uuid(), '2026-09-21', now(), '{}', now())",
+				"INSERT INTO notification_events (id, user_id, notification_type, subject_id, scheduled_local_date, scheduled_for, payload, created_at, dedupe_key) VALUES ($1, $2, 'CREDIT_CARD_DUE', gen_random_uuid(), '2026-09-21', now(), '{}', now(), 'CC_DUE:' || gen_random_uuid()::text)",
 				[EVT_M05, USER_M05]
 			);
 
@@ -21691,44 +21693,57 @@ async function migration0079Runtime() {
 
 const probed = await probe();
 console.log(probed ? "\nPROBE: PASS\n" : "\nPROBE: FAIL (aborting runtime phase)\n");
+// Each phase opens its own database. --part=1/4 runs every fourth phase, so
+// four processes together run all of them; without it one process runs all.
+const phases = [
+	runtime,
+	resolverRuntime,
+	resolverRuntime4A,
+	resolverRuntime4A1,
+	resolverRuntime4B,
+	resolverRuntime4B2,
+	resolverRuntime4B3,
+	resolverRuntime4C,
+	resolverRuntime5,
+	resolverRuntime5A,
+	resolverRuntime5B,
+	resolverRuntime5B1,
+	resolverRuntime6A,
+	resolverRuntime6B,
+	resolverRuntime6C,
+	resolverRuntime6C1,
+	resolverRuntime6C2,
+	resolverRuntime6D,
+	resolverRuntime7A,
+	resolverRuntime7B1,
+	resolverRuntime7B2,
+	resolverRuntime7B2R1,
+	resolverRuntime7B2R2,
+	resolverRuntime7B3,
+	resolverRuntime7B3R1,
+	resolverRuntime7B3R2,
+	resolverRuntime7B4,
+	resolverRuntime7B5,
+	resolverRuntime7B6,
+	resolverRuntime7B7,
+	resolverRuntime7B8,
+	resolverRuntime7B8R1,
+	resolverRuntime7B9R1R2,
+	resolverRuntime7B9R1R5,
+	resolverRuntime7B9R1R6,
+	migration0079Runtime,
+];
+const [part, parts] = (
+	process.argv.find((arg) => arg.startsWith("--part="))?.slice(7) ?? "1/1"
+)
+	.split("/")
+	.map(Number) as [number, number];
+if (!(part >= 1 && part <= parts)) throw new Error("--part=i/n needs 1 <= i <= n");
 if (probed) {
-	await runtime();
-	await resolverRuntime();
-	await resolverRuntime4A();
-	await resolverRuntime4A1();
-	await resolverRuntime4B();
-	await resolverRuntime4B2();
-	await resolverRuntime4B3();
-	await resolverRuntime4C();
-	await resolverRuntime5();
-	await resolverRuntime5A();
-	await resolverRuntime5B();
-	await resolverRuntime5B1();
-	await resolverRuntime6A();
-	await resolverRuntime6B();
-	await resolverRuntime6C();
-	await resolverRuntime6C1();
-	await resolverRuntime6C2();
-	await resolverRuntime6D();
-	await resolverRuntime7A();
-	await resolverRuntime7B1();
-	await resolverRuntime7B2();
-	await resolverRuntime7B2R1();
-	await resolverRuntime7B2R2();
-	await resolverRuntime7B3();
-	await resolverRuntime7B3R1();
-	await resolverRuntime7B3R2();
-	await resolverRuntime7B4();
-	await resolverRuntime7B5();
-	await resolverRuntime7B6();
-	await resolverRuntime7B7();
-	await resolverRuntime7B8();
-	await resolverRuntime7B8R1();
-	await resolverRuntime7B9R1R2();
-	await resolverRuntime7B9R1R5();
-	await resolverRuntime7B9R1R6();
-	await migration0079Runtime();
+	for (const [i, phase] of phases.entries()) {
+		if (i % parts === part - 1) await phase();
+	}
 }
 console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail === 0 ? 0 : 1);
+process.exit(probed && fail === 0 ? 0 : 1);
 
