@@ -23,6 +23,7 @@ import { formatMoneyToTry } from "../../lib/money";
 import { BudgetSetupCard } from "./BudgetSetupCard";
 import { MidasSetupCard } from "./MidasSetupCard";
 import { MidasTransferHistory } from "./MidasTransferHistory";
+import { OwnMoneyCard } from "./OwnMoneyCard";
 import { ReserveTransferModal } from "./ReserveTransferModal";
 
 export function MidasPage() {
@@ -125,6 +126,7 @@ export function MidasPage() {
 				</div>
 				<MidasSetupCard onSetupSuccess={() => void refetch()} />
 				<BudgetSetupCard midasAccountId={null} hasEmergencyBucket={false} />
+				<OwnMoneyCard />
 			</div>
 		);
 	}
@@ -518,6 +520,8 @@ export function MidasPage() {
 					buckets={liquidity.buckets}
 				/>
 			</div>
+
+			<OwnMoneyCard />
 
 			{/* Reserve Transfer Modal */}
 			{activeModalBucket && (

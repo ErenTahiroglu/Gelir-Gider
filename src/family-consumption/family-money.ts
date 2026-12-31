@@ -16,6 +16,7 @@ import { ensureDeterministicLedgerAccountInTransaction } from "../ledger/account
 import { parsePositiveMoneyString } from "../ledger/money";
 import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
 import { currentRevisions } from "../lib/current-revisions";
+import { orMidasShort } from "../midas/short";
 import {
 	createCanonicalTransactionWithLedgerInTransaction,
 	voidCanonicalTransactionWithLedgerInTransaction,
@@ -248,19 +249,8 @@ async function post(
 	return transactionId;
 }
 
-/** The database keeps the pools of the Midas account covered (0021). */
-async function orShort<T>(work: () => Promise<T>) {
-	try {
-		return await work();
-	} catch (err) {
-		for (let e = err; e instanceof Error; e = e.cause) {
-			if (e.message.includes("Midas cross-ledger solvency violation")) {
-				throw conflict("FAMILY_MONEY_ACCOUNT_SHORT");
-			}
-		}
-		throw err;
-	}
-}
+const orShort = <T>(work: () => Promise<T>) =>
+	orMidasShort(work, () => conflict("FAMILY_MONEY_ACCOUNT_SHORT"));
 
 function assertKey(key: string) {
 	if (!key.trim() || key.length > 128) throw invalid();

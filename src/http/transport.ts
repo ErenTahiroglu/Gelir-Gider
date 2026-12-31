@@ -211,6 +211,16 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_FUTURE_DATE: "The purchase date is in the future",
 	FAMILY_CONSUMPTION_HAS_REPAYMENTS:
 		"The purchase must cover what was already repaid",
+	OWN_MONEY_INVALID_INPUT: "Invalid own money request",
+	OWN_MONEY_NOT_FOUND: "Entry not found",
+	OWN_MONEY_ALREADY_OPENED: "The account already has an opening balance",
+	OWN_MONEY_RECORDS_BEFORE_OPENING:
+		"The account has records before the day of the opening balance",
+	OWN_MONEY_ACCOUNT_SHORT:
+		"The free balance of the account is less than the amount",
+	OWN_MONEY_ALREADY_VOID: "The entry is already withdrawn",
+	OWN_MONEY_REVISION_CONFLICT: "The entry revision is stale",
+	OWN_MONEY_IDEMPOTENCY_CONFLICT: "Idempotency key was used with other data",
 	FAMILY_MONEY_INVALID_INPUT: "Invalid family money request",
 	FAMILY_MONEY_NOT_FOUND: "Family money entry or purchase not found",
 	FAMILY_MONEY_EXCEEDS_PURCHASE: "More than the open part of the purchase",

@@ -31,6 +31,19 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	FAMILY_CONSUMPTION_FUTURE_DATE: "Harcama tarihi gelecekte olamaz.",
 	FAMILY_CONSUMPTION_HAS_REPAYMENTS:
 		"Bu harcama için geri ödeme kaydı var. Önce onu geri alın.",
+	OWN_MONEY_INVALID_INPUT: "Hesap kaydı bilgileri geçersiz.",
+	OWN_MONEY_NOT_FOUND: "Kayıt bulunamadı.",
+	OWN_MONEY_ALREADY_OPENED:
+		"Bu hesabın açılış bakiyesi zaten var. Değiştirmek için önce onu geri alın.",
+	OWN_MONEY_RECORDS_BEFORE_OPENING:
+		"Bu hesapta seçtiğiniz günden önce kayıt var. Daha eski bir gün seçin.",
+	OWN_MONEY_ACCOUNT_SHORT:
+		"Hesaptaki serbest bakiye yetmiyor; paranın bir kısmı ayrılmış durumda.",
+	OWN_MONEY_ALREADY_VOID: "Bu kayıt zaten geri alınmış.",
+	OWN_MONEY_REVISION_CONFLICT:
+		"Kayıt başka bir yerde değişmiş. Listeyi yenileyip tekrar deneyin.",
+	OWN_MONEY_IDEMPOTENCY_CONFLICT:
+		"Bu istek farklı bilgilerle daha önce gönderildi. Sayfayı yenileyin.",
 	FAMILY_MONEY_INVALID_INPUT: "Geri ödeme bilgileri geçersiz.",
 	FAMILY_MONEY_NOT_FOUND: "Kayıt bulunamadı.",
 	FAMILY_MONEY_EXCEEDS_PURCHASE: "Tutar, harcamanın kalanından fazla.",

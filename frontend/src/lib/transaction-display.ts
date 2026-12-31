@@ -38,12 +38,16 @@ const KNOWN_KIND_LABELS: Record<string, string> = {
 	CREDIT_CARD_REFUND: "İade",
 	BANK_TRANSFER: "Banka Transferi",
 	SALARY_INCOME: "Maaş Geliri",
+	ACCOUNT_OPENING_BALANCE: "Kendi hesabım",
+	OWN_ACCOUNT_TRANSFER: "Kendi hesabım",
 	FAMILY_MONEY_RECEIVED: "Aile parası",
 	FAMILY_MONEY_HANDED_OVER: "Aile parası",
 };
 
 /** A direction in words: this money is neither income nor expense. */
 const KNOWN_KIND_TITLES: Record<string, string> = {
+	ACCOUNT_OPENING_BALANCE: "Açılış bakiyesi",
+	OWN_ACCOUNT_TRANSFER: "Hesaplarım arası aktarma",
 	FAMILY_MONEY_RECEIVED: "Aileye ait geri ödeme (geldi)",
 	FAMILY_MONEY_HANDED_OVER: "Aileye ait para (verildi)",
 };

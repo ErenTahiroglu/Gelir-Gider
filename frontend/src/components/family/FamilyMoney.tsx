@@ -2,17 +2,16 @@
  * Money that belongs to the family (DEC-3P): what another person pays back
  * for a purchase of the family, and what the owner passes on.
  */
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
 	type FamilyMoneyEntry,
 	recordFamilyMoney,
 	voidFamilyMoney,
 } from "../../api/family-api";
-import { fetchAllLedgerAccounts } from "../../api/manual-expenses-api";
 import { getIstanbulCalendarDate } from "../../lib/istanbul-date";
 import { formatMoneyToTry, normalizeTurkishMoneyInput } from "../../lib/money";
 import type { useExclusiveWrite } from "../../lib/use-exclusive-write";
+import { MoneyAccountSelect } from "../common/MoneyAccountSelect";
 
 type Write = ReturnType<typeof useExclusiveWrite>;
 
@@ -24,48 +23,6 @@ export interface MoneyTarget {
 }
 
 const today = () => getIstanbulCalendarDate().dateString;
-
-function AccountSelect({
-	id,
-	label,
-	value,
-	onChange,
-}: {
-	id: string;
-	label: string;
-	value: string;
-	onChange: (value: string) => void;
-}) {
-	const accounts = useQuery({
-		queryKey: ["ledger-accounts", "all"],
-		queryFn: () => fetchAllLedgerAccounts(),
-	});
-	return (
-		<div className="form-group">
-			<label className="form-label" htmlFor={id}>
-				{label}
-			</label>
-			<select
-				id={id}
-				className="form-input"
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-			>
-				<option value="">Seçin</option>
-				{accounts.data
-					?.filter(
-						(a) => a.accountType === "ASSET" && a.code.startsWith("USR_"),
-					)
-					.map((a) => (
-						<option key={a.accountId} value={a.accountId}>
-							{a.name}
-						</option>
-					))}
-			</select>
-			{accounts.isError && <p role="alert">Hesaplar yüklenemedi.</p>}
-		</div>
-	);
-}
 
 /** Day and amount, the same for both kinds. */
 function useDayAndAmount(amount: string) {
@@ -160,7 +117,7 @@ export function RepaymentForm({
 					</select>
 				</div>
 				{route === "VIA_OWNER" && (
-					<AccountSelect
+					<MoneyAccountSelect
 						id="repay-account"
 						label="Hangi hesaba geldi"
 						value={accountId}
@@ -214,7 +171,7 @@ function HandoverForm({
 		<form onSubmit={submit} noValidate>
 			<fieldset disabled={write.locked} style={{ border: 0, padding: 0 }}>
 				{fields("handover", "Verdiğim tarih", "Verdiğim tutar (TL)")}
-				<AccountSelect
+				<MoneyAccountSelect
 					id="handover-account"
 					label="Hangi hesaptan verildi"
 					value={accountId}
