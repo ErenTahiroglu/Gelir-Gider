@@ -2,7 +2,7 @@ import type { Database, DatabaseTransaction } from "../db/client";
 import { LedgerError } from "../ledger/errors";
 import { MidasError } from "../midas/errors";
 import { isMidasShort } from "../midas/short";
-import { isHeldByRefund, refundsOf } from "../refunds/read";
+import { isHeldByRefund, refundedInto, refundsOf } from "../refunds/read";
 import { CanonicalTransactionError } from "../transactions/errors";
 import { CreditCardError } from "./errors";
 
@@ -11,6 +11,22 @@ const heldByRefund = () =>
 		"PURCHASE_HAS_REFUND",
 		"A refund was made from this record",
 	);
+
+/** A card is in credit only by what was refunded to it (0098). */
+export async function assertDebtCanBe(
+	tx: DatabaseTransaction,
+	userId: string,
+	liabilityAccountId: string,
+	cents: bigint,
+) {
+	if (cents >= 0n) return;
+	if (cents < -refundedInto(await refundsOf(tx, userId), liabilityAccountId)) {
+		throw new CreditCardError(
+			"CREDIT_CARD_LIABILITY_SHORTFALL",
+			"The card debt would be lower than what was paid and not refunded",
+		);
+	}
+}
 
 /** The database refuses this too (0098); here the owner gets the real reason. */
 export async function assertNotRefunded(

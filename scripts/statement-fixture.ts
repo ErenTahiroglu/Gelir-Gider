@@ -8,6 +8,7 @@
  * How to check the result: docs/BANK_DOCUMENT_FIXTURES.md
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { readPdf } from "../frontend/src/lib/pdf-text";
 import { checkFixture, readsBack, toFixture } from "./helpers/statement-fixture";
@@ -37,7 +38,7 @@ if (!from || !to || process.argv.length !== 4) {
 	stop("Use: statement-fixture.ts <document.pdf> <fixture.json>");
 } else if (from === "--sample") {
 	write(to, syntheticPdf(SAMPLE));
-	console.log(`${to}: an invented statement, to try this command with.`);
+	console.log(`${basename(to)}: an invented statement, to try this command with.`);
 } else {
 	if (!existsSync(from)) stop("The PDF was not found.");
 	const read = await readPdf(pdfjs, new Uint8Array(file(() => readFileSync(from))));
@@ -56,7 +57,7 @@ if (!from || !to || process.argv.length !== 4) {
 				.join(",\n")}\n]}\n`,
 		);
 		console.log(
-			`${to}: ${read.pages} pages, ${fixture.lines.length} lines, ${
+			`${basename(to)}: ${read.pages} pages, ${fixture.lines.length} lines, ${
 				"rows" in fixture.original
 					? `${fixture.original.rows} movements were read from the original`
 					: `the table was not read (${fixture.original.error})`

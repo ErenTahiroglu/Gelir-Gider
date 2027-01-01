@@ -18,6 +18,7 @@ import {
 	createProductLedgerAccount,
 	renameMoneyAccount,
 } from "../src/ledger/product-accounts.ts";
+import { ensurePeopleOverpaymentIncomeSourceInTransaction } from "../src/people/ledger-provisioning.ts";
 import { createManualExpense } from "../src/manual-expenses/service.ts";
 import { recordOwnMoney } from "../src/own-money/service.ts";
 import {
@@ -132,6 +133,26 @@ eq(
 	).accounts.some((a) => a.accountId === bank),
 	false,
 	"and leaves the lists",
+);
+
+const wallet = await account("WALLET", "ASSET");
+await account("SECOND", "ASSET");
+eq(
+	await codeOf(() =>
+		renameMoneyAccount({ db, userId, accountId: wallet, name: "second" }),
+	),
+	"LEDGER_ACCOUNT_CODE_CONFLICT",
+	"an account does not take the name of another open account",
+);
+await renameMoneyAccount({ db, userId, accountId: wallet, name: "Purse" });
+const open = (code: string, name: string) =>
+	codeOf(() =>
+		createProductLedgerAccount({ db, userId, code, name, accountType: "ASSET" }),
+	);
+eq(
+	[await open("PURSE", "Purse"), await open("WALLET", "WALLET")],
+	["LEDGER_ACCOUNT_CODE_CONFLICT", "LEDGER_ACCOUNT_CODE_CONFLICT"],
+	"nor does a new account, and a first name stays taken",
 );
 
 if (REAL) {
@@ -267,6 +288,31 @@ eq(
 	"an archived source is not corrected",
 );
 eq((await history())?.length, 1, "archiving is not a correction");
+
+const { incomeSourceId: internal } = await db.transaction((tx) =>
+	ensurePeopleOverpaymentIncomeSourceInTransaction(tx, userId),
+);
+eq(
+	[
+		await codeOf(() => archiveIncomeSource({ db, userId, sourceId: internal })),
+		await codeOf(() =>
+			correctIncomeSource({
+				db,
+				userId,
+				sourceId: internal,
+				name: "x",
+				expectedMonthlyAmount: null,
+			}),
+		),
+		await codeOf(() =>
+			pg.query("update income_sources set archived_at = now() where id = $1", [
+				internal,
+			]),
+		),
+	],
+	["INCOME_SOURCE_IN_USE", "INCOME_SOURCE_IN_USE", "P0001"],
+	"the source that the app uses for overpayments stays as it is",
+);
 
 console.log("Spending categories");
 const before = (await listSpendingCategories(db, userId)).length;

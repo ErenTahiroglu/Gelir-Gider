@@ -397,7 +397,19 @@ async function lockPurchase(
 	userId: string,
 	fields: RefundFields,
 ) {
-	if (fields.purchaseKind !== "CARD") return;
+	if (fields.purchaseKind !== "CARD") {
+		await tx
+			.select({ id: canonicalTransactions.id })
+			.from(canonicalTransactions)
+			.where(
+				and(
+					eq(canonicalTransactions.id, fields.purchaseId),
+					eq(canonicalTransactions.userId, userId),
+				),
+			)
+			.for("update");
+		return;
+	}
 	const [event] = await tx
 		.select({ cardId: creditCardLiabilityEvents.creditCardId })
 		.from(creditCardLiabilityEvents)
@@ -624,6 +636,12 @@ export async function voidRefund(
 		}
 		const refund = row.payload as unknown as RefundPayload;
 		await lockPurchase(tx, userId, refund);
+		if (
+			refund.accountId &&
+			!(await areMoneyAccounts(tx, userId, [refund.accountId]))
+		) {
+			throw new RefundError("REFUND_ACCOUNT_INVALID");
+		}
 		const cancel = {
 			tx,
 			userId,
@@ -641,24 +659,25 @@ export async function voidRefund(
 		if (posted === 0n) await voidCanonicalTransactionInTransaction(cancel);
 		else await voidCanonicalTransactionWithLedgerInTransaction(cancel);
 		for (const person of refund.people) {
-			const part = {
+			// Both records can exist: each undo is a request of its own.
+			const undo = async (part: string) => ({
 				db: within(tx),
 				userId,
 				expectedRevisionNo: 1,
 				idempotencyKey: await computeSha256Hex(
-					`${userId}:${key}:${person.personId}:undo`,
+					`${userId}:${key}:${person.personId}:undo-${part}`,
 				),
-			};
+			});
 			if (person.settlementId) {
 				await voidPersonSettlement({
-					...part,
+					...(await undo("settled")),
 					settlementId: person.settlementId,
 					reason: "İade geri alındı",
 				});
 			}
 			if (person.owedObligationId) {
 				await voidPersonObligation({
-					...part,
+					...(await undo("owed")),
 					obligationId: person.owedObligationId,
 				});
 			}

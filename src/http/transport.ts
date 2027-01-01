@@ -190,6 +190,7 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	INCOME_INVALID_INPUT: "Invalid income request",
 	INCOME_SOURCE_NOT_FOUND: "Income source not found",
 	INCOME_SOURCE_ARCHIVED: "Income source is archived",
+	INCOME_SOURCE_IN_USE: "The app uses this income source itself",
 	INCOME_SOURCE_CODE_CONFLICT: "Income source code conflict",
 	INCOME_LEDGER_ACCOUNT_INVALID: "Invalid ledger account for income source",
 	INCOME_DESTINATION_ACCOUNT_INVALID:

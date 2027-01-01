@@ -77,6 +77,7 @@ export async function getAlertSettingsView(db: Database, userId: string) {
 			id: ledgerAccounts.id,
 			code: ledgerAccounts.code,
 			name: ledgerAccounts.name,
+			archivedAt: ledgerAccounts.archivedAt,
 		})
 		.from(ledgerAccounts)
 		.where(
@@ -100,7 +101,10 @@ export async function getAlertSettingsView(db: Database, userId: string) {
 		accounts: own
 			.filter(
 				(a) =>
-					a.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX) && !midas.has(a.id),
+					a.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX) &&
+					!midas.has(a.id) &&
+					// A marked one stays in the list, so the mark can be taken away.
+					(!a.archivedAt || settings.liquidAccountIds.includes(a.id)),
 			)
 			.map(({ id, name }) => ({ id, name })),
 	};

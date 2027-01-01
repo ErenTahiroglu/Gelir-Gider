@@ -36,8 +36,8 @@ export type StatementError =
 
 export type StatementResult =
 	/**
-	 * `skipped` are lines with money that are not movements, `quiet` the pages
-	 * (from 1) without a movement; both are to be shown.
+	 * `skipped` are lines of the table, and lines with money, that are not
+	 * movements; `quiet` the pages (from 1) without one. Both are to be shown.
 	 */
 	| { rows: StatementRow[]; skipped: string[]; quiet: number[] }
 	/** `line` counts from 1; null when the whole document is meant. */
@@ -74,6 +74,7 @@ const HARMLESS =
 /** Lines without a day that are not movements. */
 const NOT_A_ROW =
 	/^(genel |ara |sayfa )?toplam|^devreden|^devir( |$)|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
+const PAGE_NUMBER = /^sayfa( no)?:? ?\d+( ?\/ ?\d+)?$/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
 	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu?))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( bor[çc]| tutar)?$/;
@@ -194,6 +195,8 @@ export function readStatementTable(
 	let open: { row: (typeof rows)[number]; x: number } | null = null;
 	/** Above the titles of a page stand its header and its letterhead. */
 	let inTable = false;
+	/** A text between the titles of a page and its first movement. */
+	let loneText = 0;
 
 	for (const [index, raw] of lines.entries()) {
 		const line = index + 1;
@@ -214,6 +217,7 @@ export function readStatementTable(
 			columns = titles;
 			open = null;
 			inTable = true;
+			loneText = 0;
 			continue;
 		}
 		if (!columns) {
@@ -253,6 +257,10 @@ export function readStatementTable(
 		);
 		const date = isoDate(clean(at.date ?? ""));
 		if (!date) {
+			if (PAGE_NUMBER.test(fold(whole))) {
+				open = null;
+				continue;
+			}
 			if (
 				NOT_A_ROW.test(fold(first.text)) ||
 				NOT_A_ROW.test(fold(at.text ?? ""))
@@ -280,16 +288,23 @@ export function readStatementTable(
 				open.row.description += ` ${clean(at.text)}`;
 			} else {
 				open = null;
-				if (LOOKS_LIKE_MONEY.test(whole)) skipped.push(whole);
+				const text = at.text !== undefined && Object.keys(at).length === 1;
+				if (inTable && text && rows.length === rowsBefore) loneText ||= line;
+				if (inTable || text || LOOKS_LIKE_MONEY.test(whole)) {
+					skipped.push(whole);
+				}
 			}
 			continue;
 		}
 		inTable = true;
-		if (CARRIED_OVER.test(fold(at.text ?? ""))) {
+		if (CARRIED_OVER.test(fold(at.text ?? "").replace(/ ?:$/, ""))) {
 			skipped.push(whole);
 			open = null;
 			continue;
 		}
+		// Its description stands around the day, so each line can be of another row.
+		if (loneText) return { error: "LINE_UNREADABLE", line: loneText };
+		if (at.text === undefined) return { error: "LINE_UNREADABLE", line };
 		// It can say which way the money went, or that it is a part.
 		if (unknown) return { error: "UNKNOWN_COLUMN", line };
 		const value = moneyOf(money[0] ?? "");

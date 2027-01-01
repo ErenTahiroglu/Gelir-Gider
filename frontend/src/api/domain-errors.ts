@@ -61,7 +61,7 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	REFUND_SPLIT_UNRESOLVED:
 		"Harcamanın paylaşımı okunamadı. Önce paylaşımı düzeltin.",
 	REFUND_PERSON_ARCHIVED:
-		"Paylaşımdaki bir kişi arşivde, hesabı değişemez. Payları kendiniz yazın ve onun payını boş bırakın.",
+		"Paylaşımdaki bir kişi arşivde, hesabı değişemez. Yeni iadede payları kendiniz yazın ve onun payını boş bırakın; onun payı olan bir iade geri alınamaz.",
 	REFUND_SHARE_ALREADY_PAID:
 		"Bu iadeden doğan borcunuz kişiye ödenmiş. Önce o ödemeyi geri alın.",
 	REFUND_ACCOUNT_SHORT:
@@ -267,6 +267,8 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	INCOME_SOURCE_NOT_FOUND: "Gelir kaynağı bulunamadı.",
 	INCOME_SOURCE_ARCHIVED:
 		"Bu gelir kaynağı arşivlenmiş ve üzerinde işlem yapılamaz.",
+	INCOME_SOURCE_IN_USE:
+		"Bu kaynağı uygulama kullanıyor; değiştirilemez ve arşivlenemez.",
 	INCOME_SOURCE_CODE_CONFLICT:
 		"Bu adla bir gelir kaynağı zaten var (arşivde olabilir). Başka bir ad yazın.",
 	INCOME_LEDGER_ACCOUNT_INVALID:
@@ -359,7 +361,7 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 
 	// Ledger
 	LEDGER_ACCOUNT_CODE_CONFLICT:
-		"Bu adla bir hesap zaten var. Başka bir ad yazın.",
+		"Bu ad daha önce kullanıldı (adı değişmiş veya arşivde olabilir). Başka bir ad yazın.",
 	LEDGER_ACCOUNT_HAS_BALANCE:
 		"Bu hesapta para var. Önce parayı başka bir hesaba aktarın, sonra arşivleyin.",
 	LEDGER_ACCOUNT_IN_USE:

@@ -207,6 +207,60 @@ describe("a statement table of any bank", () => {
 		]);
 	});
 
+	it("refuses a description that stands above or around its day", () => {
+		const middle = (day: string, value: string) =>
+			line([10, `${day}.01.2090`], amount(value));
+		const text = (value: string) => line([100, value]);
+		expect(
+			errorOf([
+				HEAD,
+				text("TEKNO MAĞAZA"),
+				middle("05", "500,00"),
+				text("TAKSİT 3/6"),
+			]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+		// Three lines: the first one would go to the movement before.
+		expect(
+			errorOf([
+				HEAD,
+				text("TAKSİT 3/6"),
+				line([10, "05.01.2090"], [100, "TEKNO MAĞAZA"], amount("500,00")),
+				text("İSTANBUL"),
+			]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+		expect(
+			errorOf([
+				HEAD,
+				line([10, "05.01.2090"], [100, "A"], amount("10,00")),
+				middle("06", "500,00"),
+			]),
+		).toEqual(["LINE_UNREADABLE", 3]);
+		// The page ended inside the description.
+		const first = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
+		const last = line([10, "06.01.2090"], [100, "KAFE"], amount("40,00"));
+		expect(errorOf([HEAD, first, [], HEAD, text("TAKSİT 3/6"), last])).toEqual([
+			"LINE_UNREADABLE",
+			5,
+		]);
+	});
+
+	it("shows a text line that it did not join to a movement", () => {
+		const good = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
+		for (const lines of [
+			[HEAD, good, line([104, "TAKSİT 3/6"])],
+			[HEAD, good, line([10, "TAKSİT 3/6"])],
+			[HEAD, good, [], line([100, "TAKSİT 3/6"])],
+		]) {
+			expect(readStatementTable(lines)).toMatchObject({
+				rows: [{ description: "TEKNO" }],
+				skipped: ["TAKSİT 3/6"],
+			});
+		}
+		expect(
+			readStatementTable([HEAD, good, line([100, "Sayfa 1/2"])]),
+		).toMatchObject({ rows: [{ description: "TEKNO" }] });
+	});
+
 	it("shows what it did not count as a movement", () => {
 		const read = readStatementTable([
 			HEAD,
@@ -232,10 +286,11 @@ describe("a statement table of any bank", () => {
 			line([10, "05.01.2090"], [100, "A"], amount("250,00")),
 			line([10, "31.01.2090"], [100, "TOPLAM BORC"], amount("250,00")),
 			line([10, "31.01.2090"], [100, "GENEL TOPLAM"], amount("5.250,00")),
+			line([10, "31.01.2090"], [100, "GENEL TOPLAM BORÇ:"], amount("1,00")),
 		]);
 		expect(read).toMatchObject({
 			rows: [{ description: "A" }],
-			skipped: [{}, {}, {}, {}, {}, {}, {}, {}],
+			skipped: [{}, {}, {}, {}, {}, {}, {}, {}, {}],
 		});
 	});
 

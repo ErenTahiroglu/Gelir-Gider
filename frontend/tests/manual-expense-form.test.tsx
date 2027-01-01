@@ -651,4 +651,45 @@ describe("Manual Expense Form Component — Create, Edit & OCC", () => {
 			screen.queryByTestId("success-category-warning-card"),
 		).not.toBeInTheDocument();
 	});
+
+	it("still shows the category of an expense after that category was archived", async () => {
+		const reply = (body: unknown) =>
+			Promise.resolve({
+				ok: true,
+				status: 200,
+				json: () => Promise.resolve(body),
+				headers: new Headers({ "content-type": "application/json" }),
+			});
+		global.fetch = vi.fn().mockImplementation((url: string) =>
+			url.includes("/ledger/accounts")
+				? reply({ accounts: mockAccounts, nextCursor: null })
+				: url.includes("/spending/categories")
+					? reply({ categories: mockCategories })
+					: reply({
+							expense: {
+								transactionId: "tx-existing-123",
+								revisionNo: 1,
+								status: "ACTIVE",
+								occurredAt: "2026-09-28T12:00:00Z",
+								payload: {
+									amount: "200.00",
+									sourceAssetAccountId: "acc-111",
+									budgetCategory: "MANDATORY_EXPENSE",
+									merchant: "Old Merchant",
+									spendingCategoryId: "cat-archived",
+								},
+							},
+						}),
+		);
+		render(
+			<QueryClientProvider client={queryClient}>
+				<ManualExpenseForm mode="edit" expenseId="tx-existing-123" />
+			</QueryClientProvider>,
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId("expense-category-select")).toHaveValue(
+				"cat-archived",
+			),
+		);
+	});
 });

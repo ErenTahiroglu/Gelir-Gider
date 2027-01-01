@@ -103,7 +103,9 @@ describe("refund panel", () => {
 
 	it("sends a part of a card purchase back to the card", async () => {
 		await open();
-		expect(screen.getByText(/bu ayın harcamasını azaltır/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/geldiği ayın harcamasını azaltır/),
+		).toBeInTheDocument();
 		choose("İade tutarı (TL)", "1.00,50");
 		press("İadeyi kaydet");
 		expect(await screen.findByRole("alert")).toBeInTheDocument();
@@ -169,6 +171,24 @@ describe("refund panel", () => {
 				1,
 			]),
 		);
+	});
+
+	it("says what a person paid only in part, and names the way back", async () => {
+		await open({
+			...one,
+			refunds: one.refunds.map((r) => ({
+				...r,
+				people: [{ personId: "bora", amount: "20.00", owed: "5.00" }],
+			})),
+		});
+		expect(
+			screen.getByText(
+				/Bora ₺20,00; ₺5,00 kısmını ödemişti, ona borçlusun; kalanı sana olan borcundan düşüldü/,
+			),
+		).toBeInTheDocument();
+		press("Geri al: 10.07.2026 tarihli ₺60,00 iade");
+		press("Vazgeç");
+		expect(screen.queryByText("Evet, iadeyi geri al")).toBeNull();
 	});
 
 	it("has no form when everything came back", async () => {

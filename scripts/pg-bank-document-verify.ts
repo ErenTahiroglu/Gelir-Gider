@@ -24,7 +24,11 @@ import {
 	resolveImportRow,
 	stageImportBatch,
 } from "../src/imports/service.ts";
-import { createIncomeReceiptInTransaction } from "../src/income/receipts.ts";
+import {
+	createIncomeReceipt,
+	createIncomeReceiptInTransaction,
+	reviseIncomeReceipt,
+} from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import {
@@ -277,6 +281,27 @@ for (const [code, shop] of [
 		`a row that got its card later is still compared with its own file (shop: ${shop || "none"})`,
 	);
 }
+for (const [code, shops] of [
+	["CARD_M", ["MIGROS", ""]],
+	["CARD_N", ["", "MIGROS"]],
+] as const) {
+	const card = await newCard(code);
+	const half = await stageCsv(
+		[
+			"recordType,cardId,purchaseCategory,date,amount,merchant",
+			...shops.map(
+				(shop) =>
+					`CREDIT_CARD_PURCHASE,${card},MANDATORY_EXPENSE,2026-01-09,100.00,${shop}`,
+			),
+			"",
+		].join("\n"),
+	);
+	eq(
+		await applyAll(half.batch.id),
+		[1, ["APPLIED", "IMPORT_POSSIBLE_DUPLICATE"]],
+		`a missing shop is a question in each order (${shops.map((s) => s || "none").join(", ")})`,
+	);
+}
 const pair = [1, 2].map(() =>
 	line([10, "09.01.2026"], [100, "BILET"], [295, "15,00"]),
 );
@@ -455,6 +480,52 @@ if (REAL) {
 		"IMPORT_POSSIBLE_DUPLICATE",
 		"so does an equal income by hand",
 	);
+
+	// Each posting needs two accounts; no order of arrival may block both.
+	const second = await ledgerAccount("SECOND_BANK", "ASSET");
+	const byHand = (amount: string, destinationAccountId: string) =>
+		createIncomeReceipt({
+			db,
+			userId: USER,
+			sourceId,
+			destinationAccountId,
+			amount,
+			receivedAt: at("2026-01-08"),
+			idempotencyKey: key(),
+			provenance: { type: "MANUAL", ref: key() },
+		});
+	const said = new Set<string>();
+	for (let i = 0; i < 25; i++) {
+		const { incomeReceipt } = await byHand(`3${i}.00`, second);
+		const [row] = (
+			await stageCsv(
+				`recordType,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,${sourceId},${bank},2026-01-07,${500 + i}.00\n`,
+			)
+		).rows;
+		if (!row) throw new Error("row");
+		for (const answer of await Promise.all([
+			codeOf(() => byHand(`1${i}.00`, bank)),
+			codeOf(() => byHand(`2${i}.00`, bank)),
+			codeOf(() => apply(row)),
+			codeOf(() =>
+				reviseIncomeReceipt({
+					db,
+					userId: USER,
+					incomeReceiptId: incomeReceipt.incomeReceiptId,
+					expectedRevisionNo: 1,
+					receivedAt: at("2026-01-08"),
+					amount: `3${i}.00`,
+					destinationAccountId: bank,
+					idempotencyKey: key(),
+					reasonCode: "USER_CORRECTION",
+					provenance: { type: "MANUAL", ref: key() },
+				}),
+			),
+		])) {
+			said.add(answer);
+		}
+	}
+	eq([...said], ["OK"], "incomes at one moment do not block each other");
 }
 
 await finish(close);

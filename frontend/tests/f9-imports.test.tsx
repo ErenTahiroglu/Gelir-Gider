@@ -1177,6 +1177,11 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 					candidateId: "row-other",
 					reasonCode: "SAME_CARD_DATE_AMOUNT",
 				},
+				{
+					candidateType: "PURCHASE_REFUND",
+					candidateId: "refund-1",
+					reasonCode: "SAME_ACCOUNT_DATE_AMOUNT",
+				},
 			],
 			result: null,
 		};
@@ -1202,6 +1207,11 @@ describe("F9 — CSV Imports & Resolution Unit & Integration Suite", () => {
 				screen.getByText(/Aynı dosyada benzer bir satır var/i),
 			).toBeInTheDocument();
 		});
+
+		expect(
+			screen.getByText(/Bu para bir harcamanın iadesi olarak kayıtlı/),
+		).toBeInTheDocument();
+		expect(screen.getByText("Harcama İadesi").closest("button")).toBeDisabled();
 
 		// The reason is a sentence, not a code
 		expect(screen.getByText("Aynı kart, gün ve tutar")).toBeInTheDocument();

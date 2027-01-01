@@ -13,6 +13,7 @@ import {
 	type ParsedMoney,
 	parseMoneyString,
 } from "../ledger/money";
+import { lockAccountsInOrder } from "../ledger/posting";
 import { isInternalAccount } from "../ledger/product-accounts";
 import { recordedBefore } from "../lib/current-revisions";
 import { orMidasShort } from "../midas/short";
@@ -731,6 +732,12 @@ async function reviseReceipt(params: ReviseIncomeReceiptParams): Promise<{
 
 		let boundRes: BoundCanonicalTransactionResult;
 		try {
+			// The reversal and the new entry together need three accounts.
+			await lockAccountsInOrder(tx, [
+				prevRev.destinationAccountId,
+				destAccount.id,
+				source.incomeLedgerAccountId,
+			]);
 			boundRes = await reviseCanonicalTransactionWithLedgerInTransaction({
 				tx,
 				userId,

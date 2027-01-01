@@ -151,12 +151,15 @@ describe("Database Null-Semantics & Migration 0059 Effective Function Audit", ()
 			"trg_fn_guard_ccsr_immutability",
 			"trg_fn_guard_ccsr_anchor_insert",
 			"trg_fn_guard_ccsrr_insert",
-			"trg_fn_guard_ccsr_seal_insert",
 		]) {
 			expect(effectiveFunctions.get(fnName)?.migration).toBe(
 				"0065_add_credit_card_statement_reconciliation",
 			);
 		}
+		// A refund line lowers the sum (0100).
+		expect(
+			effectiveFunctions.get("trg_fn_guard_ccsr_seal_insert")?.migration,
+		).toBe("0100_refund_line_and_duplicate");
 	});
 
 	it("migration 0066 provides the effective version of trg_fn_guard_ccsrc_insert (split-consistency hardening)", () => {

@@ -102,6 +102,8 @@ function createMockTx(overrides: {
 						return chain;
 					});
 					chain.orderBy = vi.fn().mockImplementation(() => ({
+						// The accounts, in one order.
+						for: vi.fn().mockResolvedValue([]),
 						limit: vi.fn().mockImplementation(() => {
 							if (overrides.onReadAllocations) overrides.onReadAllocations();
 							if (table === incomeSettlementBatchRevisions) {

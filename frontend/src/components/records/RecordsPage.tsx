@@ -1,6 +1,6 @@
 /** The owner's money accounts and spending categories: add, correct, archive. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import {
 	fetchAllLedgerAccounts,
 	fetchSpendingCategories,
@@ -13,6 +13,7 @@ import {
 	renameMoneyAccount,
 	updateCategory,
 } from "../../api/records-api";
+import { focusOnOpen } from "../../lib/focus";
 import { formatMoneyToTry } from "../../lib/money";
 import { isMoneyAccount } from "../../lib/money-account";
 import { SPENDING_CLASS } from "../../lib/spending-class";
@@ -100,6 +101,13 @@ function RecordRow({
 }) {
 	const mine = open?.id === id ? open : null;
 	const close = () => setOpen(null);
+	// The button that opened the form gets the focus back.
+	const opener = useRef<string | null>(null);
+	const back = (which: string) => (button: HTMLElement | null) => {
+		if (!button || opener.current !== which) return;
+		opener.current = null;
+		button.focus();
+	};
 
 	function submit(event: FormEvent) {
 		event.preventDefault();
@@ -117,14 +125,18 @@ function RecordRow({
 	return (
 		<li style={{ marginBottom: "var(--space-3)" }}>
 			{name} <span className="text-secondary">{detail}</span>{" "}
-			{!mine && (
+			{(!mine || (mine.archiving && !archive)) && (
 				<>
 					<button
 						type="button"
 						className="btn btn-sm btn-secondary"
+						ref={back("edit")}
 						aria-label={`Düzenle: ${name}`}
 						disabled={write.locked}
-						onClick={() => setOpen({ id, name, ...(kind && { kind }) })}
+						onClick={() => {
+							opener.current = "edit";
+							setOpen({ id, name, ...(kind && { kind }) });
+						}}
 					>
 						Düzenle
 					</button>{" "}
@@ -132,9 +144,13 @@ function RecordRow({
 						<button
 							type="button"
 							className="btn btn-sm btn-secondary"
+							ref={back("archive")}
 							aria-label={`Arşivle: ${name}`}
 							disabled={write.locked}
-							onClick={() => setOpen({ id, name, archiving: true })}
+							onClick={() => {
+								opener.current = "archive";
+								setOpen({ id, name, archiving: true });
+							}}
 						>
 							Arşivle
 						</button>
@@ -147,6 +163,7 @@ function RecordRow({
 					<button
 						type="button"
 						className="btn btn-sm btn-danger"
+						ref={focusOnOpen}
 						disabled={write.locked}
 						onClick={() => void write.run({ send: archive, done: close })}
 					>
@@ -171,6 +188,7 @@ function RecordRow({
 							</label>
 							<input
 								id={`name-${id}`}
+								ref={focusOnOpen}
 								className="form-input"
 								maxLength={100}
 								value={mine.name}

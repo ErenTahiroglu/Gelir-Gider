@@ -14,6 +14,7 @@ import {
 import { formatMonthCloseCents } from "../month-close/formula";
 import { LedgerError } from "./errors";
 import { formatCentsToMoney, parseMoneyString } from "./money";
+import { lockAccountsInOrder } from "./posting";
 
 export interface ReverseJournalEntryParams {
 	db: Database;
@@ -487,6 +488,10 @@ export async function reverseJournalEntryInTransaction({
 	}
 
 	// 8. Insert reversed lines
+	await lockAccountsInOrder(
+		tx,
+		reversedLines.map((l) => l.accountId),
+	);
 	const lineValues = reversedLines.map((l) => ({
 		journalEntryId: insertedDraft.id,
 		lineNo: l.lineNo,

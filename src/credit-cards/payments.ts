@@ -1415,7 +1415,13 @@ export async function reconcileCreditCardStatementInTransaction({
 	}
 
 	// 9. Derive coverage and expected post-payment liability
-	const isReady = ledgerCents >= stmtCents;
+	// As in the payment: a refund after the statement does not close it.
+	const refundedSince = refundedInto(
+		await refundsOf(tx, validUserId),
+		liabilityAccountId,
+		latestRev.statementDate,
+	);
+	const isReady = ledgerCents + refundedSince >= stmtCents;
 	const liabilityCoverage = isReady ? "READY" : "SHORTFALL";
 	const diffCents = ledgerCents - stmtCents;
 	const liabilityAfterPayment = formatSignedCentsToMoney(diffCents);

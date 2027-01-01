@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Database } from "../src/db/client";
-import { journalEntries, journalLines } from "../src/db/schema/ledger";
+import {
+	journalEntries,
+	journalLines,
+	ledgerAccounts,
+} from "../src/db/schema/ledger";
 import {
 	calculateReversalFingerprint,
 	reverseJournalEntry,
@@ -142,6 +146,11 @@ describe("Ledger Reversal Service (Phase 4B)", () => {
 			const mockTx = {
 				select: vi.fn().mockImplementation(() => ({
 					from: vi.fn().mockImplementation((table) => {
+						if (table === ledgerAccounts) {
+							// The accounts are locked in one order.
+							const locked = { for: async () => [] };
+							return { where: () => ({ orderBy: () => locked }) };
+						}
 						if (table === journalLines) {
 							const execute = async () => originalLines;
 							return {

@@ -136,6 +136,34 @@ describe("a fixture that can be shown to somebody", () => {
 		).toEqual([["X", "X"], ["Toplam X"], ["X", "-"], ["X", "X"]]);
 	});
 
+	it("does not show the size of a single amount or of a total in one cell", () => {
+		const head = line([10, "Tarih"], [100, "Açıklama"], [300, "Tutar"]);
+		const placed = (amounts: string[], at: (text: string) => TextLine) =>
+			new Set(
+				amounts.map((text) =>
+					JSON.stringify(
+						toFixture([head, at(text)]).lines[1]?.map(({ x, width }) => [
+							x,
+							width,
+						]),
+					),
+				),
+			).size;
+		const small = ["5,00", "345,67"];
+		const large = ["1.345,67", "345.678,90"];
+		expect(
+			placed([...small, ...large], (text) =>
+				line([10, "05.01.2026"], [100, "A"], [300, text]),
+			),
+		).toBe(1);
+		// That an amount is 1,000 or more stays visible in its form.
+		for (const amounts of [small, large]) {
+			expect(placed(amounts, (text) => line([100, `Toplam ${text} TL`]))).toBe(
+				1,
+			);
+		}
+	});
+
 	it.each(["left", "right"])(
 		"does not show how large an amount is when amounts stand on their %s edge",
 		(edge) => {

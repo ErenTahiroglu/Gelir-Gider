@@ -248,7 +248,8 @@ async function applyChain(db: PGlite, upTo: number) {
 		readFileSync(path.join(migDir, "meta/_journal.json"), "utf8"),
 	) as { entries: { idx: number; tag: string }[] };
 	for (const entry of journal.entries) {
-		// The income services read the context table (0083, 0093) at any phase.
+		// The income services read the context table (0083, 0093) and the source
+		// corrections (0099) at any phase.
 		// A statement payment reads the report marks (0090) at any late phase, and
 		// the Midas balance reads the family money (0092) and what that table is built on.
 		const needed =
@@ -260,6 +261,7 @@ async function applyChain(db: PGlite, upTo: number) {
 				"0091_budget_v3_report_versions",
 				"0092_family_money",
 				"0093_context_place_currency_reserve",
+				"0099_income_source_corrections",
 			].includes(entry.tag) &&
 				upTo >= 74);
 		if (entry.idx > upTo && !needed) continue;

@@ -634,6 +634,10 @@ function ownerLines<
 	);
 }
 
+/** A refund line of the bank lowers the statement; every other line raises it. */
+const signed = (line: { adjustmentKind: string | null }, cents: bigint) =>
+	line.adjustmentKind === "REFUND" ? -cents : cents;
+
 const sumCents = (lines: { cents: bigint }[]): bigint =>
 	lines.reduce((sum, l) => sum + l.cents, 0n);
 
@@ -1081,7 +1085,7 @@ export async function reconcileStatement(
 	const idempotencyKey = requireKey(params.idempotencyKey);
 	const explicitOccurredAt = validateOptionalOccurredAt(params.occurredAt);
 	const comps = normalizeComponents(params.components);
-	const sumCents = comps.reduce((acc, c) => acc + c.amountCents, 0n);
+	const sumCents = comps.reduce((acc, c) => acc + signed(c, c.amountCents), 0n);
 	const fpComps = fpComponents(comps);
 	if (
 		params.expectedRevisionNo !== undefined &&
@@ -1584,7 +1588,7 @@ export async function getStatementReconciliation(params: {
 	let personalCents = 0n;
 	const externalByPerson = new Map<string, bigint>();
 	for (const c of components) {
-		const cents = parsePositiveMoneyString(c.amount).cents;
+		const cents = signed(c, parsePositiveMoneyString(c.amount).cents);
 		if (c.ownership === "PERSONAL") {
 			personalCents += cents;
 		} else if (c.personId) {
@@ -1721,7 +1725,7 @@ export async function getStatementReconciliationAsOf(params: {
 	let personalCents = 0n;
 	const externalByPerson = new Map<string, bigint>();
 	for (const c of components) {
-		const cents = parsePositiveMoneyString(c.amount).cents;
+		const cents = signed(c, parsePositiveMoneyString(c.amount).cents);
 		if (c.ownership === "PERSONAL") {
 			personalCents += cents;
 		} else if (c.personId) {

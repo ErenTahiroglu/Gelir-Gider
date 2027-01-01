@@ -83,10 +83,18 @@ export function toFixture(document: TextLine[]): Fixture {
 	const rows = document.map(cellsOf);
 	// A column of amounts stands on one edge; the other edge gives the size.
 	const amounts = rows.flat().filter(isAmount);
-	const onLeft = (cell: TextLine[number]) =>
-		amounts.filter((a) => snap(a.x) === snap(cell.x)).length >
-		amounts.filter((a) => snap(a.x + a.width) === snap(cell.x + cell.width))
-			.length;
+	const titled = rows.filter(isTitles).flat();
+	const onLeft = (cell: TextLine[number]) => {
+		const right = cell.x + cell.width;
+		const more =
+			amounts.filter((a) => snap(a.x) === snap(cell.x)).length -
+			amounts.filter((a) => snap(a.x + a.width) === snap(right)).length;
+		// One amount alone: the edge of the title that it stands on.
+		return more === 0
+			? Math.min(...titled.map((t) => Math.abs(t.x - cell.x))) <
+					Math.min(...titled.map((t) => Math.abs(t.x + t.width - right)))
+			: more > 0;
+	};
 	let day = 0;
 	const hide = (word: string) => {
 		const amount = AMOUNT.exec(word);
@@ -120,7 +128,10 @@ export function toFixture(document: TextLine[]): Fixture {
 					text,
 				};
 			}
-			const width = Math.max(right - x, STEP);
+			// With an amount in it, the width of the original says how large it is.
+			const width = wordsOf(cell.text).some((word) => AMOUNT.test(word))
+				? text.length * STEP
+				: Math.max(right - x, STEP);
 			// Letters of a usual width, or the cell would touch the next one.
 			const filled = text === HIDDEN ? "X".repeat(width / STEP + 3) : text;
 			return { x, width, text: filled };

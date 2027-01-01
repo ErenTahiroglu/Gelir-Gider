@@ -17,6 +17,8 @@ git rev-parse HEAD
 npm ci --ignore-scripts
 ```
 
+If `git worktree add` says that the commit is not valid, the commit is not on `development` yet.
+
 `git rev-parse HEAD` must show the same 40 characters. `npm ci` is the only command here that uses the network. Keep your documents and results in `~/bank-fixtures`: `Desktop` and `Documents` can be copied to iCloud.
 
 ## 2. Try it with an invented document
@@ -67,6 +69,7 @@ The name of the result tells which bank you use. If you do not want to say this,
 | --- | --- |
 | A word, also a general bank word such as `Kart` or `Ödeme` | `XXXX` |
 | A title of a table column | The same word, only on a line that the reader takes for titles |
+| A name with a title word in it, on a line of titles, such as `Mehmet Yatan` | `XXXX Yatan` |
 | `Toplam`, `Devreden Bakiye` and similar, at the start of a text | The same words; the text after them is `XXXX` |
 | A currency (`TL`, `USD`, `EUR`) or a sign such as `-`, `/` or `:` that stands alone | The same |
 | An amount | `1.234,45` or `123,45`, with the sign and the form of the original |
@@ -81,6 +84,7 @@ What a reader of the fixture can still learn:
 - the approximate length of each text, in steps of 5 points
 - if a text is printed with a space between its letters: the number of its letters
 - if amounts stand in the middle of a column, not on one edge: how many digits an amount has
+- if a total and its amount are one text that stands on its right edge: how many digits the amount has
 - why the reader refused the original, and the number of that line
 
 If this is too much, do not share the file.
@@ -91,4 +95,6 @@ If this is too much, do not share the file.
 - A **fixture** proves that the reader finds the table of one real layout. Its amounts are invented, so its balances do not add up. The tool tests the balances on your original and writes only the result in the file.
 - **Support for a bank** needs a fixture, a test from it, and your comparison of the totals with the original document.
 
-No bank has verified support now. This includes Ziraat, Akbank, Yapı Kredi, Kuveyt Türk and QNB. The app says this on the screen. If a line is not clear, the app refuses the full document. It shows the lines that it did not count as movements, and the pages on which it found no text. Compare the number of movements and the totals with the document each time.
+No bank has verified support now. This includes Ziraat, Akbank, Yapı Kredi, Kuveyt Türk and QNB. The app says this on the screen. If a line is not clear, the app refuses the full document. It shows the lines of the table that it did not count as movements, and the pages on which it found no text. Compare the number of movements and the totals with the document each time.
+
+A known limit: if one movement has three lines of text, and the day stands beside the middle line, the first line can go to the movement before it. The app refuses the document when the first movement of a page has this form. In the middle of a page it cannot see it. Read the texts of the movements before you import them.

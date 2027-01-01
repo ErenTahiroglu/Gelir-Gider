@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { Database, DatabaseTransaction } from "../db/client";
 import { users } from "../db/schema/auth";
 import { ledgerAccounts } from "../db/schema/ledger";
@@ -112,6 +112,7 @@ export async function createProductLedgerAccount({
 			.returning();
 
 		if (inserted) {
+			if (accountType === "ASSET") await assertNameIsFree(tx, inserted);
 			return {
 				account: mapLedgerAccountRow(inserted),
 				idempotentReplay: false,
@@ -151,7 +152,7 @@ export async function createProductLedgerAccount({
 
 		if (existing.archivedAt !== null) {
 			throw new LedgerError(
-				"LEDGER_ACCOUNT_ARCHIVED",
+				"LEDGER_ACCOUNT_CODE_CONFLICT",
 				`Product ledger account "${storedCode}" is archived`,
 			);
 		}
@@ -161,6 +162,38 @@ export async function createProductLedgerAccount({
 			idempotentReplay: true,
 		};
 	});
+}
+
+/** Two equal names in a list of accounts send money to the wrong one. */
+// shortcut: two requests at the same instant can both pass, add a unique index when more than one person writes.
+async function assertNameIsFree(
+	tx: DatabaseTransaction,
+	account: { id: string; userId: string; name: string },
+) {
+	const key = (name: string) => name.toLocaleLowerCase("tr-TR");
+	const others = await tx
+		.select({ name: ledgerAccounts.name, code: ledgerAccounts.code })
+		.from(ledgerAccounts)
+		.where(
+			and(
+				eq(ledgerAccounts.userId, account.userId),
+				eq(ledgerAccounts.accountType, "ASSET"),
+				isNull(ledgerAccounts.archivedAt),
+				ne(ledgerAccounts.id, account.id),
+			),
+		);
+	if (
+		others.some(
+			(o) =>
+				o.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX) &&
+				key(o.name) === key(account.name),
+		)
+	) {
+		throw new LedgerError(
+			"LEDGER_ACCOUNT_CODE_CONFLICT",
+			"Another open account has this name",
+		);
+	}
 }
 
 interface MoneyAccountParams {
@@ -206,6 +239,7 @@ export async function renameMoneyAccount(
 		if (account.archivedAt) {
 			throw new LedgerError("LEDGER_ACCOUNT_ARCHIVED", "Account is archived");
 		}
+		await assertNameIsFree(tx, { ...account, name });
 		await tx
 			.update(ledgerAccounts)
 			.set({ name })

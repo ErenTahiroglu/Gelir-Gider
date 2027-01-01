@@ -12,6 +12,10 @@ BEGIN
 	IF OLD.archived_at IS NOT NULL THEN
 		RAISE EXCEPTION 'Archived income source cannot be changed or unarchived';
 	END IF;
+	-- As in 0031: the app needs its own source for what people pay too much.
+	IF EXISTS (SELECT 1 FROM people_system_income_links WHERE income_source_id = OLD.id) THEN
+		RAISE EXCEPTION 'Income source % is linked to a People system income role', OLD.id;
+	END IF;
 	IF (to_jsonb(OLD) - ARRAY['name', 'expected_monthly_amount', 'archived_at'])
 	   IS DISTINCT FROM
 	   (to_jsonb(NEW) - ARRAY['name', 'expected_monthly_amount', 'archived_at']) THEN

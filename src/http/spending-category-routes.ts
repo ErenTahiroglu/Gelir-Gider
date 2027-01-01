@@ -20,7 +20,7 @@ import {
 	type AuthVariables,
 	requireAuthenticatedSession,
 } from "./auth-middleware";
-import { errorEnvelope, sameOriginMutationGuard } from "./transport";
+import { errorEnvelope, isUuid, sameOriginMutationGuard } from "./transport";
 
 type SpendingCategoryEnv = {
 	Bindings: AppEnv;
@@ -116,6 +116,9 @@ spendingCategoryRouter.post("/categories/:id", async (c) => {
 	const auth = c.get("auth");
 	const db = createDatabase(getDatabaseUrl(c.env));
 	const categoryId = c.req.param("id");
+	if (!isUuid(categoryId)) {
+		return fail(c, "SPENDING_CATEGORY_NOT_FOUND", 404);
+	}
 
 	let body: Record<string, unknown>;
 	try {
@@ -152,6 +155,9 @@ spendingCategoryRouter.post("/categories/:id/archive", async (c) => {
 	const auth = c.get("auth");
 	const db = createDatabase(getDatabaseUrl(c.env));
 	const categoryId = c.req.param("id");
+	if (!isUuid(categoryId)) {
+		return fail(c, "SPENDING_CATEGORY_NOT_FOUND", 404);
+	}
 
 	try {
 		const category = await archiveSpendingCategory(db, auth.userId, categoryId);

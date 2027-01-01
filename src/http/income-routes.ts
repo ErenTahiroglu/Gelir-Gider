@@ -85,6 +85,7 @@ function mapIncomeDomainError(c: Context<IncomeEnv>, err: unknown) {
 			case "INCOME_SETTLEMENT_NOT_FOUND":
 				return fail(c, err.code, 404);
 			case "INCOME_SOURCE_ARCHIVED":
+			case "INCOME_SOURCE_IN_USE":
 			case "INCOME_SOURCE_CODE_CONFLICT":
 			case "INCOME_IDEMPOTENCY_CONFLICT":
 			case "INCOME_ENTITLEMENT_PERIOD_CONFLICT":

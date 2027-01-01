@@ -101,8 +101,8 @@ export function RefundPanel({
 			<h3 id="refunds">İadeler</h3>
 			<p>
 				Paranız geri geldiyse harcamayı silmeyin, iadeyi buraya yazın. İade
-				geldiği günün kaydıdır: bu ayın harcamasını azaltır, gelir sayılmaz;
-				harcamanın yapıldığı ay değişmez.
+				geldiği günün kaydıdır: geldiği ayın harcamasını azaltır, gelir
+				sayılmaz; harcamanın yapıldığı ay değişmez.
 			</p>
 			{data.refunds.length > 0 && <Totals data={data} />}
 			<ul>
@@ -115,7 +115,7 @@ export function RefundPanel({
 							<button
 								type="button"
 								className="btn btn-sm btn-secondary"
-								aria-label={`Geri al: ${title}`}
+								aria-label={undoing === r.id ? undefined : `Geri al: ${title}`}
 								disabled={write.locked}
 								onClick={() => setUndoing(undoing === r.id ? null : r.id)}
 							>
@@ -144,7 +144,9 @@ export function RefundPanel({
 											{`${nameOf(p.personId)} ${formatMoneyToTry(p.amount)}${
 												p.owed === "0.00"
 													? " (sana olan borcundan düşüldü)"
-													: `; payını ödemişti, ona ${formatMoneyToTry(p.owed)} borçlusun`
+													: p.owed === p.amount
+														? "; payını ödemişti, ona borçlusun"
+														: `; ${formatMoneyToTry(p.owed)} kısmını ödemişti, ona borçlusun; kalanı sana olan borcundan düşüldü`
 											}`}
 										</li>
 									))}

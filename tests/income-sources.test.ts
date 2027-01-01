@@ -233,27 +233,32 @@ describe("Income Sources Service", () => {
 	it("archives income source idempotently", async () => {
 		const now = new Date();
 		const mockDb = {
-			select: vi.fn().mockImplementation(() => ({
+			select: vi.fn().mockImplementation((fields) => ({
 				from: vi.fn().mockImplementation(() => ({
 					where: vi.fn().mockImplementation(() => ({
-						limit: vi.fn().mockResolvedValue([
-							{
-								id: "source-1",
-								userId: "user-1",
-								code: "KYK",
-								name: "KYK Bursu",
-								nature: "REGULAR",
-								referenceMethod: "FIXED_MONTHLY",
-								expectedMonthlyAmount: "4000.00",
-								seasonalMonthsPerYear: null,
-								rollingMedianMonths: null,
-								incomeLedgerAccountId: "ledger-acc-1",
-								activeFrom: "2026-01-01",
-								activeUntil: null,
-								createdAt: now,
-								archivedAt: null,
-							},
-						]),
+						// The app does not use the source itself.
+						limit: vi.fn().mockResolvedValue(
+							fields
+								? []
+								: [
+										{
+											id: "source-1",
+											userId: "user-1",
+											code: "KYK",
+											name: "KYK Bursu",
+											nature: "REGULAR",
+											referenceMethod: "FIXED_MONTHLY",
+											expectedMonthlyAmount: "4000.00",
+											seasonalMonthsPerYear: null,
+											rollingMedianMonths: null,
+											incomeLedgerAccountId: "ledger-acc-1",
+											activeFrom: "2026-01-01",
+											activeUntil: null,
+											createdAt: now,
+											archivedAt: null,
+										},
+									],
+						),
 					})),
 				})),
 			})),

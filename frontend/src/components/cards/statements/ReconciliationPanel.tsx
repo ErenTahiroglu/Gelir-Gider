@@ -47,6 +47,7 @@ const KIND_LABEL: Record<AdjustmentKind, string> = {
 	INTEREST: "Faiz",
 	CARRY_OVER: "Önceki dönemden devreden",
 	FX_ADJUSTMENT: "Kur farkı",
+	REFUND: "İade satırı (düşülür)",
 	OTHER: "Diğer",
 };
 
@@ -309,14 +310,14 @@ function ReconciliationForm({
 	let invalid = false;
 	let missing = false;
 
-	const read = (raw: string): string | null => {
+	const read = (raw: string, sign = 1n): string | null => {
 		if (!raw.trim()) return null;
 		const parsed = normalizeTurkishMoneyInput(raw);
 		if (!parsed.valid || !parsed.canonical) {
 			invalid = true;
 			return null;
 		}
-		total += parseMoneyToCents(parsed.canonical);
+		total += sign * parseMoneyToCents(parsed.canonical);
 		return parsed.canonical;
 	};
 
@@ -337,7 +338,7 @@ function ReconciliationForm({
 		if (used === 0) missing = true;
 	}
 	for (const a of adjustments) {
-		const amount = read(a.amount);
+		const amount = read(a.amount, a.kind === "REFUND" ? -1n : 1n);
 		if (amount === null || a.kind === "") {
 			missing = true;
 			continue;
@@ -400,8 +401,8 @@ function ReconciliationForm({
 					Kartın harcamaları, yeniden eskiye (bu ekstreye ait olanları seçin)
 				</legend>
 				<p className="text-sm text-secondary">
-					Ekstrede bir iade satırı varsa onu ayrıca yazmayın: iade edilen
-					harcamanın tutarını iade kadar düşük yazın.
+					İade edilen harcama da bu ekstredeyse tutarını iade kadar düşük yazın.
+					Daha eski bir ekstredeyse iade satırını düzeltme olarak ekleyin.
 				</p>
 				{purchases.length === 0 ? (
 					<p className="text-muted text-sm">

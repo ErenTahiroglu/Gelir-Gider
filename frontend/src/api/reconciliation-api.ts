@@ -17,6 +17,7 @@ export type AdjustmentKind =
 	| "INTEREST"
 	| "CARRY_OVER"
 	| "FX_ADJUSTMENT"
+	| "REFUND"
 	| "OTHER";
 
 export interface ReconciliationComponent {

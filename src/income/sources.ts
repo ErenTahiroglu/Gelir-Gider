@@ -3,6 +3,7 @@ import type { Database, DatabaseTransaction } from "../db/client";
 import { users } from "../db/schema/auth";
 import { incomeSources } from "../db/schema/income";
 import { ledgerAccounts } from "../db/schema/ledger";
+import { peopleSystemIncomeLinks } from "../db/schema/people";
 import { type ParsedMoney, parseMoneyString } from "../ledger/money";
 import { validateIsoCalendarDate } from "./calendar";
 import { IncomeError } from "./errors";
@@ -393,6 +394,24 @@ export async function createIncomeSource(
 	});
 }
 
+/** The database refuses this too; here the owner gets the reason. */
+async function assertOwnSource(
+	db: Database | DatabaseTransaction,
+	sourceId: string,
+) {
+	const [link] = await db
+		.select({ id: peopleSystemIncomeLinks.id })
+		.from(peopleSystemIncomeLinks)
+		.where(eq(peopleSystemIncomeLinks.incomeSourceId, sourceId))
+		.limit(1);
+	if (link) {
+		throw new IncomeError(
+			"INCOME_SOURCE_IN_USE",
+			"The app records what people pay too much in this source",
+		);
+	}
+}
+
 /**
  * Corrects the name and the expected amount. The database keeps the earlier
  * values; every other field is fixed, because another kind of income is another
@@ -434,6 +453,7 @@ export async function correctIncomeSource({
 				`Income source "${source.code}" is archived`,
 			);
 		}
+		await assertOwnSource(tx, source.id);
 		const expectedMonthlyAmount = normalizeExpectedAmount(
 			source.referenceMethod as IncomeReferenceMethod,
 			fields.expectedMonthlyAmount,
@@ -500,6 +520,7 @@ export async function archiveIncomeSource({
 		};
 	}
 
+	await assertOwnSource(db, source.id);
 	const [archived] = await db
 		.update(incomeSources)
 		.set({ archivedAt: new Date() })

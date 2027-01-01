@@ -24,7 +24,8 @@ export type ImportDuplicateCandidateType =
 	| "IMPORT_ROW"
 	| "CREDIT_CARD_PURCHASE"
 	| "INCOME_RECEIPT"
-	| "FAMILY_MONEY";
+	| "FAMILY_MONEY"
+	| "PURCHASE_REFUND";
 
 export type ImportDuplicateReasonCode =
 	| "SAME_CARD_DATE_AMOUNT"

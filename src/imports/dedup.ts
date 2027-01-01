@@ -12,6 +12,7 @@ import {
 } from "../db/schema/imports";
 import { incomeReceiptRevisions, incomeReceipts } from "../db/schema/income";
 import { familyMoneyOf } from "../family-consumption/family-money-read";
+import { refundsOf } from "../refunds/read";
 import type {
 	NormalizedCardPurchasePayload,
 	NormalizedImportRow,
@@ -24,6 +25,8 @@ export interface DuplicateCandidateMatch {
 	candidateId: string; // Target UUID for CREDIT_CARD_PURCHASE / INCOME_RECEIPT / IMPORT_ROW
 	candidateRowOrdinal?: number | undefined; // For intra-batch rows before UUID resolution
 	reasonCode: ImportDuplicateReasonCode;
+	/** An equal card purchase that says no shop. */
+	nameless?: boolean;
 }
 
 export interface DedupAnalysisResult {
@@ -133,6 +136,9 @@ export async function analyzeDuplicatesAgainstDb(
 
 	const result: DedupAnalysisResult = { rowsWithStatus: [] };
 
+	// Read once, and only when the file has an income row.
+	let familyMoney: Awaited<ReturnType<typeof familyMoneyOf>> | undefined;
+	let refunds: Awaited<ReturnType<typeof refundsOf>> | undefined;
 	for (const r of rows) {
 		const candidates: DuplicateCandidateMatch[] = [
 			...(intraBatchCandidates.get(r.rowOrdinal) ?? []),
@@ -236,6 +242,7 @@ export async function analyzeDuplicatesAgainstDb(
 								reasonCode: merchantMatches
 									? "SAME_CARD_DATE_AMOUNT_MERCHANT"
 									: "SAME_CARD_DATE_AMOUNT",
+								nameless: !ev.merchant?.trim(),
 							});
 						}
 					}
@@ -304,7 +311,8 @@ export async function analyzeDuplicatesAgainstDb(
 						}
 					}
 					// Money that came for the family is no income of the owner.
-					for (const entry of await familyMoneyOf(tx, userId)) {
+					familyMoney ??= await familyMoneyOf(tx, userId);
+					for (const entry of familyMoney) {
 						if (
 							entry.kind === "REPAYMENT" &&
 							entry.assetAccountId === incPayload.destinationAccountId &&
@@ -315,6 +323,22 @@ export async function analyzeDuplicatesAgainstDb(
 								rowOrdinal: r.rowOrdinal,
 								candidateType: "FAMILY_MONEY",
 								candidateId: entry.entryId,
+								reasonCode: "SAME_ACCOUNT_DATE_AMOUNT",
+							});
+						}
+					}
+					// Nor is a refund.
+					refunds ??= await refundsOf(tx, userId);
+					for (const refund of refunds) {
+						if (
+							refund.accountId === incPayload.destinationAccountId &&
+							refund.occurredOn === targetDateStr &&
+							refund.amount === incPayload.amount
+						) {
+							candidates.push({
+								rowOrdinal: r.rowOrdinal,
+								candidateType: "PURCHASE_REFUND",
+								candidateId: refund.id,
 								reasonCode: "SAME_ACCOUNT_DATE_AMOUNT",
 							});
 						}

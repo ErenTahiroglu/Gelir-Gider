@@ -110,6 +110,41 @@ describe("accounts and categories page", () => {
 		expect(await screen.findByRole("alert")).toBeInTheDocument();
 	});
 
+	it("keeps the buttons of an account that got money in the meantime", async () => {
+		vi.mocked(api.archiveMoneyAccount).mockImplementation(async () => {
+			vi.mocked(expensesApi.fetchAllLedgerAccounts).mockResolvedValue([
+				account("old", "Eski hesap", "5.00"),
+			] as never);
+			throw new ApiError({
+				status: 409,
+				code: "LEDGER_ACCOUNT_HAS_BALANCE",
+				message: "x",
+			} as never);
+		});
+		show(<RecordsPage />);
+		await screen.findByText("Eski hesap");
+		press("Arşivle: Eski hesap");
+		press("Evet, arşivle");
+		expect(
+			await screen.findByRole("button", { name: "Düzenle: Eski hesap" }),
+		).toBeEnabled();
+	});
+
+	it("moves the focus into the form and back to its button", async () => {
+		show(<RecordsPage />);
+		await screen.findByText("Banka");
+		press("Düzenle: Banka");
+		expect(document.activeElement).toBe(screen.getByLabelText("Yeni ad"));
+		press("Vazgeç");
+		expect(document.activeElement).toBe(
+			screen.getByRole("button", { name: "Düzenle: Banka" }),
+		);
+		press("Arşivle: Eski hesap");
+		expect(document.activeElement).toBe(
+			screen.getByRole("button", { name: "Evet, arşivle" }),
+		);
+	});
+
 	it("adds, corrects and archives a category", async () => {
 		show(<RecordsPage />);
 		await screen.findByText("Market");

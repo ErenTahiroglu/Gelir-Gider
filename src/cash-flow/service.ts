@@ -194,6 +194,7 @@ async function openStatementsOf(tx: DatabaseTransaction, userId: string) {
 				operation: creditCardStatementRevisions.operation,
 				status: creditCardStatementRevisions.status,
 				amount: creditCardStatementRevisions.statementAmount,
+				statementDate: creditCardStatementRevisions.statementDate,
 				dueDate: creditCardStatementRevisions.dueDate,
 			})
 			.from(creditCardStatementRevisions)
@@ -224,12 +225,14 @@ async function unbilledByCardOf(
 	const refunds = await refundsOf(tx, userId);
 	for (const link of links) {
 		const debt = await accountBalance(tx, link.accountId);
-		const billed = sum(
-			open.filter((s) => s.cardId === link.cardId).map((s) => cents(s.amount)),
-		);
+		const statements = open.filter((s) => s.cardId === link.cardId);
+		const billed = sum(statements.map((s) => cents(s.amount)));
 		// Statement amounts are typed by hand; fees can exceed the recorded debt.
 		// A refund that came after the statement is not such a gap.
-		if (billed > debt + refundedInto(refunds, link.accountId)) exceeds = true;
+		const [oldest] = statements.map((s) => s.statementDate).sort();
+		if (billed > debt + refundedInto(refunds, link.accountId, oldest)) {
+			exceeds = true;
+		}
 		byCard.set(link.cardId, max(0n, debt - billed));
 	}
 	return { byCard, exceeds };
@@ -732,12 +735,13 @@ async function monthFigures(
 
 	return {
 		month,
-		necessaryOutflow: figure(money(outflow), reasons),
+		// Below zero when more came back than was spent.
+		necessaryOutflow: figure(formatSignedCentsToMoney(outflow), reasons),
 		independentIncome: figure(money(independent), [
 			"RECORDS_MAY_BE_INCOMPLETE",
 		]),
 		coverageBp:
-			outflow === 0n
+			outflow <= 0n
 				? notApplicable<number>()
 				: figure(Number((independent * 10_000n) / outflow), reasons),
 		deficit: figure(money(max(0n, outflow - independent)), reasons),

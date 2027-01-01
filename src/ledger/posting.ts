@@ -509,6 +509,7 @@ export async function postJournalEntryInTransaction({
 	}
 
 	// Newly created DRAFT: insert all lines
+	await lockAccountsInOrder(tx, uniqueAccountIds);
 	const lineValues = normalizedLines.map((line, idx) => ({
 		journalEntryId: insertedDraft.id,
 		lineNo: idx + 1,
@@ -618,6 +619,23 @@ export interface LockLedgerAccountsParams {
 	tx: DatabaseTransaction;
 	userId: string;
 	accountIds: string[];
+}
+
+/**
+ * Two writes that lock the same accounts in another order block each other.
+ * Every write with lines locks its accounts here first, also an archived one:
+ * what may be posted is checked later.
+ */
+export async function lockAccountsInOrder(
+	tx: DatabaseTransaction,
+	accountIds: string[],
+) {
+	await tx
+		.select({ id: ledgerAccounts.id })
+		.from(ledgerAccounts)
+		.where(inArray(ledgerAccounts.id, accountIds))
+		.orderBy(asc(ledgerAccounts.id))
+		.for("update");
 }
 
 /**

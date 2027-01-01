@@ -146,9 +146,8 @@ export async function getSpendingCategory(
 /**
  * Two active categories with one name cannot be told apart, and a request that
  * is sent again adds nothing.
- * shortcut: two requests at the same instant can both pass; add a unique index
- * when more than one person writes.
  */
+// shortcut: two requests at the same instant can both pass, add a unique index when more than one person writes.
 async function assertNameIsFree(
 	db: Database,
 	userId: string,

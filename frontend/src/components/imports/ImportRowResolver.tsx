@@ -698,8 +698,11 @@ export function ImportRowResolver({
 												{row.duplicateCandidates.map((cand) => {
 													const isFamilyMoney =
 														cand.candidateType === "FAMILY_MONEY";
+													const isRefund =
+														cand.candidateType === "PURCHASE_REFUND";
 													const cannotLink =
 														isFamilyMoney ||
+														isRefund ||
 														cand.candidateType === "IMPORT_ROW";
 													return (
 														<button
@@ -735,7 +738,9 @@ export function ImportRowResolver({
 																			? "Mevcut Gelir Tahsilatı"
 																			: isFamilyMoney
 																				? "Aileye Ait Geri Ödeme"
-																				: "Aynı Dosyadaki Başka Bir Satır"}
+																				: isRefund
+																					? "Harcama İadesi"
+																					: "Aynı Dosyadaki Başka Bir Satır"}
 																</span>
 																<span className="candidate-reason">
 																	{CANDIDATE_REASON[cand.reasonCode] ??
@@ -747,7 +752,9 @@ export function ImportRowResolver({
 																<p className="candidate-note">
 																	{isFamilyMoney
 																		? "Bu para aileye ait geri ödeme olarak kayıtlı; geliriniz değil. Aynı paraysa satırı atlayın."
-																		: "Aynı dosyada benzer bir satır var. Önce o satırın kararını tamamlayın."}
+																		: isRefund
+																			? "Bu para bir harcamanın iadesi olarak kayıtlı; geliriniz değil. Aynı paraysa satırı atlayın."
+																			: "Aynı dosyada benzer bir satır var. Önce o satırın kararını tamamlayın."}
 																</p>
 															) : null}
 														</button>

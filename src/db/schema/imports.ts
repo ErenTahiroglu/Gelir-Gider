@@ -57,6 +57,7 @@ export const IMPORT_DUPLICATE_CANDIDATE_TYPES = [
 	"CREDIT_CARD_PURCHASE",
 	"INCOME_RECEIPT",
 	"FAMILY_MONEY",
+	"PURCHASE_REFUND",
 ] as const;
 export type ImportDuplicateCandidateType =
 	(typeof IMPORT_DUPLICATE_CANDIDATE_TYPES)[number];
@@ -370,7 +371,7 @@ export const importDuplicateCandidates = pgTable(
 		),
 		check(
 			"import_duplicate_candidates_type_check",
-			sql`${table.candidateType} IN ('IMPORT_ROW', 'CREDIT_CARD_PURCHASE', 'INCOME_RECEIPT', 'FAMILY_MONEY')`,
+			sql`${table.candidateType} IN ('IMPORT_ROW', 'CREDIT_CARD_PURCHASE', 'INCOME_RECEIPT', 'FAMILY_MONEY', 'PURCHASE_REFUND')`,
 		),
 		check(
 			"import_duplicate_candidates_id_check",

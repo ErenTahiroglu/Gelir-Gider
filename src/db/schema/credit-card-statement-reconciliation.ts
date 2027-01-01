@@ -75,6 +75,7 @@ export const CC_STATEMENT_RECON_ADJUSTMENT_KINDS = [
 	"INTEREST",
 	"CARRY_OVER",
 	"FX_ADJUSTMENT",
+	"REFUND",
 	"OTHER",
 ] as const;
 export type CcStatementReconAdjustmentKind =
@@ -237,7 +238,7 @@ export const creditCardStatementReconciliationComponents = pgTable(
 		),
 		check(
 			"ccsrc_adjustment_kind_check",
-			sql`${table.adjustmentKind} IS NULL OR ${table.adjustmentKind} IN ('FEE', 'INTEREST', 'CARRY_OVER', 'FX_ADJUSTMENT', 'OTHER')`,
+			sql`${table.adjustmentKind} IS NULL OR ${table.adjustmentKind} IN ('FEE', 'INTEREST', 'CARRY_OVER', 'FX_ADJUSTMENT', 'REFUND', 'OTHER')`,
 		),
 		check(
 			"ccsrc_note_check",

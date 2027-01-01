@@ -24,9 +24,13 @@ import {
 	importRowRevisions,
 	importRows,
 } from "../db/schema/imports";
-import { incomeReceiptRevisions, incomeReceipts } from "../db/schema/income";
-import { ledgerAccounts } from "../db/schema/ledger";
+import {
+	incomeReceiptRevisions,
+	incomeReceipts,
+	incomeSources,
+} from "../db/schema/income";
 import { createIncomeReceiptInTransaction } from "../income/receipts";
+import { lockAccountsInOrder } from "../ledger/posting";
 import { withImportTransaction } from "./boundary";
 import { analyzeDuplicatesAgainstDb } from "./dedup";
 import { ImportError } from "./errors";
@@ -911,18 +915,22 @@ async function assertNotRecordedMeanwhile(
 			.for("update");
 	} else if (
 		"destinationAccountId" in payload &&
-		payload.destinationAccountId
+		payload.destinationAccountId &&
+		payload.incomeSourceId
 	) {
-		await tx
-			.select({ id: ledgerAccounts.id })
-			.from(ledgerAccounts)
+		const [source] = await tx
+			.select({ accountId: incomeSources.incomeLedgerAccountId })
+			.from(incomeSources)
 			.where(
 				and(
-					eq(ledgerAccounts.id, payload.destinationAccountId),
-					eq(ledgerAccounts.userId, userId),
+					eq(incomeSources.id, payload.incomeSourceId),
+					eq(incomeSources.userId, userId),
 				),
-			)
-			.for("update");
+			);
+		await lockAccountsInOrder(tx, [
+			payload.destinationAccountId,
+			...(source ? [source.accountId] : []),
+		]);
 	}
 	const [found] = (
 		await analyzeDuplicatesAgainstDb(tx, userId, provider, [
@@ -971,7 +979,8 @@ async function assertNotRecordedMeanwhile(
 		!made.some(
 			({ id, asked }) =>
 				id === c.candidateId &&
-				(asked || (named && c.reasonCode === "SAME_CARD_DATE_AMOUNT")),
+				(asked ||
+					(named && !c.nameless && c.reasonCode === "SAME_CARD_DATE_AMOUNT")),
 		);
 	if (found.candidates.some(isNews)) {
 		throw new ImportError(

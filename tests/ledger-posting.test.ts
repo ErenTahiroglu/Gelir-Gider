@@ -309,6 +309,11 @@ describe("Ledger Posting Service (Phase 4A)", () => {
 								(promise as unknown as Record<string, unknown>).limit = vi
 									.fn()
 									.mockImplementation(execute);
+								// The accounts are locked in one order.
+								(promise as unknown as Record<string, unknown>).orderBy =
+									() => ({
+										for: execute,
+									});
 								return promise;
 							}),
 							limit: vi.fn().mockImplementation(execute),

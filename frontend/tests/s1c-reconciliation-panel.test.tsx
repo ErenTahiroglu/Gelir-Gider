@@ -189,6 +189,26 @@ describe("ReconciliationPanel", () => {
 		expect(screen.getByRole("alert").textContent).toMatch(/tutar/i);
 	});
 
+	it("counts a refund line down", async () => {
+		vi.mocked(api.fetchReconciliationDraft).mockResolvedValue(
+			draft({ purchases: [PLAIN], statementAmount: "940.00" }),
+		);
+		panel();
+		await screen.findByRole("checkbox", { name: /Plain Shop/ });
+		pick("Plain Shop");
+		type(/Plain Shop.*kendi payım/i, "1.000,00");
+		click(/ücret veya düzeltme ekle/i);
+		type(/düzeltme 1 türü/i, "REFUND");
+		type(/düzeltme 1 tutarı/i, "60");
+		expect(saveButton().disabled).toBe(false);
+		click(/mutabakatı kaydet/i);
+		await waitFor(() => expect(saves()).toHaveLength(1));
+		expect(saves()[0]?.[2].components[1]).toMatchObject({
+			amount: "60.00",
+			adjustmentKind: "REFUND",
+		});
+	});
+
 	it("warns when a purchase is already used by another statement", async () => {
 		vi.mocked(api.fetchReconciliationDraft).mockResolvedValue(
 			draft({ purchases: [{ ...PLAIN, usedInStatements: ["2026-08"] }] }),

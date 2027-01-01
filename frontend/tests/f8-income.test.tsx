@@ -18,16 +18,19 @@ import type {
 	ProductIncomeSourceItem,
 } from "../src/api/income-types";
 import * as manualExpensesApi from "../src/api/manual-expenses-api";
+import * as recordsApi from "../src/api/records-api";
 import { EntitlementDetail } from "../src/components/income/EntitlementDetail";
 import { EntitlementForm } from "../src/components/income/EntitlementForm";
 import { IncomeReceiptDetail } from "../src/components/income/IncomeReceiptDetail";
 import { IncomeSettlementEditor } from "../src/components/income/IncomeSettlementEditor";
 import { IncomeSourceForm } from "../src/components/income/IncomeSourceForm";
+import { IncomeSourcesPanel } from "../src/components/income/IncomeSourcesPanel";
 import { LedgerAccountProvisionModal } from "../src/components/income/LedgerAccountProvisionModal";
 import { ReferenceIncomePanel } from "../src/components/income/ReferenceIncomePanel";
 
 vi.mock("../src/api/income-api");
 vi.mock("../src/api/manual-expenses-api");
+vi.mock("../src/api/records-api");
 
 // Mock tanstack router Link and useNavigate and useParams
 let mockParams: Record<string, string> = {};
@@ -140,6 +143,51 @@ describe("F8 Income Tests", () => {
 
 	afterEach(() => {
 		cleanup();
+	});
+
+	it("offers no change for the source that the app uses itself", async () => {
+		const { wrapper } = createWrapper();
+		vi.mocked(incomeApi.fetchIncomeSources).mockResolvedValue({
+			sources: [
+				{ ...mockExtraSource, code: "PEOPLE_OVERPAYMENT", name: "Fazla" },
+			],
+			nextCursor: null,
+		});
+		render(<IncomeSourcesPanel />, { wrapper });
+		expect((await screen.findAllByText("Fazla")).length).toBeGreaterThan(0);
+		expect(screen.queryByRole("button", { name: /Düzelt|Arşivle/ })).toBeNull();
+	});
+
+	it("moves to the correction form, back to its button, and says that it was saved", async () => {
+		const { wrapper } = createWrapper();
+		vi.mocked(recordsApi.correctIncomeSource).mockResolvedValue({} as never);
+		render(<IncomeSourcesPanel />, { wrapper });
+		const button = (
+			await screen.findAllByRole("button", {
+				name: `Düzelt: ${mockRegularSource.name}`,
+			})
+		)[0] as HTMLElement;
+		button.focus();
+		fireEvent.click(button);
+		expect(document.activeElement).toBe(screen.getByLabelText("Kaynak adı"));
+		fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+		expect(await screen.findByText("Kaydedildi.")).toBeInTheDocument();
+		expect(document.activeElement).toBe(button);
+	});
+
+	it("keeps the correction open while its outcome is unknown", async () => {
+		const { wrapper } = createWrapper();
+		vi.mocked(recordsApi.correctIncomeSource).mockRejectedValue(
+			new TypeError("network"),
+		);
+		render(<IncomeSourcesPanel />, { wrapper });
+		const correct = (name: string) =>
+			screen.getAllByRole("button", { name: `Düzelt: ${name}` })[0] as Element;
+		await screen.findAllByText(mockRegularSource.name);
+		fireEvent.click(correct(mockRegularSource.name));
+		fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+		await screen.findByRole("button", { name: "Tekrar dene" });
+		expect(correct(mockExtraSource.name)).toBeDisabled();
 	});
 
 	// =========================================================================

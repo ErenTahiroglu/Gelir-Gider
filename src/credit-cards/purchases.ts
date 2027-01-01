@@ -49,6 +49,7 @@ import {
 	voidCanonicalTransactionWithLedgerInTransaction,
 } from "../transactions/ledger-lifecycle";
 import {
+	assertDebtCanBe,
 	assertNotRefunded,
 	runCreditCardReadTransaction,
 	runCreditCardTransaction,
@@ -1363,11 +1364,12 @@ export async function updateCreditCardPurchaseInTransaction({
 	const newCents = parsePositiveMoneyString(validAmount).cents;
 	const netDiff = newCents - oldCents;
 
-	// A refund can leave the card in credit; only a smaller debt is refused.
-	if (netDiff < 0n && currentCents + netDiff < 0n) {
-		throw new CreditCardError(
-			"CREDIT_CARD_LIABILITY_SHORTFALL",
-			"Updating purchase would result in negative credit card liability balance",
+	if (netDiff < 0n) {
+		await assertDebtCanBe(
+			tx,
+			validUserId,
+			liabilityAccountId,
+			currentCents + netDiff,
 		);
 	}
 
@@ -1839,12 +1841,12 @@ export async function voidCreditCardPurchaseInTransaction({
 	).cents;
 	const voidCents = parsePositiveMoneyString(latestRev.amount).cents;
 
-	if (currentCents - voidCents < 0n) {
-		throw new CreditCardError(
-			"CREDIT_CARD_LIABILITY_SHORTFALL",
-			"Voiding purchase would result in negative credit card liability balance",
-		);
-	}
+	await assertDebtCanBe(
+		tx,
+		validUserId,
+		liabilityAccountId,
+		currentCents - voidCents,
+	);
 
 	// 8. Fetch latest canonical revision
 	const [canonicalRev] = await tx
@@ -2801,11 +2803,12 @@ export async function updateCreditCardOpeningBalanceInTransaction({
 	const newCents = parsePositiveMoneyString(validAmount).cents;
 	const netDiff = newCents - oldCents;
 
-	// A refund can leave the card in credit; only a smaller debt is refused.
-	if (netDiff < 0n && currentCents + netDiff < 0n) {
-		throw new CreditCardError(
-			"CREDIT_CARD_LIABILITY_SHORTFALL",
-			"Updating opening balance would result in negative credit card liability balance",
+	if (netDiff < 0n) {
+		await assertDebtCanBe(
+			tx,
+			validUserId,
+			liabilityAccountId,
+			currentCents + netDiff,
 		);
 	}
 
@@ -3211,12 +3214,12 @@ export async function voidCreditCardOpeningBalanceInTransaction({
 	).cents;
 	const voidCents = parsePositiveMoneyString(latestRev.amount).cents;
 
-	if (currentCents - voidCents < 0n) {
-		throw new CreditCardError(
-			"CREDIT_CARD_LIABILITY_SHORTFALL",
-			"Voiding opening balance would result in negative credit card liability balance",
-		);
-	}
+	await assertDebtCanBe(
+		tx,
+		validUserId,
+		liabilityAccountId,
+		currentCents - voidCents,
+	);
 
 	// 8. Fetch latest canonical revision
 	const [canonicalRev] = await tx

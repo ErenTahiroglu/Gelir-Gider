@@ -782,11 +782,17 @@ export function ManualExpenseForm({
 					!existingExpense?.payload?.spendingCategoryId ? (
 						<option value="">Kategori Seçin (İsteğe bağlı)</option>
 					) : null}
-					{activeCategories.map((cat) => (
-						<option key={cat.id} value={cat.id}>
-							{cat.name}
-						</option>
-					))}
+					{(categoriesData?.categories ?? [])
+						.filter(
+							(cat) =>
+								cat.status === "ACTIVE" ||
+								cat.id === existingExpense?.payload?.spendingCategoryId,
+						)
+						.map((cat) => (
+							<option key={cat.id} value={cat.id}>
+								{cat.name}
+							</option>
+						))}
 				</select>
 			</div>
 

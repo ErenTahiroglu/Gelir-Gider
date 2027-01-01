@@ -10,7 +10,10 @@ import { resolveBudgetV2LiveSnapshot } from "../src/budget/live-resolver-v2.ts";
 import { createBasicLivingTarget } from "../src/budget/basic-living-config-v2.ts";
 import { getCashFlow } from "../src/cash-flow/service.ts";
 import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
-import { payCreditCardStatement } from "../src/credit-cards/payments.ts";
+import {
+	reconcileCreditCardStatement,
+	payCreditCardStatement,
+} from "../src/credit-cards/payments.ts";
 import {
 	recordCreditCardPurchase,
 	updateCreditCardPurchase,
@@ -21,7 +24,11 @@ import {
 	createCreditCardStatement,
 	getCreditCard,
 } from "../src/credit-cards/service.ts";
-import { getStatementReconciliationDraft } from "../src/credit-cards/statement-reconciliation.ts";
+import {
+	getStatementReconciliation,
+	getStatementReconciliationDraft,
+	reconcileStatement,
+} from "../src/credit-cards/statement-reconciliation.ts";
 import {
 	createCreditCardPurchaseSplit,
 	voidCreditCardPurchaseSplit,
@@ -31,7 +38,11 @@ import {
 	saveInstallmentSchedule,
 } from "../src/installments/service.ts";
 import { getLedgerAccountBalance } from "../src/ledger/balances.ts";
-import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
+import { analyzeDuplicatesAgainstDb } from "../src/imports/dedup.ts";
+import {
+	archiveMoneyAccount,
+	createProductLedgerAccount,
+} from "../src/ledger/product-accounts.ts";
 import {
 	createManualExpense,
 	updateManualExpense,
@@ -398,10 +409,13 @@ eq(
 );
 const next = await buy(paidCard, "120.00", { occurredAt: at(12, refundMonth) });
 eq(await debtOf(paidCard), "-180.00", "a new purchase uses the credit");
+const mistyped = await buy(paidCard, "50.00", {
+	occurredAt: at(12, refundMonth),
+});
 eq(
-	await codeOf(() => cancel(next)),
-	"CREDIT_CARD_LIABILITY_SHORTFALL",
-	"a purchase paid from the credit is refunded, not cancelled",
+	[await codeOf(() => cancel(mistyped)), await debtOf(paidCard)],
+	["OK", "-180.00"],
+	"a purchase typed by mistake on a card in credit can be cancelled",
 );
 eq(
 	await codeOf(() =>
@@ -464,6 +478,16 @@ const lateStatement = await createCreditCardStatement({
 	occurredAt: at(6, refundMonth),
 });
 await refund(billed, "60.00");
+const readiness = await reconcileCreditCardStatement({
+	db,
+	userId: USER,
+	statementId: lateStatement.statementId,
+});
+eq(
+	[readiness.liabilityCoverage, readiness.liabilityAfterPayment],
+	["READY", "-60.00"],
+	"a refund after the statement does not close its payment",
+);
 eq(
 	await codeOf(() =>
 		payCreditCardStatement({
@@ -480,6 +504,80 @@ eq(
 );
 eq(await debtOf(lateCard), "-60.00", "then the bank owes the refund");
 
+// The next statement has the refund as a line of its own.
+const newer = await buy(lateCard, "100.00", { occurredAt: at(20, refundMonth) });
+const nextStatement = await createCreditCardStatement({
+	...base(),
+	midasAccountId: midas.id,
+	cardId: lateCard,
+	cycleMonth: today.slice(0, 7),
+	statementAmount: "40.00",
+	reservePlacement: "OUTSIDE_MIDAS",
+	occurredAt: new Date(),
+});
+const check = (refundLine: string) =>
+	reconcileStatement({
+		...base(),
+		statementId: nextStatement.statementId,
+		statementRevisionId: nextStatement.revisionId,
+		components: [
+			{
+				componentType: "PURCHASE",
+				amount: "100.00",
+				ownership: "PERSONAL",
+				purchaseEventId: newer,
+			},
+			{
+				componentType: "ADJUSTMENT",
+				amount: refundLine,
+				ownership: "PERSONAL",
+				adjustmentKind: "REFUND",
+			},
+		],
+	});
+eq(
+	[await codeOf(() => check("50.00")), await codeOf(() => check("60.00"))],
+	["CREDIT_CARD_STATEMENT_RECONCILIATION_NOT_BALANCED", "OK"],
+	"a refund line lowers the sum of the statement",
+);
+const checked = await getStatementReconciliation({
+	db,
+	userId: USER,
+	statementId: nextStatement.statementId,
+});
+eq(
+	[checked.status, checked.personalCents.toString()],
+	["RECONCILED", "4000"],
+	"and the checked statement keeps it",
+);
+
+// An old refund says nothing about a statement that came after it.
+const gapCard = await card("GAP");
+const exceedsNow = async () =>
+	JSON.stringify(await getCashFlow(db, USER, {} as never)).includes(
+		"STATEMENT_EXCEEDS_RECORDED_DEBT",
+	);
+await buy(gapCard, "200.00");
+const beforeGap = await exceedsNow();
+await refund(
+	await buy(gapCard, "200.00"),
+	"200.00",
+);
+await createCreditCardStatement({
+	...base(),
+	midasAccountId: midas.id,
+	cardId: gapCard,
+	cycleMonth: today.slice(0, 7),
+	statementAmount: "300.00",
+	reservePlacement: "OUTSIDE_MIDAS",
+	occurredAt: new Date(),
+});
+eq(
+	[beforeGap, await exceedsNow()],
+	[false, true],
+	"a statement above the debt is a gap, whatever was refunded before it",
+);
+
 console.log("\n== MONEY BACK INTO AN ACCOUNT ==");
 const toCash = await refund(paid, "40.00", { accountId: cash });
 eq(
@@ -488,6 +586,53 @@ eq(
 	"a card purchase refunded in cash leaves the card alone",
 );
 await undo(toCash.id);
+const incomeRow = (amount: string) => ({
+	rowOrdinal: 0,
+	recordType: "INCOME_RECEIPT",
+	rawRowHash: "a".repeat(64),
+	semanticFingerprint: "b".repeat(64),
+	externalTransactionIdHash: null,
+	initialStatus: "READY",
+	payload: {
+		recordType: "INCOME_RECEIPT",
+		incomeSourceId: key(),
+		destinationAccountId: cash,
+		amount,
+	},
+	occurredAt: at(10, refundMonth),
+});
+const looked = async (amount: string) =>
+	(
+		await db.transaction((tx) =>
+			analyzeDuplicatesAgainstDb(tx, USER, "GENERIC", [
+				incomeRow(amount) as never,
+			]),
+		)
+	).rowsWithStatus[0]?.candidates.map((c) => c.candidateType);
+const known = await refund(paid, "41.00", { accountId: cash });
+eq(
+	[await looked("41.00"), await looked("42.00")],
+	[["PURCHASE_REFUND"], []],
+	"the bank row of a refund asks before it becomes income",
+);
+await undo(known.id);
+eq(await looked("41.00"), [], "an undone refund does not ask");
+const shortLived = await account("CLOSED");
+const intoClosed = await refund(paid, "5.00", { accountId: shortLived });
+await recordOwnMoney(db, USER, {
+	kind: "TRANSFER",
+	accountId: shortLived,
+	toAccountId: cash,
+	occurredOn: dayOf(refundMonth, 11),
+	amount: "5.00",
+	idempotencyKey: key(),
+});
+await archiveMoneyAccount({ db, userId: USER, accountId: shortLived });
+eq(
+	await codeOf(() => undo(intoClosed.id)),
+	"REFUND_ACCOUNT_INVALID",
+	"a refund into an archived account is not undone",
+);
 const groceries = await spend("80.00");
 const manual = await refund(groceries, "30.00", {
 	purchaseKind: "MANUAL",
@@ -495,7 +640,7 @@ const manual = await refund(groceries, "30.00", {
 });
 eq(
 	[await moneyIn(bank), await moneyIn(cash)],
-	["5030.00", "4320.00"],
+	["5030.00", "4325.00"],
 	"a cash purchase can be refunded into another account",
 );
 eq(
@@ -698,6 +843,43 @@ eq(
 	"parts of any size add up to the whole purchase",
 );
 
+const cem = await person("Cem");
+const half = await buy(sharedCard, "100.00");
+await createCreditCardPurchaseSplit({
+	...base(),
+	purchaseEventId: half,
+	method: "EQUAL",
+	participants: [{ personId: cem }],
+	occurredAt: at(5),
+});
+await recordPersonReceivableSettlement({
+	...base(),
+	obligationId: await receivable(cem),
+	cashAmount: "30.00",
+	destinationAssetAccountId: cash,
+	occurredAt: at(8),
+});
+const halfRefund = await refund(half, "100.00");
+eq(
+	await openOf(cem),
+	[
+		["PAYABLE", "30.00", "OPEN"],
+		["RECEIVABLE", "0.00", "SETTLED"],
+	],
+	"a part that was paid becomes a debt, the rest is not owed any more",
+);
+eq(
+	[await codeOf(() => undo(halfRefund.id)), await openOf(cem)],
+	[
+		"OK",
+		[
+			["PAYABLE", "0.00", "VOID"],
+			["RECEIVABLE", "20.00", "OPEN"],
+		],
+	],
+	"and the undo takes both back",
+);
+
 console.log("\n== INSTALMENTS ==");
 const planCard = await card("PLAN");
 const plan = await buy(planCard, "600.00", { installmentCount: 3 });
@@ -821,10 +1003,26 @@ const direct = async (payload: Record<string, unknown>, day = 10) => {
 	}
 };
 eq(
-	await direct({ ...source?.payload, amount: "450.01" }),
+	await direct({
+		...source?.payload,
+		amount: "450.01",
+		userShare: "450.01",
+	}),
 	"REFUND_TOO_MUCH",
 	"a direct write above the purchase is refused",
 );
+for (const [fields, words] of [
+	[{ amount: "1.005", userShare: "1.005" }, "A refund has an"],
+	[{ amount: "1.00", userShare: "1.00", people: "x" }, "A refund has an"],
+	[{ amount: "1.00", userShare: "5000.00" }, "The parts of a "],
+	[{ amount: "1.00", userShare: "1.00", purchaseId: key() }, "The two names o"],
+] as const) {
+	eq(
+		await direct({ ...source?.payload, ...fields }),
+		words,
+		`the database refuses ${JSON.stringify(fields).slice(0, 40)}`,
+	);
+}
 
 if (REAL) {
 	console.log("\n== TWO REFUNDS AT THE SAME MOMENT ==");
@@ -866,6 +1064,24 @@ eq(
 	),
 	[0, 1],
 	"a purchase whose day was corrected is in its new month only",
+);
+await refund(
+	await buy(sharedCard, "900.00", { purchaseCategory: "MANDATORY_EXPENSE" }),
+	"900.00",
+);
+const lowMonth = (
+	(await getCashFlow(db, USER, { month: refundMonth } as never)) as unknown as {
+		window: Record<string, { value: unknown; state: string }>;
+	}
+).window;
+eq(
+	[
+		String(lowMonth.necessaryOutflow?.value).startsWith("-"),
+		lowMonth.coverageBp?.state,
+		lowMonth.deficit?.value,
+	],
+	[true, "NOT_APPLICABLE", "0.00"],
+	"a month with more refunds than spending can be read",
 );
 eq(await integrity(), "0", "every entry of the ledger balances");
 

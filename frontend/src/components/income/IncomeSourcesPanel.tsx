@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Archive, Plus, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/errors";
 import { archiveIncomeSource, fetchIncomeSources } from "../../api/income-api";
 import type {
@@ -46,6 +46,10 @@ export function formatReferenceMethodLabel(
 	}
 }
 
+/** The app itself records here what people pay too much; it must stay. */
+const canChange = (source: ProductIncomeSourceItem) =>
+	source.archivedAt === null && source.code !== "PEOPLE_OVERPAYMENT";
+
 export function IncomeSourcesPanel() {
 	const queryClient = useQueryClient();
 	const [includeArchived, setIncludeArchived] = useState(false);
@@ -53,6 +57,20 @@ export function IncomeSourcesPanel() {
 	const [correcting, setCorrecting] = useState<ProductIncomeSourceItem | null>(
 		null,
 	);
+
+	const [saved, setSaved] = useState(false);
+	// The button that opened the form gets the focus back.
+	const opener = useRef<HTMLElement | null>(null);
+	useEffect(() => {
+		if (!correcting) opener.current?.focus();
+	}, [correcting]);
+	const openCorrection =
+		(source: ProductIncomeSourceItem) =>
+		(event: MouseEvent<HTMLButtonElement>) => {
+			opener.current = event.currentTarget;
+			setSaved(false);
+			setCorrecting(source);
+		};
 
 	const {
 		data,
@@ -151,11 +169,16 @@ export function IncomeSourcesPanel() {
 				</div>
 			)}
 
+			{saved && <p role="status">Kaydedildi.</p>}
+
 			{correcting && (
 				<IncomeSourceCorrection
 					key={correcting.sourceId}
 					source={correcting}
-					onClose={() => setCorrecting(null)}
+					onClose={(wasSaved = false) => {
+						setSaved(wasSaved);
+						setCorrecting(null);
+					}}
 				/>
 			)}
 
@@ -249,22 +272,25 @@ export function IncomeSourcesPanel() {
 												)}
 											</td>
 											<td className="text-right">
-												{!isArchived && (
+												{canChange(source) && (
 													<button
 														type="button"
 														className="btn btn-sm btn-ghost"
-														onClick={() => setCorrecting(source)}
+														onClick={openCorrection(source)}
+														disabled={correcting !== null}
 														aria-label={`Düzelt: ${source.name}`}
 													>
 														Düzelt
 													</button>
 												)}
-												{!isArchived && (
+												{canChange(source) && (
 													<button
 														type="button"
 														className="btn btn-sm btn-ghost text-danger"
 														onClick={() => handleArchive(source)}
-														disabled={archiveMutation.isPending}
+														disabled={
+															archiveMutation.isPending || correcting !== null
+														}
 														title="Gelir Kaynağını Arşivle"
 														data-testid={`btn-archive-source-${source.sourceId}`}
 													>
@@ -322,22 +348,25 @@ export function IncomeSourcesPanel() {
 											</span>
 										</div>
 
-										{!isArchived && (
+										{canChange(source) && (
 											<button
 												type="button"
 												className="btn btn-sm btn-secondary"
-												onClick={() => setCorrecting(source)}
+												onClick={openCorrection(source)}
+												disabled={correcting !== null}
 												aria-label={`Düzelt: ${source.name}`}
 											>
 												Düzelt
 											</button>
 										)}
-										{!isArchived && (
+										{canChange(source) && (
 											<button
 												type="button"
 												className="btn btn-sm btn-outline-danger"
 												onClick={() => handleArchive(source)}
-												disabled={archiveMutation.isPending}
+												disabled={
+													archiveMutation.isPending || correcting !== null
+												}
 											>
 												<Archive size={14} aria-hidden="true" />
 												<span className="ml-1">Arşivle</span>

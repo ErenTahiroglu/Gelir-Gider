@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { ProductIncomeSourceItem } from "../../api/income-types";
 import { correctIncomeSource } from "../../api/records-api";
+import { focusOnOpen } from "../../lib/focus";
 import { normalizeTurkishMoneyInput } from "../../lib/money";
 import { useExclusiveWrite } from "../../lib/use-exclusive-write";
 import { WriteStatus } from "../common/WriteStatus";
@@ -12,7 +13,7 @@ export function IncomeSourceCorrection({
 	onClose,
 }: {
 	source: ProductIncomeSourceItem;
-	onClose: () => void;
+	onClose: (saved?: boolean) => void;
 }) {
 	const client = useQueryClient();
 	const [name, setName] = useState(source.name);
@@ -48,7 +49,7 @@ export function IncomeSourceCorrection({
 		const fields = { name: name.trim(), expectedMonthlyAmount };
 		void write.run({
 			send: () => correctIncomeSource(source.sourceId, fields),
-			done: onClose,
+			done: () => onClose(true),
 		});
 	}
 
@@ -68,6 +69,7 @@ export function IncomeSourceCorrection({
 						</label>
 						<input
 							id="correct-name"
+							ref={focusOnOpen}
 							className="form-input"
 							maxLength={120}
 							value={name}
@@ -91,7 +93,11 @@ export function IncomeSourceCorrection({
 					<button type="submit" className="btn btn-primary">
 						Kaydet
 					</button>{" "}
-					<button type="button" className="btn btn-secondary" onClick={onClose}>
+					<button
+						type="button"
+						className="btn btn-secondary"
+						onClick={() => onClose()}
+					>
 						Vazgeç
 					</button>
 				</fieldset>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import migration0019Sql from "../migrations/0019_harden_budget_plan_integrity.sql?raw";
 import migration0065Sql from "../migrations/0065_add_credit_card_statement_reconciliation.sql?raw";
+import migration0100Sql from "../migrations/0100_refund_line_and_duplicate.sql?raw";
 import journal from "../migrations/meta/_journal.json";
 import { computeRestoreOrderFromSchema } from "../scripts/restore-backup";
 import { getBackupTableDescriptors } from "../src/backups/registry";
@@ -52,7 +53,8 @@ describe("Migration 0065 -- credit-card statement reconciliation", () => {
 		expect(sql).toContain(
 			`"ownership" IN ('${CC_STATEMENT_RECON_OWNERSHIPS.join("', '")}')`,
 		);
-		expect(sql).toContain(
+		// 0100 adds a refund line.
+		expect(migration0100Sql).toContain(
 			`"adjustment_kind" IN ('${CC_STATEMENT_RECON_ADJUSTMENT_KINDS.join("', '")}')`,
 		);
 	});
