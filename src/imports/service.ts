@@ -5,6 +5,7 @@ import {
 	creditCardLiabilityEventRevisions,
 	creditCardLiabilityEvents,
 } from "../db/schema/credit-card-ledger";
+import { creditCards } from "../db/schema/credit-cards";
 import {
 	IMPORT_RESULT_TARGET_TYPES,
 	type ImportDuplicateCandidateType,
@@ -23,6 +24,7 @@ import {
 	importRows,
 } from "../db/schema/imports";
 import { incomeReceiptRevisions, incomeReceipts } from "../db/schema/income";
+import { ledgerAccounts } from "../db/schema/ledger";
 import { createIncomeReceiptInTransaction } from "../income/receipts";
 import { withImportTransaction } from "./boundary";
 import { analyzeDuplicatesAgainstDb } from "./dedup";
@@ -896,6 +898,31 @@ async function assertNotRecordedMeanwhile(
 	await tx.execute(
 		sql`select pg_advisory_xact_lock(hashtextextended(${`import-apply:${userId}`}, 0))`,
 	);
+	// Nor would a record by hand: it locks its card, or the account it posts to.
+	const payload = revision.payload as NormalizedImportPayload;
+	if ("cardId" in payload && payload.cardId) {
+		await tx
+			.select({ id: creditCards.id })
+			.from(creditCards)
+			.where(
+				and(eq(creditCards.id, payload.cardId), eq(creditCards.userId, userId)),
+			)
+			.for("update");
+	} else if (
+		"destinationAccountId" in payload &&
+		payload.destinationAccountId
+	) {
+		await tx
+			.select({ id: ledgerAccounts.id })
+			.from(ledgerAccounts)
+			.where(
+				and(
+					eq(ledgerAccounts.id, payload.destinationAccountId),
+					eq(ledgerAccounts.userId, userId),
+				),
+			)
+			.for("update");
+	}
 	const [found] = (
 		await analyzeDuplicatesAgainstDb(tx, userId, provider, [
 			{
@@ -905,7 +932,7 @@ async function assertNotRecordedMeanwhile(
 				semanticFingerprint: row.semanticFingerprint,
 				externalTransactionIdHash: null,
 				initialStatus: "READY",
-				payload: revision.payload as NormalizedImportPayload,
+				payload,
 				occurredAt: revision.occurredAt,
 			},
 		])
@@ -937,7 +964,6 @@ async function assertNotRecordedMeanwhile(
 	).map(({ id, rowId }) => ({ id, asked: known.includes(rowId) }));
 	// Other shops in one file are other purchases. An equal or missing shop is a
 	// question, also when the row got its card only after the file was compared.
-	const payload = revision.payload as NormalizedImportPayload;
 	const named = "merchant" in payload && Boolean(payload.merchant?.trim());
 	const isNews = (c: (typeof found.candidates)[number]) =>
 		!known.includes(c.candidateId) &&

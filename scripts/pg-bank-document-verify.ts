@@ -14,6 +14,7 @@ import {
 import {
 	recordCreditCardOpeningBalance,
 	recordCreditCardPurchase,
+	recordCreditCardPurchaseInTransaction,
 } from "../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../src/credit-cards/service.ts";
 import { parseGenericCsvV1 } from "../src/imports/generic-csv.ts";
@@ -23,11 +24,15 @@ import {
 	resolveImportRow,
 	stageImportBatch,
 } from "../src/imports/service.ts";
+import { createIncomeReceiptInTransaction } from "../src/income/receipts.ts";
+import { createIncomeSource } from "../src/income/sources.ts";
+import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
 import {
 	codeOf,
 	eq,
 	finish,
 	openVerifyDatabase,
+	REAL,
 	USER,
 } from "./helpers/verify-db.ts";
 
@@ -332,5 +337,91 @@ eq(
 	[1, 2, null],
 	"the later row is recorded; the refused rows stay",
 );
+
+if (REAL) {
+	console.log("\n== THE SAME RECORD BY HAND AT THE SAME MOMENT ==");
+	type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+	/** The import starts while the record by hand is not stored yet. */
+	const together = async (
+		row: { id: string; latestRevisionNo: number } | undefined,
+		byHand: (tx: Tx) => Promise<unknown>,
+	) => {
+		if (!row) throw new Error("row");
+		let imported: Promise<string> = Promise.resolve("");
+		await db.transaction(async (tx) => {
+			await byHand(tx);
+			imported = codeOf(() => apply(row));
+			await new Promise((done) => setTimeout(done, 500));
+		});
+		return imported;
+	};
+	const moment = await newCard("CARD_K");
+	const purchase = (amount: string) => (tx: Tx) =>
+		recordCreditCardPurchaseInTransaction({
+			tx,
+			userId: USER,
+			cardId: moment,
+			amount,
+			purchaseCategory: "DISCRETIONARY_SPEND",
+			occurredAt: at("2026-01-06"),
+			idempotencyKey: key(),
+		});
+	const [market, cafe] = (await stage(moment, "UNCLASSIFIED")).rows;
+	eq(
+		await together(cafe, purchase("85.00")),
+		"IMPORT_POSSIBLE_DUPLICATE",
+		"an equal purchase by hand stops the row, and the owner is asked",
+	);
+	eq(
+		await together(market, purchase("12.00")),
+		"OK",
+		"another purchase does not stop it",
+	);
+
+	const ledgerAccount = async (code: string, accountType: "ASSET" | "INCOME") =>
+		(
+			await createProductLedgerAccount({
+				db,
+				userId: USER,
+				code,
+				name: code,
+				accountType,
+			})
+		).account.id;
+	const bank = await ledgerAccount("BANK", "ASSET");
+	const sourceId = (
+		await createIncomeSource({
+			db,
+			userId: USER,
+			code: "JOB",
+			name: "Job",
+			nature: "EXTRA",
+			referenceMethod: "EXCLUDED",
+			incomeLedgerAccountId: await ledgerAccount("JOB", "INCOME"),
+			activeFrom: "2026-01-01",
+		})
+	).id;
+	const [income] = (
+		await stageCsv(
+			`recordType,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,${sourceId},${bank},2026-01-09,70.00\n`,
+		)
+	).rows;
+	eq(
+		await together(income, (tx) =>
+			createIncomeReceiptInTransaction({
+				tx,
+				userId: USER,
+				sourceId,
+				destinationAccountId: bank,
+				amount: "70.00",
+				receivedAt: at("2026-01-09"),
+				idempotencyKey: key(),
+				provenance: { type: "MANUAL", ref: "x" } as never,
+			}),
+		),
+		"IMPORT_POSSIBLE_DUPLICATE",
+		"so does an equal income by hand",
+	);
+}
 
 await finish(close);
