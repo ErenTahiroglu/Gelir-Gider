@@ -935,14 +935,16 @@ async function assertNotRecordedMeanwhile(
 				),
 			)
 	).map(({ id, rowId }) => ({ id, asked: known.includes(rowId) }));
-	// Other shops in one file are other purchases. An equal shop is a question,
-	// also when the row got its card only after the file was compared.
+	// Other shops in one file are other purchases. An equal or missing shop is a
+	// question, also when the row got its card only after the file was compared.
+	const payload = revision.payload as NormalizedImportPayload;
+	const named = "merchant" in payload && Boolean(payload.merchant?.trim());
 	const isNews = (c: (typeof found.candidates)[number]) =>
 		!known.includes(c.candidateId) &&
 		!made.some(
 			({ id, asked }) =>
 				id === c.candidateId &&
-				(asked || c.reasonCode === "SAME_CARD_DATE_AMOUNT"),
+				(asked || (named && c.reasonCode === "SAME_CARD_DATE_AMOUNT")),
 		);
 	if (found.candidates.some(isNews)) {
 		throw new ImportError(

@@ -76,7 +76,7 @@ const NOT_A_ROW =
 	/^(genel |ara |sayfa )?toplam|^devreden|^devir( |$)|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
-	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu?))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( borç| tutar)?$/;
+	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu?))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( bor[çc]| tutar)?$/;
 const LOOKS_LIKE_MONEY = /\d[.,]\d{2}(?!\d)/;
 /** Also a day in a form that is not read. */
 const LOOKS_LIKE_DAY =
