@@ -1,4 +1,4 @@
-import { asc, gt } from "drizzle-orm";
+import { asc, getTableColumns, gt } from "drizzle-orm";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import type { DatabaseTransaction } from "../db/client";
 import { BackupError } from "./errors";
@@ -143,6 +143,10 @@ async function exportTable(
 					tableContentHash: "",
 				};
 			}
+			// A row has the names of the code, not those of the database.
+			const pkName = Object.entries(getTableColumns(table)).find(
+				([, column]) => column === pkCol,
+			)?.[0] as string;
 			let lastPk: unknown;
 			while (true) {
 				let query = dynamicTx
@@ -176,7 +180,7 @@ async function exportTable(
 					break;
 				}
 				const lastRow = rawChunk[rawChunk.length - 1];
-				lastPk = lastRow ? lastRow[pkCol.name] : undefined;
+				lastPk = lastRow?.[pkName];
 			}
 		} else {
 			let offset = 0;

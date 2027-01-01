@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { exportDatabaseSnapshot } from "../src/backups/export.ts";
+import { BACKUP_CHUNK_SIZE, exportDatabaseSnapshot } from "../src/backups/export.ts";
 import { computeTableContentHash } from "../src/backups/manifest.ts";
 import { getBackupTableDescriptors } from "../src/backups/registry.ts";
 import { setDatabaseFactoryOverrideForTest } from "../src/db/client.ts";
@@ -116,6 +116,26 @@ if (restored) {
 	}
 	check(refused, "append-only guards are active after the restore");
 }
+
+// More rows than one read, in a table whose key is not called "id".
+const many = "credit_card_purchase_split_revision_seals";
+await target.pg.exec("set session_replication_role = replica");
+await target.pg.exec(`delete from ${many}`);
+await target.pg.exec(
+	`insert into ${many} (split_revision_id) select gen_random_uuid() from generate_series(1, ${BACKUP_CHUNK_SIZE + 1})`,
+);
+const large = await target.db
+	// biome-ignore lint/suspicious/noExplicitAny: drizzle tx
+	.transaction((tx: any) => exportDatabaseSnapshot(tx))
+	.catch((e: Error) => e);
+const count = large.tables?.find(
+	(t: { tableName: string }) => t.tableName === many,
+)?.rowCount;
+check(
+	count === BACKUP_CHUNK_SIZE + 1,
+	"a table with more rows than one read is exported one time",
+	count === undefined ? String(large) : "",
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
