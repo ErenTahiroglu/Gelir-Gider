@@ -1,7 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import type { DatabaseOrTransaction } from "../db/client";
 import { effectiveRevisionAsOf } from "../db/effective-revision";
-import { creditCardLiabilityEvents } from "../db/schema/credit-card-ledger";
+import {
+	creditCardLiabilityEventRevisions,
+	creditCardLiabilityEvents,
+} from "../db/schema/credit-card-ledger";
 import {
 	creditCardPurchaseSplitParticipants,
 	creditCardPurchaseSplitRevisionItems,
@@ -166,13 +169,38 @@ function groupBy<R>(rows: R[], keyOf: (row: R) => string) {
 }
 
 /**
- * The rows of all splits of the user's purchases, in five queries, for a
- * reader of many purchases.
+ * The purchases that any revision puts between two instants. The current one
+ * decides, so a reader loads all revisions of these and looks again.
+ */
+export const purchasesWithin = (
+	db: DatabaseOrTransaction,
+	from: Date,
+	to: Date,
+) =>
+	db
+		.select({ id: creditCardLiabilityEventRevisions.eventId })
+		.from(creditCardLiabilityEventRevisions)
+		.where(
+			and(
+				gte(creditCardLiabilityEventRevisions.occurredAt, from),
+				lt(creditCardLiabilityEventRevisions.occurredAt, to),
+			),
+		);
+
+/**
+ * The rows of the splits of the user's purchases between two instants, in five
+ * queries, for a reader of many purchases.
  */
 export async function loadPurchaseSplitRows(
 	db: DatabaseOrTransaction,
 	userId: string,
+	from: Date,
+	to: Date,
 ): Promise<PurchaseSplitRows & { purchaseIds: Set<string> }> {
+	const within = inArray(
+		creditCardPurchaseSplits.purchaseEventId,
+		purchasesWithin(db, from, to),
+	);
 	const splits = await db
 		.select({
 			id: creditCardPurchaseSplits.id,
@@ -187,7 +215,7 @@ export async function loadPurchaseSplitRows(
 				creditCardPurchaseSplits.purchaseEventId,
 			),
 		)
-		.where(eq(creditCardLiabilityEvents.userId, userId));
+		.where(and(eq(creditCardLiabilityEvents.userId, userId), within));
 	const splitOf = new Map(splits.map((row) => [row.purchaseEventId, row]));
 	const purchaseIds = new Set(splitOf.keys());
 	const none = async () => [];
@@ -201,7 +229,7 @@ export async function loadPurchaseSplitRows(
 			participantsOf: none,
 		};
 	}
-	const mine = eq(creditCardPurchaseSplits.userId, userId);
+	const mine = and(eq(creditCardPurchaseSplits.userId, userId), within);
 	const revisions = groupBy(
 		await db
 			.select({

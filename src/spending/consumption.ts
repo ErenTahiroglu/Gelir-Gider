@@ -5,10 +5,11 @@
  * A refund lowers the month in which it came, not the month of its purchase.
  * One function for the dashboard and the period report, so they cannot differ.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { getServerNow } from "../credit-cards/clock";
 import {
 	loadPurchaseSplitRows,
+	purchasesWithin,
 	resolveAuthoritativePurchaseSplitAsOf,
 } from "../credit-cards/purchase-split-read";
 import type { DatabaseTransaction } from "../db/client";
@@ -70,7 +71,7 @@ export async function consumptionBetween(
 		rows: R[],
 		chain: (row: R) => string,
 	) => currentRevisions(recordedBefore(rows, knownUntil), chain);
-	const splits = await loadPurchaseSplitRows(tx, userId);
+	const splits = await loadPurchaseSplitRows(tx, userId, from, to);
 
 	const purchases = current(
 		await tx
@@ -98,6 +99,7 @@ export async function consumptionBetween(
 				and(
 					eq(creditCardLiabilityEvents.userId, userId),
 					eq(creditCardLiabilityEvents.eventType, "PURCHASE"),
+					inArray(creditCardLiabilityEvents.id, purchasesWithin(tx, from, to)),
 				),
 			),
 		(row) => row.id,
@@ -152,6 +154,19 @@ export async function consumptionBetween(
 				and(
 					eq(canonicalTransactions.userId, userId),
 					eq(canonicalTransactions.kind, "MANUAL_EXPENSE"),
+					// As for the purchases: every chain that could be in the period.
+					inArray(
+						canonicalTransactions.id,
+						tx
+							.select({ id: transactionRevisions.transactionId })
+							.from(transactionRevisions)
+							.where(
+								and(
+									gte(transactionRevisions.occurredAt, from),
+									lt(transactionRevisions.occurredAt, to),
+								),
+							),
+					),
 				),
 			),
 		(row) => row.id,

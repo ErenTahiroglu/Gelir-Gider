@@ -2,7 +2,7 @@
  * Verified installment rows of a card purchase (S6). The full purchase is
  * already card debt; the rows only say when the bank bills it. No money moves.
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { computeDueDate, computeStatementDate } from "../credit-cards/calendar";
 import type { Database, DatabaseTransaction } from "../db/client";
 import {
@@ -341,7 +341,35 @@ export async function upcomingInstallments(
 		})
 		.from(purchaseRevisions)
 		.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
-		.where(eq(purchases.userId, userId));
+		.where(
+			and(
+				eq(purchases.userId, userId),
+				// Older purchases in one part, without saved rows, change nothing
+				// here: the oldest cycle that is asked for closed 3 months ago.
+				or(
+					eq(purchases.eventType, "OPENING_BALANCE"),
+					inArray(
+						purchases.id,
+						tx
+							.select({ id: purchaseRevisions.eventId })
+							.from(purchaseRevisions)
+							.where(
+								or(
+									gt(purchaseRevisions.installmentCount, 1),
+									gt(purchaseRevisions.purchaseDate, sql`${today}::date - 150`),
+								),
+							),
+					),
+					inArray(
+						purchases.id,
+						tx
+							.select({ id: schedules.purchaseEventId })
+							.from(schedules)
+							.where(eq(schedules.userId, userId)),
+					),
+				),
+			),
+		);
 	const refunded = refundedToCard(await refundsOf(tx, userId));
 	const events = currentRevisions(history, (row) => row.eventId).map((e) => ({
 		...e,

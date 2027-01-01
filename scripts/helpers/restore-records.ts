@@ -8,6 +8,7 @@ import {
 	voidCreditCardPurchase,
 } from "../../src/credit-cards/purchases.ts";
 import { createCreditCard } from "../../src/credit-cards/service.ts";
+import { createCreditCardPurchaseSplit } from "../../src/credit-cards/splits.ts";
 import type { Database } from "../../src/db/client.ts";
 import { recordFamilyMoney } from "../../src/family-consumption/family-money.ts";
 import {
@@ -25,14 +26,20 @@ import {
 	setHistoryCutover,
 	withdrawHistoryBatch,
 } from "../../src/history/service.ts";
+import {
+	correctIncomeSource,
+	createIncomeSource,
+} from "../../src/income/sources.ts";
 import { saveInstallmentSchedule } from "../../src/installments/service.ts";
 import { createLedgerAccount } from "../../src/ledger/accounts.ts";
 import { createProductLedgerAccount } from "../../src/ledger/product-accounts.ts";
 import { closeMonth } from "../../src/month-close-v3/service.ts";
+import { createPerson } from "../../src/people/people.ts";
 import {
 	answerRecommendation,
 	listRecommendations,
 } from "../../src/recommendations/service.ts";
+import { recordRefund, voidRefund } from "../../src/refunds/service.ts";
 
 export const RESTORE_USER = "11111111-aaaa-4aaa-8aaa-555555555555";
 
@@ -207,6 +214,75 @@ export async function seedCorrectedRecords(
 		eventId: bought.eventId,
 		expectedRevisionNo: 2,
 		idempotencyKey: "r-p3",
+	});
+
+	// Refunds of a shared purchase: one stands, one was undone.
+	const friend = await createPerson({
+		db,
+		userId: USER,
+		displayName: "Friend",
+		relationship: "FRIEND",
+		occurredAt: new Date("2026-06-01T09:00:00Z"),
+		idempotencyKey: "r-friend",
+	} as never);
+	const shared = await recordCreditCardPurchase({
+		db,
+		userId: USER,
+		cardId: card.cardId,
+		amount: "90.00",
+		purchaseCategory: "MANDATORY_EXPENSE",
+		occurredAt: new Date("2026-06-03T09:00:00Z"),
+		idempotencyKey: "r-shared",
+	});
+	await createCreditCardPurchaseSplit({
+		db,
+		userId: USER,
+		purchaseEventId: shared.eventId,
+		method: "EQUAL",
+		participants: [{ personId: friend.person.personId }],
+		occurredAt: new Date("2026-06-03T09:00:00Z"),
+		idempotencyKey: "r-split",
+	});
+	for (const undone of [true, false]) {
+		const refund = await recordRefund(db, USER, {
+			purchaseKind: "CARD",
+			purchaseId: shared.eventId,
+			amount: undone ? "20.00" : "30.00",
+			occurredOn: "2026-06-10",
+			idempotencyKey: `r-refund-${undone}`,
+		} as never);
+		if (undone) {
+			await voidRefund(db, USER, refund.id, {
+				expectedRevisionNo: 1,
+				idempotencyKey: "r-refund-void",
+			} as never);
+		}
+	}
+
+	const salary = await createProductLedgerAccount({
+		db,
+		userId: USER,
+		code: "SALARY_R",
+		name: "Salary",
+		accountType: "INCOME",
+	});
+	const source = await createIncomeSource({
+		db,
+		userId: USER,
+		code: "JOB_R",
+		name: "Jbo",
+		nature: "REGULAR",
+		referenceMethod: "FIXED_MONTHLY",
+		expectedMonthlyAmount: "100.00",
+		incomeLedgerAccountId: salary.account.id,
+		activeFrom: "2026-01-01",
+	});
+	await correctIncomeSource({
+		db,
+		userId: USER,
+		sourceId: source.id,
+		name: "Job",
+		expectedMonthlyAmount: "110.00",
 	});
 
 	// Two closes of one month: the second one needs the first.

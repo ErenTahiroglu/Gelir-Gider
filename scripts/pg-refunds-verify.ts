@@ -848,6 +848,25 @@ if (REAL) {
 		"a refund and a cancel cannot both win",
 	);
 }
+const mover = await buy(await card("MOVED"), "70.00");
+await updateCreditCardPurchase({
+	...base(),
+	eventId: mover,
+	expectedRevisionNo: 1,
+	amount: "70.00",
+	purchaseCategory: "DISCRETIONARY_SPEND",
+	occurredAt: at(5, refundMonth),
+} as never);
+eq(
+	await Promise.all(
+		[month, refundMonth].map(
+			async (m) =>
+				(await linesOf(m)).filter((l) => l.subjectId === mover).length,
+		),
+	),
+	[0, 1],
+	"a purchase whose day was corrected is in its new month only",
+);
 eq(await integrity(), "0", "every entry of the ledger balances");
 
 await finish(close);
