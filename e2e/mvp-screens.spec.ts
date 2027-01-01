@@ -256,6 +256,53 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		expect(errors).toEqual([]);
 	});
 
+	test("accounts and categories are added, corrected and archived", async ({
+		page,
+	}) => {
+		const errors: string[] = [];
+		page.on("pageerror", (err) => errors.push(err.message));
+		await attachVirtualAuthenticator(page);
+		await authenticateOrUnlock(page);
+		await load(page, "/settings/records");
+
+		const accounts = page.getByRole("region", {
+			name: "Banka ve nakit hesapları",
+		});
+		await accounts.getByRole("button", { name: "Yeni hesap ekle" }).click();
+		await accounts.getByLabel("Yeni hesabın adı").fill("Cüzdan E2E");
+		await accounts.getByRole("button", { name: "Ekle", exact: true }).click();
+		await accounts.getByRole("button", { name: "Düzenle: Cüzdan E2E" }).click();
+		await accounts.getByLabel("Yeni ad").fill("Eski cüzdan");
+		await audit(page, "accounts and categories");
+		await accounts.getByRole("button", { name: "Kaydet" }).click();
+		await accounts
+			.getByRole("button", { name: "Arşivle: Eski cüzdan" })
+			.click();
+		await accounts.getByRole("button", { name: "Evet, arşivle" }).click();
+		await expect(accounts.getByText("Kaydedildi.")).toBeVisible();
+		await expect(accounts.getByText("Eski cüzdan")).toHaveCount(0);
+
+		const categories = page.getByRole("region", {
+			name: "Harcama kategorileri",
+		});
+		await categories.getByLabel("Yeni kategorinin adı").fill("Evcil hayvan");
+		await categories.getByRole("button", { name: "Ekle", exact: true }).click();
+		await categories
+			.getByRole("button", { name: "Düzenle: Evcil hayvan" })
+			.click();
+		await categories.getByLabel("Yeni ad").fill("Market");
+		await categories.getByRole("button", { name: "Kaydet" }).click();
+		await expect(categories.getByRole("alert")).toContainText("zaten var");
+		await categories.getByLabel("Yeni ad").fill("Hayvan bakımı");
+		await categories.getByRole("button", { name: "Kaydet" }).click();
+		await categories
+			.getByRole("button", { name: "Arşivle: Hayvan bakımı" })
+			.click();
+		await categories.getByRole("button", { name: "Evet, arşivle" }).click();
+		await expect(categories.getByText("Hayvan bakımı")).toHaveCount(0);
+		expect(errors).toEqual([]);
+	});
+
 	test("a shared card purchase is repaid, undone and corrected", async ({
 		page,
 	}) => {

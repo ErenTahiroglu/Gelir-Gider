@@ -24,6 +24,7 @@ export const STATIC_SPA_ROUTES = new Set([
 	"/manual-expenses/new",
 	"/settings/quick-templates",
 	"/settings/devices",
+	"/settings/records",
 	"/cards",
 	"/cards/new",
 	"/people",

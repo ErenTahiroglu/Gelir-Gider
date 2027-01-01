@@ -65,6 +65,12 @@ const DashboardPage = lazyDomainRoute(() =>
 	})),
 );
 
+const RecordsPage = lazyDomainRoute(() =>
+	import("./components/records/RecordsPage").then((m) => ({
+		default: m.RecordsPage,
+	})),
+);
+
 // Transactions & Manual Expenses
 const TransactionsListPage = lazyDomainRoute(() =>
 	import("./components/transactions/transactions-routes").then((m) => ({
@@ -636,6 +642,12 @@ const devicesRoute = createRoute({
 	component: DeviceManagementPage,
 });
 
+const recordsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/settings/records",
+	component: RecordsPage,
+});
+
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	unlockRoute,
@@ -687,6 +699,7 @@ const routeTree = rootRoute.addChildren([
 	importReviewRoute,
 	notificationsRoute,
 	devicesRoute,
+	recordsRoute,
 ]);
 
 export const router = createRouter({

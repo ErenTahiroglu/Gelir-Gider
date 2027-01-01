@@ -14,7 +14,7 @@ import worker, { app } from "../src/index";
  *    GET /notifications with Sec-Fetch-Mode: navigate previously returned 404 JSON NOT_FOUND.
  * 4. PWA update regression:
  *    Operator on /notifications updates PWA -> page reload -> SPA shell returned, NEVER JSON NOT_FOUND.
- * 5. Full whitelist coverage of all 45 TanStack Router routes.
+ * 5. Full whitelist coverage of all 46 TanStack Router routes.
  */
 
 const DUMMY_HTML_SHELL = `<!DOCTYPE html><html lang="tr"><head><title>Gelir-Gider</title></head><body><div id="root"></div></body></html>`;
@@ -225,8 +225,8 @@ describe("SPA / API Same-Origin Routing Collision Regression", () => {
 		}
 	});
 
-	it("Section 4 route whitelist: verifies all 45 frontend routes match and delegate to ASSETS", async () => {
-		const all45FrontendRoutes = [
+	it("Section 4 route whitelist: verifies all 46 frontend routes match and delegate to ASSETS", async () => {
+		const allFrontendRoutes = [
 			// Static roots
 			"/",
 			"/unlock",
@@ -236,6 +236,7 @@ describe("SPA / API Same-Origin Routing Collision Regression", () => {
 			"/manual-expenses/exp-uuid-1234/edit",
 			"/settings/quick-templates",
 			"/settings/devices",
+			"/settings/records",
 			"/cards",
 			"/cards/new",
 			"/cards/card-uuid-1234",
@@ -275,9 +276,9 @@ describe("SPA / API Same-Origin Routing Collision Regression", () => {
 			"/notifications",
 		];
 
-		expect(all45FrontendRoutes).toHaveLength(45);
+		expect(allFrontendRoutes).toHaveLength(46);
 
-		for (const route of all45FrontendRoutes) {
+		for (const route of allFrontendRoutes) {
 			const mockAssets = createMockAssets();
 			const env: AppEnv = { ASSETS: mockAssets };
 

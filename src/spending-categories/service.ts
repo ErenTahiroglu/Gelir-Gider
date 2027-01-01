@@ -143,6 +143,31 @@ export async function getSpendingCategory(
 	return category;
 }
 
+/**
+ * Two active categories with one name cannot be told apart, and a request that
+ * is sent again adds nothing.
+ * shortcut: two requests at the same instant can both pass; add a unique index
+ * when more than one person writes.
+ */
+async function assertNameIsFree(
+	db: Database,
+	userId: string,
+	name: string,
+	exceptId?: string,
+) {
+	const key = (text: string) => text.toLocaleLowerCase("tr-TR");
+	const taken = (await listSpendingCategories(db, userId)).some(
+		(c) =>
+			c.status === "ACTIVE" && c.id !== exceptId && key(c.name) === key(name),
+	);
+	if (taken) {
+		throw new SpendingCategoryError(
+			"SPENDING_CATEGORY_CONFLICT",
+			"An active category already has this name",
+		);
+	}
+}
+
 export async function createSpendingCategory(
 	db: Database,
 	userId: string,
@@ -158,6 +183,7 @@ export async function createSpendingCategory(
 	);
 	const sortOrder =
 		params.sortOrder !== undefined ? validateSortOrder(params.sortOrder) : 0;
+	await assertNameIsFree(db, userId, name);
 
 	const [created] = await db
 		.insert(spendingCategories)
@@ -190,7 +216,13 @@ export async function updateSpendingCategory(
 		sortOrder?: number | undefined;
 	},
 ): Promise<typeof spendingCategories.$inferSelect> {
-	await getSpendingCategory(db, userId, categoryId);
+	const category = await getSpendingCategory(db, userId, categoryId);
+	if (category.status === "ARCHIVED") {
+		throw new SpendingCategoryError(
+			"SPENDING_CATEGORY_CONFLICT",
+			"An archived category cannot be changed",
+		);
+	}
 
 	const updatePayload: Partial<typeof spendingCategories.$inferInsert> = {
 		updatedAt: new Date(),
@@ -198,6 +230,7 @@ export async function updateSpendingCategory(
 
 	if (params.name !== undefined) {
 		updatePayload.name = validateCategoryName(params.name);
+		await assertNameIsFree(db, userId, updatePayload.name, categoryId);
 	}
 	if (params.defaultBudgetCategory !== undefined) {
 		updatePayload.defaultBudgetCategory = validateDefaultBudgetCategory(

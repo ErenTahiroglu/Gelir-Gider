@@ -11,6 +11,7 @@ import {
 	Lightbulb,
 	PieChart,
 	Repeat,
+	Sliders,
 	Smartphone,
 	Target,
 	TrendingUp,
@@ -46,6 +47,7 @@ export function DesktopSidebar({
 	const isSuggestionsActive = currentPath.startsWith("/suggestions");
 	const isFamilyActive = currentPath.startsWith("/family-spending");
 	const isNotificationsActive = currentPath.startsWith("/notifications");
+	const isRecordsActive = currentPath.startsWith("/settings/records");
 	const isDevicesActive = currentPath.startsWith("/settings/devices");
 	// Keyboard shortcut: Cmd/Ctrl + B to toggle sidebar
 	useEffect(() => {
@@ -269,6 +271,21 @@ export function DesktopSidebar({
 						>
 							<Bell size={20} aria-hidden="true" />
 							{!collapsed && <span className="nav-label">Bildirimler</span>}
+						</Link>
+					</li>
+
+					<li className="nav-item">
+						<Link
+							to="/settings/records"
+							className={`nav-link ${isRecordsActive ? "active" : ""}`}
+							aria-current={isRecordsActive ? "page" : undefined}
+							title={collapsed ? "Hesaplar ve Kategoriler" : undefined}
+							data-testid="nav-link-records"
+						>
+							<Sliders size={20} aria-hidden="true" />
+							{!collapsed && (
+								<span className="nav-label">Hesaplar ve Kategoriler</span>
+							)}
 						</Link>
 					</li>
 

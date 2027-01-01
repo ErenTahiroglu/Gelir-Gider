@@ -360,6 +360,14 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 	// Ledger
 	LEDGER_ACCOUNT_CODE_CONFLICT:
 		"Bu adla bir hesap zaten var. Başka bir ad yazın.",
+	LEDGER_ACCOUNT_HAS_BALANCE:
+		"Bu hesapta para var. Önce parayı başka bir hesaba aktarın, sonra arşivleyin.",
+	LEDGER_ACCOUNT_IN_USE:
+		"Bu hesap Midas veya bir kart için kullanılıyor; arşivlenemez.",
+	SPENDING_CATEGORY_CONFLICT:
+		"Bu adla bir kategori zaten var veya kategori arşivde. Listeye bakın.",
+	SPENDING_CATEGORY_NOT_FOUND: "Kategori bulunamadı.",
+	SPENDING_CATEGORY_INVALID_INPUT: "Kategori bilgileri geçersiz.",
 	LEDGER_INVALID_INPUT: "Girilen hesap bilgileri geçersiz.",
 
 	// Codes of card screens and of the shared services

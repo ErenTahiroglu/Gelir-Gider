@@ -37,7 +37,11 @@ import {
 	getIncomeReceiptSettlement,
 	reviseIncomeSettlement,
 } from "../income/settlements";
-import { archiveIncomeSource, getIncomeSource } from "../income/sources";
+import {
+	archiveIncomeSource,
+	correctIncomeSource,
+	getIncomeSource,
+} from "../income/sources";
 import type { AuthVariables } from "./auth-middleware";
 import { requireAuthenticatedSession } from "./auth-middleware";
 import type { RequestIdVariables } from "./security-middleware";
@@ -412,6 +416,44 @@ incomeRouter.post("/sources", async (c) => {
 			},
 			200,
 		);
+	} catch (err) {
+		return mapIncomeDomainError(c, err);
+	}
+});
+
+// POST /income/sources/:sourceId/correct -- Correct the name and the amount
+incomeRouter.post("/sources/:sourceId/correct", async (c) => {
+	const sourceId = c.req.param("sourceId");
+	const parsed = await readJsonObject(c);
+	if (
+		!isUuid(sourceId) ||
+		!parsed.ok ||
+		!hasOnlyKeys(parsed.value, ["name", "expectedMonthlyAmount"])
+	) {
+		return fail(c, "INCOME_INVALID_INPUT", 400);
+	}
+	const { name, expectedMonthlyAmount } = parsed.value;
+	if (
+		typeof name !== "string" ||
+		(expectedMonthlyAmount !== null &&
+			typeof expectedMonthlyAmount !== "string")
+	) {
+		return fail(c, "INCOME_INVALID_INPUT", 400);
+	}
+
+	try {
+		const source = await correctIncomeSource({
+			db: createDatabase(getDatabaseUrl(c.env)),
+			userId: c.get("auth").userId,
+			sourceId,
+			name,
+			expectedMonthlyAmount,
+		});
+		return c.json({
+			sourceId: source.id,
+			name: source.name,
+			expectedMonthlyAmount: source.expectedMonthlyAmount,
+		});
 	} catch (err) {
 		return mapIncomeDomainError(c, err);
 	}

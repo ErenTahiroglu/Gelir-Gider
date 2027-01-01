@@ -1,14 +1,17 @@
 import { and, eq } from "drizzle-orm";
-import type { Database } from "../db/client";
+import type { Database, DatabaseTransaction } from "../db/client";
 import { users } from "../db/schema/auth";
 import { ledgerAccounts } from "../db/schema/ledger";
 import {
 	type AccountType,
+	archiveLedgerAccountInTransaction,
 	deriveNormalBalance,
 	type LedgerAccountRecord,
 	mapLedgerAccountRow,
 } from "./accounts";
+import { getLedgerAccountBalanceInTransaction } from "./balances";
 import { LedgerError } from "./errors";
+import { parseMoneyString } from "./money";
 
 export const PRODUCT_LEDGER_ACCOUNT_PREFIX = "USR_";
 /**
@@ -157,5 +160,80 @@ export async function createProductLedgerAccount({
 			account: mapLedgerAccountRow(existing),
 			idempotentReplay: true,
 		};
+	});
+}
+
+interface MoneyAccountParams {
+	db: Database;
+	userId: string;
+	accountId: string;
+}
+
+/** The owner's own bank or cash account, locked against postings. */
+async function lockMoneyAccount(
+	tx: DatabaseTransaction,
+	{ userId, accountId }: MoneyAccountParams,
+) {
+	const [account] = await tx
+		.select()
+		.from(ledgerAccounts)
+		.where(
+			and(
+				eq(ledgerAccounts.id, accountId),
+				eq(ledgerAccounts.userId, userId),
+				eq(ledgerAccounts.accountType, "ASSET"),
+			),
+		)
+		.for("update");
+	if (!account?.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX)) {
+		throw new LedgerError("LEDGER_ACCOUNT_NOT_FOUND", "No such money account");
+	}
+	return account;
+}
+
+export async function renameMoneyAccount(
+	params: MoneyAccountParams & { name: string },
+): Promise<LedgerAccountRecord> {
+	const name = params.name.trim();
+	if (!name || name.length > 100) {
+		throw new LedgerError(
+			"LEDGER_INVALID_ENTRY",
+			"Account name must be between 1 and 100 characters",
+		);
+	}
+	return params.db.transaction(async (tx) => {
+		const account = await lockMoneyAccount(tx, params);
+		if (account.archivedAt) {
+			throw new LedgerError("LEDGER_ACCOUNT_ARCHIVED", "Account is archived");
+		}
+		await tx
+			.update(ledgerAccounts)
+			.set({ name })
+			.where(eq(ledgerAccounts.id, account.id));
+		return mapLedgerAccountRow({ ...account, name });
+	});
+}
+
+/** An archived account leaves every total, so it must hold no money. */
+export async function archiveMoneyAccount(
+	params: MoneyAccountParams,
+): Promise<LedgerAccountRecord> {
+	const { userId, accountId } = params;
+	return params.db.transaction(async (tx) => {
+		const account = await lockMoneyAccount(tx, params);
+		if (!account.archivedAt) {
+			const { balance } = await getLedgerAccountBalanceInTransaction({
+				tx,
+				userId,
+				accountId,
+			});
+			if (parseMoneyString(balance).cents !== 0n) {
+				throw new LedgerError(
+					"LEDGER_ACCOUNT_HAS_BALANCE",
+					"Account still holds money",
+				);
+			}
+		}
+		return archiveLedgerAccountInTransaction({ tx, userId, accountId });
 	});
 }

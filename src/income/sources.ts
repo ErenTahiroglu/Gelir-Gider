@@ -81,6 +81,43 @@ export interface ListIncomeSourcesParams {
 
 const SOURCE_CODE_REGEX = /^[A-Z][A-Z0-9_]{1,63}$/;
 
+/** The expected amount a reference method needs, allows or does not take. */
+function normalizeExpectedAmount(
+	method: IncomeReferenceMethod,
+	amount: string | null | undefined,
+): string | null {
+	const needed = method === "FIXED_MONTHLY" || method === "SEASONAL_ANNUALIZED";
+	if (!amount && !needed) return null;
+	if (method === "ROLLING_MEDIAN") {
+		throw new IncomeError(
+			"INCOME_INVALID_INPUT",
+			"expectedMonthlyAmount must be null for ROLLING_MEDIAN",
+		);
+	}
+	if (!amount) {
+		throw new IncomeError(
+			"INCOME_INVALID_INPUT",
+			`expectedMonthlyAmount is required for ${method} reference method`,
+		);
+	}
+	let parsed: ParsedMoney;
+	try {
+		parsed = parseMoneyString(amount);
+	} catch (e) {
+		throw new IncomeError(
+			"INCOME_INVALID_INPUT",
+			`Invalid expectedMonthlyAmount: ${e instanceof Error ? e.message : String(e)}`,
+		);
+	}
+	if (parsed.cents < 0n || (needed && parsed.cents === 0n)) {
+		throw new IncomeError(
+			"INCOME_INVALID_INPUT",
+			"expectedMonthlyAmount must be positive",
+		);
+	}
+	return parsed.normalized;
+}
+
 /**
  * Internal transaction-scoped helper for creating an immutable income source definition.
  * DOES NOT call db.transaction(). Callers that need the source provisioned atomically
@@ -142,34 +179,14 @@ export async function createIncomeSourceInTransaction(
 	}
 
 	// Method-specific parameter validation
-	let normalizedExpectedMonthlyAmount: string | null = null;
+	const normalizedExpectedMonthlyAmount = normalizeExpectedAmount(
+		referenceMethod,
+		params.expectedMonthlyAmount,
+	);
 	let normalizedSeasonalMonths: number | null = null;
 	let normalizedRollingMedianMonths: number | null = null;
 
 	if (referenceMethod === "FIXED_MONTHLY") {
-		if (!params.expectedMonthlyAmount) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				"expectedMonthlyAmount is required for FIXED_MONTHLY reference method",
-			);
-		}
-		let parsed: ParsedMoney;
-		try {
-			parsed = parseMoneyString(params.expectedMonthlyAmount);
-		} catch (e) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				`Invalid expectedMonthlyAmount: ${e instanceof Error ? e.message : String(e)}`,
-			);
-		}
-		if (parsed.cents <= 0n) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				"expectedMonthlyAmount must be strictly positive",
-			);
-		}
-		normalizedExpectedMonthlyAmount = parsed.normalized;
-
 		if (
 			params.seasonalMonthsPerYear != null ||
 			params.rollingMedianMonths != null
@@ -180,29 +197,6 @@ export async function createIncomeSourceInTransaction(
 			);
 		}
 	} else if (referenceMethod === "SEASONAL_ANNUALIZED") {
-		if (!params.expectedMonthlyAmount) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				"expectedMonthlyAmount is required for SEASONAL_ANNUALIZED reference method",
-			);
-		}
-		let parsed: ParsedMoney;
-		try {
-			parsed = parseMoneyString(params.expectedMonthlyAmount);
-		} catch (e) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				`Invalid expectedMonthlyAmount: ${e instanceof Error ? e.message : String(e)}`,
-			);
-		}
-		if (parsed.cents <= 0n) {
-			throw new IncomeError(
-				"INCOME_INVALID_INPUT",
-				"expectedMonthlyAmount must be strictly positive",
-			);
-		}
-		normalizedExpectedMonthlyAmount = parsed.normalized;
-
 		if (
 			params.seasonalMonthsPerYear == null ||
 			params.seasonalMonthsPerYear < 1 ||
@@ -251,18 +245,6 @@ export async function createIncomeSourceInTransaction(
 				"INCOME_INVALID_INPUT",
 				"seasonalMonthsPerYear and rollingMedianMonths must be null for EXCLUDED",
 			);
-		}
-		if (params.expectedMonthlyAmount) {
-			let parsed: ParsedMoney;
-			try {
-				parsed = parseMoneyString(params.expectedMonthlyAmount);
-			} catch (e) {
-				throw new IncomeError(
-					"INCOME_INVALID_INPUT",
-					`Invalid expectedMonthlyAmount: ${e instanceof Error ? e.message : String(e)}`,
-				);
-			}
-			normalizedExpectedMonthlyAmount = parsed.normalized;
 		}
 	}
 
@@ -408,6 +390,59 @@ export async function createIncomeSource(
 	return await createIncomeSourceInTransaction({
 		tx: db as unknown as DatabaseTransaction,
 		...rest,
+	});
+}
+
+/**
+ * Corrects the name and the expected amount. The database keeps the earlier
+ * values; every other field is fixed, because another kind of income is another
+ * source.
+ */
+export async function correctIncomeSource({
+	db,
+	userId,
+	sourceId,
+	...fields
+}: ArchiveIncomeSourceParams & {
+	name: string;
+	expectedMonthlyAmount: string | null;
+}): Promise<IncomeSourceItem> {
+	const name = fields.name.trim();
+	if (!name || name.length > 120) {
+		throw new IncomeError(
+			"INCOME_INVALID_INPUT",
+			"Income source name must be between 1 and 120 characters",
+		);
+	}
+	return db.transaction(async (tx) => {
+		const [source] = await tx
+			.select()
+			.from(incomeSources)
+			.where(
+				and(eq(incomeSources.id, sourceId), eq(incomeSources.userId, userId)),
+			)
+			.for("update");
+		if (!source) {
+			throw new IncomeError(
+				"INCOME_SOURCE_NOT_FOUND",
+				`Income source "${sourceId}" not found`,
+			);
+		}
+		if (source.archivedAt) {
+			throw new IncomeError(
+				"INCOME_SOURCE_ARCHIVED",
+				`Income source "${source.code}" is archived`,
+			);
+		}
+		const expectedMonthlyAmount = normalizeExpectedAmount(
+			source.referenceMethod as IncomeReferenceMethod,
+			fields.expectedMonthlyAmount,
+		);
+		await tx
+			.update(incomeSources)
+			.set({ name, expectedMonthlyAmount })
+			.where(eq(incomeSources.id, source.id));
+		return { ...source, name, expectedMonthlyAmount } as IncomeSourceItem;
 	});
 }
 

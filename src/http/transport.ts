@@ -180,6 +180,8 @@ export const PUBLIC_ERROR_MESSAGES: Record<string, string> = {
 	LEDGER_ACCOUNT_NOT_FOUND: "Ledger account not found",
 	LEDGER_ACCOUNT_ARCHIVED: "Ledger account is archived",
 	LEDGER_ACCOUNT_CODE_CONFLICT: "Ledger account code conflict",
+	LEDGER_ACCOUNT_HAS_BALANCE: "Ledger account still holds money",
+	LEDGER_ACCOUNT_IN_USE: "Ledger account is in use",
 	LEDGER_UNBALANCED: "Ledger entry is not balanced",
 	LEDGER_IDEMPOTENCY_CONFLICT: "Ledger command idempotency conflict",
 	LEDGER_CURRENCY_MISMATCH: "Ledger currency mismatch",

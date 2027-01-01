@@ -39,6 +39,7 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 	const isSuggestionsActive = currentPath.startsWith("/suggestions");
 	const isFamilyActive = currentPath.startsWith("/family-spending");
 	const isNotificationsActive = currentPath.startsWith("/notifications");
+	const isRecordsActive = currentPath.startsWith("/settings/records");
 	const isDevicesActive = currentPath.startsWith("/settings/devices");
 
 	return (
@@ -238,6 +239,28 @@ export function MoreHubModal({ isOpen, onClose }: MoreHubModalProps) {
 									</span>
 									<span className="more-hub-item-desc">
 										Şablonları yönet ve düzenle
+									</span>
+								</div>
+							</Link>
+						</li>
+
+						<li className="more-hub-item">
+							<Link
+								to="/settings/records"
+								className={`more-hub-link ${isRecordsActive ? "active" : ""}`}
+								onClick={onClose}
+								aria-current={isRecordsActive ? "page" : undefined}
+								data-testid="more-hub-link-records"
+							>
+								<div className="more-hub-icon-wrapper">
+									<Sliders size={20} aria-hidden="true" />
+								</div>
+								<div className="more-hub-item-info">
+									<span className="more-hub-item-name">
+										Hesaplar ve Kategoriler
+									</span>
+									<span className="more-hub-item-desc">
+										Ekle, adını düzelt, arşivle
 									</span>
 								</div>
 							</Link>

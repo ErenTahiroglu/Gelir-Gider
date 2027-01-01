@@ -8,7 +8,11 @@ import {
 	listLedgerAccountBalances,
 } from "../ledger/balances";
 import { LedgerError } from "../ledger/errors";
-import { createProductLedgerAccount } from "../ledger/product-accounts";
+import {
+	archiveMoneyAccount,
+	createProductLedgerAccount,
+	renameMoneyAccount,
+} from "../ledger/product-accounts";
 import type { AuthVariables } from "./auth-middleware";
 import { requireAuthenticatedSession } from "./auth-middleware";
 import type { RequestIdVariables } from "./security-middleware";
@@ -49,6 +53,9 @@ function mapDomainError(c: Context<LedgerEnv>, err: unknown) {
 				return fail(c, "LEDGER_ACCOUNT_ARCHIVED", 409);
 			case "LEDGER_ACCOUNT_CODE_CONFLICT":
 				return fail(c, "LEDGER_ACCOUNT_CODE_CONFLICT", 409);
+			case "LEDGER_ACCOUNT_HAS_BALANCE":
+			case "LEDGER_ACCOUNT_IN_USE":
+				return fail(c, err.code, 409);
 			case "LEDGER_CURRENCY_MISMATCH":
 				return fail(c, "LEDGER_CURRENCY_MISMATCH", 400);
 			case "LEDGER_ENTRY_NOT_FOUND":
@@ -233,6 +240,42 @@ ledgerRouter.post("/accounts", async (c) => {
 			},
 			200,
 		);
+	} catch (err) {
+		return mapDomainError(c, err);
+	}
+});
+
+// 4. POST /ledger/accounts/:accountId/rename and /archive -- own money accounts
+ledgerRouter.post("/accounts/:accountId/:action{rename|archive}", async (c) => {
+	const accountId = c.req.param("accountId");
+	const renaming = c.req.param("action") === "rename";
+	const parsed = await readJsonObject(c);
+	if (
+		!isUuid(accountId) ||
+		!parsed.ok ||
+		!hasOnlyKeys(parsed.value, renaming ? ["name"] : [])
+	) {
+		return fail(c, "LEDGER_INVALID_INPUT", 400);
+	}
+	const { name } = parsed.value;
+	if (renaming && typeof name !== "string") {
+		return fail(c, "LEDGER_INVALID_INPUT", 400);
+	}
+
+	try {
+		const params = {
+			db: createDatabase(getDatabaseUrl(c.env)),
+			userId: c.get("auth").userId,
+			accountId,
+		};
+		const account = renaming
+			? await renameMoneyAccount({ ...params, name: name as string })
+			: await archiveMoneyAccount(params);
+		return c.json({
+			accountId: account.id,
+			name: account.name,
+			archived: account.archivedAt !== null,
+		});
 	} catch (err) {
 		return mapDomainError(c, err);
 	}

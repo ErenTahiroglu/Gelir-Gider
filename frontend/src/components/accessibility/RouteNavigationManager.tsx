@@ -26,6 +26,7 @@ const EXACT_TITLES: Record<string, string> = {
 	"/imports": "İçe Aktar",
 	"/notifications": "Bildirimler",
 	"/settings/quick-templates": "Hızlı Kayıt Şablonları",
+	"/settings/records": "Hesaplar ve Kategoriler",
 };
 
 export function getRouteTitle(pathname: string): string {

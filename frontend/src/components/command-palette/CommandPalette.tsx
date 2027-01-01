@@ -158,6 +158,14 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 				action: () => void navigate({ to: "/settings/quick-templates" }),
 			},
 			{
+				id: "records",
+				title: "Hesaplar ve kategoriler",
+				category: "Gezinme",
+				icon: <Sliders size={18} aria-hidden="true" />,
+				keywords: ["hesap", "kategori", "arşiv", "ad"],
+				action: () => void navigate({ to: "/settings/records" }),
+			},
+			{
 				id: "devices",
 				title: "Cihazlar ve geçiş anahtarları",
 				category: "Gezinme",

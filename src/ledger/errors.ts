@@ -12,7 +12,8 @@ export type LedgerErrorCode =
 	| "LEDGER_ENTRY_NOT_FOUND"
 	| "LEDGER_ALREADY_REVERSED"
 	| "LEDGER_INVALID_REVERSAL"
-	| "LEDGER_ACCOUNT_IN_USE";
+	| "LEDGER_ACCOUNT_IN_USE"
+	| "LEDGER_ACCOUNT_HAS_BALANCE";
 
 export class LedgerError extends Error {
 	readonly code: LedgerErrorCode;

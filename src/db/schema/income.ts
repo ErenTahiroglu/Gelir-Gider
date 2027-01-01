@@ -5,6 +5,7 @@ import {
 	date,
 	index,
 	integer,
+	jsonb,
 	numeric,
 	pgTable,
 	smallint,
@@ -43,6 +44,8 @@ export const incomeSources = pgTable(
 			.defaultNow()
 			.notNull(),
 		archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+		/** Earlier names and expected amounts. Only the database writes it. */
+		corrections: jsonb("corrections").notNull().default([]),
 	},
 	(table) => [
 		uniqueIndex("income_sources_user_code_idx").on(table.userId, table.code),

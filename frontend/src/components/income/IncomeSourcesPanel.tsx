@@ -14,6 +14,7 @@ import type {
 	ProductIncomeSourceItem,
 } from "../../api/income-types";
 import { formatMoneyToTry } from "../../lib/money";
+import { IncomeSourceCorrection } from "./IncomeSourceCorrection";
 
 export function formatNatureLabel(nature: IncomeSourceNature): string {
 	switch (nature) {
@@ -49,6 +50,9 @@ export function IncomeSourcesPanel() {
 	const queryClient = useQueryClient();
 	const [includeArchived, setIncludeArchived] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
+	const [correcting, setCorrecting] = useState<ProductIncomeSourceItem | null>(
+		null,
+	);
 
 	const {
 		data,
@@ -147,6 +151,14 @@ export function IncomeSourcesPanel() {
 				</div>
 			)}
 
+			{correcting && (
+				<IncomeSourceCorrection
+					key={correcting.sourceId}
+					source={correcting}
+					onClose={() => setCorrecting(null)}
+				/>
+			)}
+
 			{isLoading ? (
 				<div className="card p-6 text-center text-secondary">
 					Gelir kaynakları yükleniyor...
@@ -240,6 +252,16 @@ export function IncomeSourcesPanel() {
 												{!isArchived && (
 													<button
 														type="button"
+														className="btn btn-sm btn-ghost"
+														onClick={() => setCorrecting(source)}
+														aria-label={`Düzelt: ${source.name}`}
+													>
+														Düzelt
+													</button>
+												)}
+												{!isArchived && (
+													<button
+														type="button"
 														className="btn btn-sm btn-ghost text-danger"
 														onClick={() => handleArchive(source)}
 														disabled={archiveMutation.isPending}
@@ -300,6 +322,16 @@ export function IncomeSourcesPanel() {
 											</span>
 										</div>
 
+										{!isArchived && (
+											<button
+												type="button"
+												className="btn btn-sm btn-secondary"
+												onClick={() => setCorrecting(source)}
+												aria-label={`Düzelt: ${source.name}`}
+											>
+												Düzelt
+											</button>
+										)}
 										{!isArchived && (
 											<button
 												type="button"
