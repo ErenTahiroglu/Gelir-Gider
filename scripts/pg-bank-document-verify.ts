@@ -401,6 +401,17 @@ eq(
 	"IMPORT_INVALID_INPUT",
 	"an income with a day that has not come is refused",
 );
+const [numbered] = (
+	await stageCsv(
+		`recordType,external_id,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,bank-no-1,${sourceId},${bank},${new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)},61.00\n`,
+	)
+).rows;
+if (!numbered) throw new Error("row");
+eq(
+	await codeOf(() => apply(numbered)),
+	"IMPORT_INVALID_INPUT",
+	"also when the bank gave the row a number",
+);
 
 if (REAL) {
 	console.log("\n== THE SAME RECORD BY HAND AT THE SAME MOMENT ==");

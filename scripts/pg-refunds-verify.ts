@@ -512,6 +512,41 @@ eq(
 	50,
 	"a cost of living on a statement with a refund line counts one time",
 );
+const partCard = await card("PART");
+const sumThen = await sumOf();
+const meal = await buy(partCard, "100.00", {
+	...food,
+	occurredAt: at(5, refundMonth),
+});
+await refund(meal, "30.00");
+const mealBill = await createCreditCardStatement({
+	...base(),
+	midasAccountId: midas.id,
+	cardId: partCard,
+	cycleMonth: refundMonth,
+	statementAmount: "100.00",
+	reservePlacement: "OUTSIDE_MIDAS",
+	occurredAt: at(9, refundMonth),
+});
+await reconcileStatement({
+	...base(),
+	statementId: mealBill.statementId,
+	statementRevisionId: mealBill.revisionId,
+	components: [
+		{
+			componentType: "PURCHASE",
+			amount: "100.00",
+			ownership: "PERSONAL",
+			purchaseEventId: meal,
+		},
+	],
+	occurredAt: at(9, refundMonth),
+} as never);
+eq(
+	(await sumOf()) - sumThen,
+	100,
+	"the refunded part of a billed living cost is not subtracted again",
+);
 
 console.log("\n== A REFUND AFTER THE CARD IS PAID ==");
 const paidCard = await card("PAID");

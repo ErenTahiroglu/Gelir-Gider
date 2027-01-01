@@ -282,7 +282,7 @@ The V3 budget, the reports and the month close read the same facts. Release the 
 4. Check `/health`, `/ready`, sign-in, and that `/` and `/income`, asked with `Accept: text/html`, send a `Content-Security-Policy` that starts with `default-src 'self'`. (An API answer has `'none'`; that is not this check.)
 5. In the installed app, accept the update prompt, or close all its windows and open it again. Until then it shows the old pages.
 
-Do not deploy this Worker on a database without `0100`: the income sources, the refunds and other V3 writes then fail. If the Worker must go back to the version before it, keep the migrated database; do not remove migrations. Test this combination with synthetic data before the release.
+Do not deploy this Worker on a database without `0100`: the income sources, the refunds and other V3 writes then fail. If the Worker must go back to the version before it, keep the migrated database; do not remove migrations. The version before does not know refunds and corrected income sources: it shows amounts without the refunds, and its backups omit the corrections without a warning. Do not use a backup from that time as the only copy. Test this combination with synthetic data before the release.
 
 ### After the release, by the owner
 
