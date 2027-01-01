@@ -68,7 +68,12 @@ export default defineConfig({
 				clientsClaim: true,
 				globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
 				// The PDF reader is large and loads only when a file is chosen (DEC-9).
-				globIgnores: ["**/push-sw.js", "**/assets/pdf*.js"],
+				// No page shows the logo with its name.
+				globIgnores: [
+					"**/push-sw.js",
+					"**/assets/pdf*.js",
+					"**/brand/lockup-*.svg",
+				],
 				navigateFallback: "/index.html",
 				navigateFallbackDenylist: [
 					API_NAVIGATION_DENYLIST,
