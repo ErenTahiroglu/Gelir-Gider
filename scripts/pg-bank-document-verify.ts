@@ -414,6 +414,26 @@ if (REAL) {
 		"another purchase does not stop it",
 	);
 
+	// Two files with one equal row, applied at the same moment.
+	const twice = await newCard("CARD_L");
+	const files = [
+		(await stage(twice, "DISCRETIONARY_SPEND")).rows[1],
+		(
+			await stageCsv(
+				`recordType,cardId,date,merchant,amount,purchaseCategory\nCREDIT_CARD_PURCHASE,${twice},2026-01-06,KAFE,85.00,DISCRETIONARY_SPEND\n`,
+			)
+		).rows[0],
+	];
+	eq(
+		(
+			await Promise.all(
+				files.map((row) => codeOf(() => apply(row as NonNullable<typeof row>))),
+			)
+		).sort(),
+		["IMPORT_POSSIBLE_DUPLICATE", "OK"],
+		"of two files applied at one moment, one asks the owner",
+	);
+
 	const [income] = (
 		await stageCsv(
 			`recordType,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,${sourceId},${bank},2026-01-09,70.00\n`,

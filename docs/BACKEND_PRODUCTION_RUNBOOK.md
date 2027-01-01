@@ -120,7 +120,7 @@ The Worker defines two automated cron triggers in `wrangler.jsonc` and `src/inde
 ## 7. Database Migration Procedure
 
 1. **Immutability:**
-   - A migration that was pushed is immutable (`0000` through `0097` now).
+   - A migration that was pushed is immutable (`0000` through `0099` now).
    - Any new database changes must be added forward-only as new sequential migration files.
 
 2. **Application Flow:**
@@ -230,7 +230,7 @@ The application origin is read from `WEBAUTHN_ORIGIN` config — never hard-code
 | :--- | :--- | :--- |
 | **BACKEND CORE** | **READY** | All domain calculations, invariants, and tests passing (185 suites, 2651 tests). |
 | **FINANCIAL DOMAIN SERVICES** | **READY** | Implemented as internal TypeScript domain services (see 7B.0 inventory). |
-| **DATABASE MIGRATIONS** | **READY through 0097** | 98 migration files verified and immutable. Future migrations start at 0098+. |
+| **DATABASE MIGRATIONS** | **READY through 0099** | 100 migration files verified and immutable. Future migrations start at 0100+. |
 | **AUTH CORE** | **READY** | WebAuthn / Passkey, session cookies, rate limiter, recovery. |
 | **SCHEDULED NOTIFICATIONS** | **READY** | Push notification queue and VAPID transport (`0 * * * *`). |
 | **SCHEDULED BUDGET CHECKPOINTS** | **READY** | Pending Budget V2 checkpoint processor (`0 * * * *`). |
@@ -277,12 +277,12 @@ Nothing in this section is done or authorized by a green CI. Each step needs the
 The V3 budget, the reports and the month close read the same facts. Release the database, the Worker and the pages together:
 
 1. Stop writes. Do not use the app, and remove the cron triggers of the deployed Worker, or do steps 2 and 3 between two full hours and not near 02:17 UTC. The Worker writes by itself each hour.
-2. Apply all missing migrations up to `0097`, in order.
+2. Apply all missing migrations up to `0099`, in order.
 3. Deploy the Worker and the static files of the same commit.
 4. Check `/health`, `/ready`, sign-in, and that `/` and `/income`, asked with `Accept: text/html`, send a `Content-Security-Policy` that starts with `default-src 'self'`. (An API answer has `'none'`; that is not this check.)
 5. In the installed app, accept the update prompt, or close all its windows and open it again. Until then it shows the old pages.
 
-Do not deploy this Worker on a database without `0097`: the import review and other V3 writes then fail. If the Worker must go back to the version before it, keep the migrated database; do not remove migrations. Test this combination with synthetic data before the release.
+Do not deploy this Worker on a database without `0099`: the income sources, the refunds and other V3 writes then fail. If the Worker must go back to the version before it, keep the migrated database; do not remove migrations. Test this combination with synthetic data before the release.
 
 ### After the release, by the owner
 
