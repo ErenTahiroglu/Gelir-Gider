@@ -13,8 +13,9 @@ import {
 	creditCardLiabilityEvents as purchases,
 	creditCardInstallmentRevisions as schedules,
 } from "../db/schema";
-import { parseMoneyString } from "../ledger/money";
+import { formatCentsToMoney, parseMoneyString } from "../ledger/money";
 import { currentRevisions } from "../lib/current-revisions";
+import { refundedToCard, refundsOf } from "../refunds/read";
 
 export const MAX_INSTALLMENT_ROWS = 60;
 
@@ -79,6 +80,7 @@ function checkedRows(value: unknown): InstallmentRow[] {
 interface Purchase {
 	id: string;
 	operation: string;
+	/** What the bank still bills: without what was refunded to the card. */
 	amount: string;
 	purchaseDate: string;
 }
@@ -125,7 +127,11 @@ async function ownedPurchase(
 		.orderBy(desc(purchaseRevisions.revisionNo))
 		.limit(1);
 	if (!purchase) throw new InstallmentError("INSTALLMENT_NOT_FOUND", 404);
-	return purchase as Purchase;
+	const refunded = refundedToCard(await refundsOf(tx, userId)).get(eventId);
+	return {
+		...purchase,
+		amount: formatCentsToMoney(cents(purchase.amount) - (refunded ?? 0n)),
+	} as Purchase;
 }
 
 const latestSchedule = async (tx: DatabaseTransaction, eventId: string) =>
@@ -336,7 +342,13 @@ export async function upcomingInstallments(
 		.from(purchaseRevisions)
 		.innerJoin(purchases, eq(purchases.id, purchaseRevisions.eventId))
 		.where(eq(purchases.userId, userId));
-	const events = currentRevisions(history, (row) => row.eventId);
+	const refunded = refundedToCard(await refundsOf(tx, userId));
+	const events = currentRevisions(history, (row) => row.eventId).map((e) => ({
+		...e,
+		amount: formatCentsToMoney(
+			cents(e.amount) - (refunded.get(e.eventId) ?? 0n),
+		),
+	}));
 	const latest = new Map<string, Schedule>();
 	for (const row of await tx
 		.select()
@@ -354,6 +366,8 @@ export async function upcomingInstallments(
 			reasons.add("OPENING_BALANCE_WITHOUT_ROWS");
 			continue;
 		}
+		// Nothing of it will be billed.
+		if (cents(event.amount) === 0n) continue;
 		const schedule = latest.get(event.eventId);
 		const state = stateOf(schedule, event as Purchase);
 		// Saved rows that do not cover the purchase are a known gap too.

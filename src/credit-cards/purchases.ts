@@ -49,6 +49,7 @@ import {
 	voidCanonicalTransactionWithLedgerInTransaction,
 } from "../transactions/ledger-lifecycle";
 import {
+	assertNotRefunded,
 	runCreditCardReadTransaction,
 	runCreditCardTransaction,
 } from "./boundary";
@@ -1216,6 +1217,8 @@ export async function updateCreditCardPurchaseInTransaction({
 		);
 	}
 
+	await assertNotRefunded(tx, validUserId, validEventId);
+
 	// 5. Fetch latest revision
 	const [latestRev] = await tx
 		.select()
@@ -1360,7 +1363,8 @@ export async function updateCreditCardPurchaseInTransaction({
 	const newCents = parsePositiveMoneyString(validAmount).cents;
 	const netDiff = newCents - oldCents;
 
-	if (currentCents + netDiff < 0n) {
+	// A refund can leave the card in credit; only a smaller debt is refused.
+	if (netDiff < 0n && currentCents + netDiff < 0n) {
 		throw new CreditCardError(
 			"CREDIT_CARD_LIABILITY_SHORTFALL",
 			"Updating purchase would result in negative credit card liability balance",
@@ -1736,6 +1740,8 @@ export async function voidCreditCardPurchaseInTransaction({
 			explicitOccurredAt,
 		);
 	}
+
+	await assertNotRefunded(tx, validUserId, validEventId);
 
 	// 5. Fetch latest revision
 	const [latestRev] = await tx
@@ -2795,7 +2801,8 @@ export async function updateCreditCardOpeningBalanceInTransaction({
 	const newCents = parsePositiveMoneyString(validAmount).cents;
 	const netDiff = newCents - oldCents;
 
-	if (currentCents + netDiff < 0n) {
+	// A refund can leave the card in credit; only a smaller debt is refused.
+	if (netDiff < 0n && currentCents + netDiff < 0n) {
 		throw new CreditCardError(
 			"CREDIT_CARD_LIABILITY_SHORTFALL",
 			"Updating opening balance would result in negative credit card liability balance",

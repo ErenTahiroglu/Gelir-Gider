@@ -17,7 +17,8 @@ export type PeopleErrorCode =
 	| "PEOPLE_SETTLEMENT_NOT_ACTIVE"
 	| "PEOPLE_NO_OPEN_RECEIVABLES"
 	| "PEOPLE_SETTLEMENT_BEFORE_DEBT"
-	| "MONEY_SET_ASIDE";
+	| "MONEY_SET_ASIDE"
+	| "PURCHASE_HAS_REFUND";
 
 export class PeopleError extends Error {
 	readonly code: PeopleErrorCode;

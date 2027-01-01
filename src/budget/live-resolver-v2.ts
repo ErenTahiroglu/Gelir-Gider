@@ -45,9 +45,11 @@ import {
 import { getIstanbulCalendarDate } from "../income/calendar";
 import {
 	formatCentsToMoney,
+	formatSignedCentsToMoney,
 	parseAggregateMoneyString,
 	parseSignedAggregateMoneyString,
 } from "../ledger/money";
+import { refundsOf } from "../refunds/read";
 import { BudgetError } from "./errors";
 import {
 	allocatePersonalBudgetV2,
@@ -739,7 +741,31 @@ async function resolveBasicLiving(
 		});
 	}
 
-	// (b) People PAYABLE obligations categorised MANDATORY_EXPENSE
+	// Refunds of such purchases, in the window in which they came.
+	const refunds = (await refundsOf(db, userId)).filter((r) =>
+		win.inMtd(r.occurredAt),
+	);
+	for (const r of refunds) {
+		if (r.purchaseKind !== "CARD" || r.budgetCategory !== "MANDATORY_EXPENSE") {
+			continue;
+		}
+		spend -= r.userCents;
+		const left =
+			(mandatoryPersonalByEvent.get(r.purchaseId) ?? 0n) - r.userCents;
+		mandatoryPersonalByEvent.set(r.purchaseId, left > 0n ? left : 0n);
+		spendComponents.push({
+			source: "PURCHASE_REFUND",
+			eventId: r.purchaseId,
+			personalShare: formatSignedCentsToMoney(-r.userCents),
+			occurredAt: r.occurredAt.toISOString(),
+		});
+	}
+	const owedFromRefunds = new Set(
+		refunds.flatMap((r) => r.people.map((p) => p.owedObligationId)),
+	);
+
+	// (b) People PAYABLE obligations categorised MANDATORY_EXPENSE; what the
+	// owner owes a person out of a refund is not a living cost.
 	const payables = await db
 		.select({ id: personObligations.id })
 		.from(personObligations)
@@ -750,6 +776,7 @@ async function resolveBasicLiving(
 			),
 		);
 	for (const o of payables) {
+		if (owedFromRefunds.has(o.id)) continue;
 		const oblRevs = await db
 			.select({
 				revisionNo: personObligationRevisions.revisionNo,
@@ -782,7 +809,8 @@ async function resolveBasicLiving(
 	return {
 		targetCents,
 		targetRevisionId: cfg.id,
-		actualSpendMtdCents: spend,
+		// More refunds than spending is no cost, not an income.
+		actualSpendMtdCents: spend > 0n ? spend : 0n,
 		mandatoryPersonalByEvent,
 		mandatoryPeopleByObligation,
 		spendComponents,

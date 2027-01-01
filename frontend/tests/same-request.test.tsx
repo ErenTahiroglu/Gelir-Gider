@@ -280,6 +280,7 @@ describe("a form whose write has no known outcome", () => {
 				occurredAt: "2026-05-10T09:30:00.000Z",
 			},
 		});
+		client.setQueryData(["refunds", "p1"], { net: "0.00", refunds: [] });
 		render(
 			<QueryClientProvider client={client}>
 				<PurchaseDetailPage cardId="c" purchaseId="p1" />

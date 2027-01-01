@@ -249,6 +249,21 @@ describe("plan proposal", () => {
 		});
 	});
 
+	it("never offers a limit below zero when refunds exceed the spending", () => {
+		const back = month("1000.00", "-50.00", "2000.00");
+		const limits = { mandatoryCeiling: "1000.00" };
+		expect(
+			proposePlan({ ...input, months: [back, back, back] })?.options,
+		).toEqual([{ id: "FIRST", ...limits, discretionaryCeiling: "0.00" }]);
+		expect(
+			proposePlan({
+				...input,
+				months: [back, back, back],
+				latest: { month: "2028-02", ...limits, discretionaryCeiling: "300.00" },
+			})?.options[1],
+		).toEqual({ id: "LOWER", ...limits, discretionaryCeiling: "0.00" });
+	});
+
 	it("makes no first plan from an income that has ended since", () => {
 		const good = month("1000.00", "300.00", "2000.00");
 		const short = month("15000.00", "11000.00", "20000.00");

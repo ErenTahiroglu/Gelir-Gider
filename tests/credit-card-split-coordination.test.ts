@@ -18,6 +18,12 @@ import * as ledgerBalances from "../src/ledger/balances";
 import * as ledgerPosting from "../src/ledger/posting";
 import * as ledgerLifecycle from "../src/transactions/ledger-lifecycle";
 
+// Refunds are proved on a real schema in scripts/pg-refunds-verify.ts.
+vi.mock("../src/refunds/read", async (original) => ({
+	...(await original<typeof import("../src/refunds/read")>()),
+	refundsOf: async () => [],
+}));
+
 describe("Credit Card Split Coordination Exports & Interface Tests", () => {
 	it("exports all Phase 11B service functions", () => {
 		expect(typeof recordSharedCreditCardPurchase).toBe("function");

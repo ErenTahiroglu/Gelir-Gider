@@ -11,6 +11,7 @@ import {
 	transactionRevisions,
 } from "../db/schema/transactions";
 import { parseAggregateMoneyString } from "../ledger/money";
+import { refundsOf } from "../refunds/read";
 
 export interface CalculatePersonalSpendParams {
 	db: DatabaseOrTransaction;
@@ -31,6 +32,7 @@ export interface PersonalSpendSummary {
  * 1. Credit card purchases: uses the user's authoritative personal share after obligation splits
  *    via `resolveAuthoritativePurchaseSplitAsOf`.
  * 2. Manual expenses: `canonicalTransactions.kind === "MANUAL_EXPENSE"`.
+ * 3. Refunds of both, subtracted in the interval in which they came.
  * Explicitly excludes: transfers, card payments, Midas allocations, and investment movements.
  */
 export async function calculatePersonalSpendInTransaction(
@@ -183,10 +185,16 @@ export async function calculatePersonalSpendInTransaction(
 		}
 	}
 
+	for (const r of await refundsOf(db, userId)) {
+		if (r.occurredAt >= start && r.occurredAt < end) {
+			totalPersonalSpendCents -= r.userCents;
+		}
+	}
+
 	return {
 		totalPersonalSpendCents,
 		purchaseCount,
 		manualExpenseCount,
-		hasSpending: totalPersonalSpendCents > 0n,
+		hasSpending: purchaseCount + manualExpenseCount > 0,
 	};
 }

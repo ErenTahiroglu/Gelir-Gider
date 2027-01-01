@@ -249,7 +249,7 @@ export function candidates(e: Evidence): Recommendation[] {
 			certainty: "RECORDS_CONFIRMED",
 			impact: rise.difference,
 			evidence: rise,
-			reasons: ["INFLATION_NOT_ADJUSTED", "REFUNDS_NOT_RECORDED"],
+			reasons: ["INFLATION_NOT_ADJUSTED"],
 		});
 	}
 	for (const payment of e.recurring) {

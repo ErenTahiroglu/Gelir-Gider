@@ -58,6 +58,21 @@ describe("Money Input Normalization — Turkish Entry & Zero Floats", () => {
 		expect(res.valid).toBe(false);
 	});
 
+	it("rejects thousands separators that are not between groups of three", () => {
+		for (const text of [
+			"1.00,50",
+			"12.34.56",
+			"1,00.50",
+			"1.0000,5",
+			".500,1",
+		]) {
+			expect(normalizeTurkishMoneyInput(text).valid).toBe(false);
+		}
+		expect(normalizeTurkishMoneyInput("1.000.000").canonical).toBe(
+			"1000000.00",
+		);
+	});
+
 	it("rejects ambiguous / >2 decimals (1,234 or 1.234)", () => {
 		const resComma = normalizeTurkishMoneyInput("1,234");
 		expect(resComma.valid).toBe(false);

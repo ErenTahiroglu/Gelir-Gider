@@ -35,7 +35,7 @@ const KNOWN_KIND_LABELS: Record<string, string> = {
 	CREDIT_CARD_PURCHASE: "Kredi Kartı Harcaması",
 	CREDIT_CARD_STATEMENT_PAYMENT: "Ekstre Ödemesi",
 	CREDIT_CARD_PURCHASE_SPLIT: "Harcama Bölüşümü",
-	CREDIT_CARD_REFUND: "İade",
+	PURCHASE_REFUND: "İade",
 	CREDIT_CARD_OPENING_BALANCE: "Kart başlangıç borcu",
 	INCOME_RECEIPT: "Gelen para",
 	INCOME_ENTITLEMENT: "Gelir hakkı",

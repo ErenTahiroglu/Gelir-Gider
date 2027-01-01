@@ -1,11 +1,8 @@
+import { causedBy } from "../lib/caused-by";
+
 /** The database keeps the pools of the Midas account covered (0021). */
-export function isMidasShort(err: unknown): boolean {
-	for (let e = err; e instanceof Error; e = e.cause) {
-		if (e.message.includes("Midas cross-ledger solvency violation"))
-			return true;
-	}
-	return false;
-}
+export const isMidasShort = (err: unknown) =>
+	causedBy(err, "Midas cross-ledger solvency violation");
 
 export async function orMidasShort<T>(
 	work: () => Promise<T>,

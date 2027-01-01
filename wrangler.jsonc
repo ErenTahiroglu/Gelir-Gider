@@ -18,6 +18,8 @@
 			"/budget-v3/*",
 			"/recommendations",
 			"/recommendations/*",
+			"/refunds",
+			"/refunds/*",
 			"/credit-cards",
 			"/credit-cards/*",
 			"/transactions",

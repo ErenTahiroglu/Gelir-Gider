@@ -34,6 +34,8 @@ const spread = (values: string[]) => {
 	};
 };
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
+/** A month can have more refunds than spending; a limit is never below zero. */
+const limit = (value: bigint) => money(value > 0n ? value : 0n);
 
 export function proposePlan(input: ProposalInput) {
 	const { latest, months } = input;
@@ -55,10 +57,10 @@ export function proposePlan(input: ProposalInput) {
 		options.push({ id: "SAME", mandatoryCeiling, discretionaryCeiling });
 		if (usual) {
 			const lower = {
-				mandatoryCeiling: money(
+				mandatoryCeiling: limit(
 					min(cents(usual.mandatory.median), cents(mandatoryCeiling)),
 				),
-				discretionaryCeiling: money(
+				discretionaryCeiling: limit(
 					min(cents(usual.discretionary.median), cents(discretionaryCeiling)),
 				),
 			};
@@ -87,8 +89,8 @@ export function proposePlan(input: ProposalInput) {
 		} else {
 			options.push({
 				id: "FIRST",
-				mandatoryCeiling: usual.mandatory.median,
-				discretionaryCeiling: money(discretionary),
+				mandatoryCeiling: limit(cents(usual.mandatory.median)),
+				discretionaryCeiling: limit(discretionary),
 			});
 		}
 	}

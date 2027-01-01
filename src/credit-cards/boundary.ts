@@ -2,8 +2,27 @@ import type { Database, DatabaseTransaction } from "../db/client";
 import { LedgerError } from "../ledger/errors";
 import { MidasError } from "../midas/errors";
 import { isMidasShort } from "../midas/short";
+import { isHeldByRefund, refundsOf } from "../refunds/read";
 import { CanonicalTransactionError } from "../transactions/errors";
 import { CreditCardError } from "./errors";
+
+const heldByRefund = () =>
+	new CreditCardError(
+		"PURCHASE_HAS_REFUND",
+		"A refund was made from this record",
+	);
+
+/** The database refuses this too (0098); here the owner gets the real reason. */
+export async function assertNotRefunded(
+	tx: DatabaseTransaction,
+	userId: string,
+	purchaseEventId: string,
+) {
+	const refunds = await refundsOf(tx, userId);
+	if (refunds.some((r) => r.purchaseId === purchaseEventId)) {
+		throw heldByRefund();
+	}
+}
 
 /**
  * Extracts and traverses the complete error cause chain into a lowercase string
@@ -440,6 +459,7 @@ export function mapDbError(err: unknown, _context?: string): never {
 		);
 	}
 
+	if (isHeldByRefund(err)) throw heldByRefund();
 	if (isMidasShort(err)) {
 		throw new CreditCardError(
 			"CREDIT_CARD_INSUFFICIENT_MIDAS_LIQUIDITY",

@@ -27,6 +27,7 @@ import {
 	lockMidasAllocationStateInTransaction,
 } from "../midas/service";
 import { maybeEnqueueMonthReport } from "../month-report/enqueue";
+import { refundedInto, refundsOf } from "../refunds/read";
 import {
 	createCanonicalTransactionWithLedgerInTransaction,
 	voidCanonicalTransactionWithLedgerInTransaction,
@@ -490,7 +491,15 @@ export async function payCreditCardStatementInTransaction({
 	const statementCents =
 		parseSignedAggregateMoneyString(authoritativeAmount).cents;
 
-	if (currentLiabilityCents < statementCents) {
+	// The statement does not know a refund that came after it: it is paid in
+	// full, and the bank owes the refund.
+	const refundedSince = refundedInto(
+		await refundsOf(tx, validUserId),
+		liabilityAccountId,
+		latestRev.statementDate,
+	);
+
+	if (currentLiabilityCents + refundedSince < statementCents) {
 		throw new CreditCardError(
 			"CREDIT_CARD_LIABILITY_SHORTFALL",
 			`Current credit card liability balance (${currentBal.balance}) is less than statement amount (${authoritativeAmount})`,

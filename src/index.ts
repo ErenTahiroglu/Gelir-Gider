@@ -39,6 +39,7 @@ import { withPageHeaders } from "./http/page-headers";
 import { peopleRouter } from "./http/people-routes";
 import { quickEntryTemplateRouter } from "./http/quick-entry-template-routes";
 import { recommendationRouter } from "./http/recommendation-routes";
+import { refundRouter } from "./http/refund-routes";
 import { rewardsRouter } from "./http/rewards-routes";
 import type { RequestIdVariables } from "./http/security-middleware";
 import {
@@ -124,6 +125,7 @@ app.route("/budget-v3", budgetV3Router);
 app.route("/transactions", transactionsRouter);
 app.route("/ledger/own-money", ownMoneyRouter);
 app.route("/recommendations", recommendationRouter);
+app.route("/refunds", refundRouter);
 app.route("/ledger", ledgerRouter);
 app.route("/income", incomeRouter);
 app.route("/credit-cards", creditCardRouter);

@@ -126,6 +126,7 @@ function mapCreditCardDomainError(c: Context<CreditCardEnv>, err: unknown) {
 			case "CREDIT_CARD_RECORDS_BEFORE_OPENING":
 			case "CREDIT_CARD_BEFORE_OPENING":
 			case "CREDIT_CARD_LIABILITY_SHORTFALL":
+			case "PURCHASE_HAS_REFUND":
 			case "CREDIT_CARD_PAYMENT_CONFLICT":
 			case "CREDIT_CARD_STATEMENT_ALREADY_PAID":
 			case "CREDIT_CARD_STATEMENT_NOT_PAID":

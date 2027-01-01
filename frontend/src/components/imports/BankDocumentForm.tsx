@@ -321,7 +321,8 @@ export function BankDocumentForm({
 								{card && card.left > 0 && (
 									<p>
 										Diğer {card.left} satır (ödeme, iade) alınmaz. Ödemeyi kendi
-										ekranından girin; iade için henüz bir kayıt yok.
+										ekranından, iadeyi o harcamanın sayfasındaki “İadeler”
+										bölümünden girin.
 									</p>
 								)}
 								{card && card.installments.length > 0 && (

@@ -15,6 +15,7 @@ import type { JournalLineInput } from "../ledger/posting";
 import { isInternalAccount } from "../ledger/product-accounts";
 import { ensureUserExpenseSystemAccountsInTransaction } from "../ledger/system-expense-accounts";
 import { isMidasShort } from "../midas/short";
+import { isHeldByRefund } from "../refunds/read";
 import { upsertAssignment } from "../spending-categories/assignments";
 import { CanonicalTransactionError } from "../transactions/errors";
 import {
@@ -157,6 +158,12 @@ function handleTransactionLifecycleError(err: unknown): never {
 	}
 	if (err instanceof LedgerError) {
 		throw new ManualExpenseError("MANUAL_EXPENSE_INVALID_INPUT", err.message);
+	}
+	if (isHeldByRefund(err)) {
+		throw new ManualExpenseError(
+			"PURCHASE_HAS_REFUND",
+			"A refund was made from this record",
+		);
 	}
 	if (isMidasShort(err)) {
 		throw new ManualExpenseError(

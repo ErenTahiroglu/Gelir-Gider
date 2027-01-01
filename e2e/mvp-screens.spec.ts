@@ -335,6 +335,20 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		await expect(page.getByTestId("detail-external-receivable")).toContainText("150,00");
 		await expect(page.getByTestId("detail-personal-share")).toContainText("150,00");
 
+		// --- a part comes back to the card: the friend gets half of it
+		const refunds = page.getByRole("region", { name: "İadeler" });
+		await refunds.getByLabel("İade tutarı (TL)").fill("100,00");
+		await refunds.getByLabel("İadenin geldiği gün").fill(`${month}-20`);
+		await refunds.getByRole("button", { name: "İadeyi kaydet" }).click();
+		await expect(refunds.getByTestId("refund-totals")).toContainText("200,00");
+		await expect(refunds).toContainText("Deniz Örnek ₺50,00");
+		await audit(page, "purchase with a refund");
+		await page.getByTestId("void-purchase-btn").click();
+		await page.getByTestId("confirm-void-purchase-btn").click();
+		await expect(page.getByTestId("void-purchase-error")).toContainText("iade");
+		await load(page, "/transactions");
+		await expect(page.getByText("İade", { exact: true }).first()).toBeVisible();
+
 		// --- the other screens, with these records
 		for (const path of [
 			card,

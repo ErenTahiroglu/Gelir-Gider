@@ -30,6 +30,7 @@ import {
 	parseAggregateMoneyString,
 	parsePositiveMoneyString,
 } from "../ledger/money";
+import { refundedToCard, refundsOf } from "../refunds/read";
 import { validateCcCanonicalUuid } from "./calendar";
 import { assertNotFutureEvent } from "./clock";
 import { CreditCardError } from "./errors";
@@ -1942,13 +1943,17 @@ export async function getStatementReconciliationDraft(params: {
 		statementId,
 		eventIds,
 	);
+	const refunded = refundedToCard(await refundsOf(db, userId));
 	const purchases: ReconciliationDraftPurchase[] = listed.map((p) => {
 		const used = elsewhere
 			.filter((a) => a.eventId === p.eventId)
 			.map((a) => ({ ...a, cents: parsePositiveMoneyString(a.amount).cents }));
 		const left = (limit: bigint, taken: bigint): bigint =>
 			limit > taken ? limit - taken : 0n;
-		const free = left(parsePositiveMoneyString(p.amount).cents, sumCents(used));
+		const free = left(
+			parsePositiveMoneyString(p.amount).cents,
+			sumCents(used) + (refunded.get(p.eventId) ?? 0n),
+		);
 		const split = splits.get(p.eventId);
 		const ownerFree = (share: string, personId: string | null): string => {
 			const mine = left(

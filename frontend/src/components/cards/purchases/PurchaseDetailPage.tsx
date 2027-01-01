@@ -25,6 +25,7 @@ import { formatMoneyToTry } from "../../../lib/money";
 import { useSameRequest } from "../../../lib/use-same-request";
 import { AccessibleModal } from "../../common/AccessibleModal";
 import { VoidIsNotRefund } from "../../common/VoidIsNotRefund";
+import { RefundPanel } from "../../refunds/RefundPanel";
 import { AttachSplitModal } from "./AttachSplitModal";
 import { InstallmentPanel } from "./InstallmentPanel";
 import { PurchaseCorrection } from "./PurchaseCorrection";
@@ -451,6 +452,19 @@ export function PurchaseDetailPage({
 					cardId={cardId}
 					purchase={purchase}
 					split={hasActiveSplit ? splitData?.split : undefined}
+				/>
+			)}
+
+			{!isVoid && (
+				<RefundPanel
+					purchaseKind="CARD"
+					purchaseId={purchaseId}
+					names={Object.fromEntries(
+						(splitData?.split.participants ?? []).map((p) => [
+							p.personId,
+							p.displayName,
+						]),
+					)}
 				/>
 			)}
 

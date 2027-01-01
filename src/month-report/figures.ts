@@ -16,7 +16,7 @@ import { getIstanbulCalendarDate } from "../income/calendar";
 import { listIncomeReceipts } from "../income/receipts";
 import {
 	formatSignedCentsToMoney,
-	parseAggregateMoneyString,
+	parseSignedAggregateMoneyString,
 } from "../ledger/money";
 import { currentRevisions, recordedBefore } from "../lib/current-revisions";
 import {
@@ -33,7 +33,9 @@ export const lastDayOfMonth = (firstDay: string) => {
 	const [year, month] = firstDay.split("-").map(Number) as [number, number];
 	return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 };
-export const cents = (value: string) => parseAggregateMoneyString(value).cents;
+/** Signed: a month can have more refunds than spending. */
+export const cents = (value: string) =>
+	parseSignedAggregateMoneyString(value).cents;
 export const money = formatSignedCentsToMoney;
 
 /** The two budget categories always show, others only when something is in. */

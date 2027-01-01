@@ -12,8 +12,6 @@ export const monthName = (month: string) =>
 export const REASONS: Record<string, string> = {
 	...WHY,
 	INFLATION_NOT_ADJUSTED: "Fiyat artışları hesaba katılmadı.",
-	REFUNDS_NOT_RECORDED:
-		"İadeler kayıtlarda yok; geri alınan bir alışveriş tutarı yüksek gösterebilir.",
 	PROVENANCE_UNKNOWN:
 		"Bu paranın ne kadarının destek olduğu kayıtlardan bilinemez.",
 	EMERGENCY_FUND_EMPTY: "Acil fonunda para yok; önce onu düşün.",

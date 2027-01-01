@@ -36,6 +36,7 @@ import { getTransactionDisplayModel } from "../../lib/transaction-display";
 import { useSameRequest } from "../../lib/use-same-request";
 import { AccessibleModal } from "../common/AccessibleModal";
 import { ManualExpenseVoidDialog } from "../manual-expenses/ManualExpenseVoidDialog";
+import { RefundPanel } from "../refunds/RefundPanel";
 
 export interface TransactionDetailDrawerProps {
 	transactionId: string | null;
@@ -155,6 +156,8 @@ export function TransactionDetailDrawer({
 		typeof purchaseId === "string"
 			? { cardId, purchaseId }
 			: null;
+
+	const refundedPurchase = transaction?.payload?.purchaseTransactionId;
 
 	// Start Void Flow
 	const handleOpenVoidDialog = () => {
@@ -323,6 +326,19 @@ export function TransactionDetailDrawer({
 							</div>
 						)}
 
+						{transaction.kind === "PURCHASE_REFUND" &&
+							typeof refundedPurchase === "string" && (
+								<div className="detail-actions">
+									<Link
+										to="/transactions/$transactionId"
+										params={{ transactionId: refundedPurchase }}
+										className="btn btn-secondary"
+									>
+										İade edilen harcamayı aç
+									</Link>
+								</div>
+							)}
+
 						{/* Action Buttons: Only for ACTIVE MANUAL_EXPENSE */}
 						{transaction.kind === "MANUAL_EXPENSE" &&
 							transaction.status === "ACTIVE" && (
@@ -352,6 +368,15 @@ export function TransactionDetailDrawer({
 										Harcamayı İptal Et
 									</button>
 								</div>
+							)}
+
+						{transaction.kind === "MANUAL_EXPENSE" &&
+							transaction.status === "ACTIVE" && (
+								<RefundPanel
+									key={transaction.transactionId}
+									purchaseKind="MANUAL"
+									purchaseId={transaction.transactionId}
+								/>
 							)}
 
 						{/* Revision History Section */}

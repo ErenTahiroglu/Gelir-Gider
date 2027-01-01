@@ -34,6 +34,7 @@ import {
 	voidSplitObligationInTransaction,
 } from "../people/obligations";
 import {
+	assertNotRefunded,
 	runCreditCardReadTransaction,
 	runCreditCardTransaction,
 } from "./boundary";
@@ -1632,6 +1633,8 @@ export async function updateSplitInTransaction(
 		);
 	}
 
+	await assertNotRefunded(tx, userId, splitPeek.purchaseEventId);
+
 	// Get latest split revision
 	const latestSplitRev = await getLatestSplitRevisionInTransaction(tx, splitId);
 	if (!latestSplitRev) {
@@ -2104,6 +2107,8 @@ export async function voidSplitInTransaction(
 	if (secondReplayResult) {
 		return { split: secondReplayResult, idempotentReplay: true };
 	}
+
+	await assertNotRefunded(tx, userId, splitPeek.purchaseEventId);
 
 	// Get latest split revision
 	const latestSplitRev = await getLatestSplitRevisionInTransaction(tx, splitId);

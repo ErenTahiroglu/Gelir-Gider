@@ -22,6 +22,7 @@ export const FINANCIAL_API_PREFIXES = [
 	"/budget-v2",
 	"/budget-v3",
 	"/recommendations",
+	"/refunds",
 	"/credit-cards",
 	"/transactions",
 	"/manual-expenses",

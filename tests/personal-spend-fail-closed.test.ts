@@ -7,6 +7,12 @@ import {
 } from "../src/notifications/events";
 import { calculatePersonalSpendInTransaction } from "../src/spending/personal-spend-calculator";
 
+// Refunds are proved on a real schema in scripts/pg-refunds-verify.ts.
+vi.mock("../src/refunds/read", async (original) => ({
+	...(await original<typeof import("../src/refunds/read")>()),
+	refundsOf: async () => [],
+}));
+
 describe("Personal Spend Calculator Fail-Closed & Authoritative Splits", () => {
 	const userId = "11111111-1111-4111-8111-111111111111";
 	const eventId = "22222222-2222-4222-8222-222222222222";

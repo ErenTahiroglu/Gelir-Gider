@@ -2,6 +2,7 @@
  * What was consumed between two instants, from the records (D-7R): card
  * purchases (the user's share of the current split, by purchase date), manual
  * expenses, expense debts to people and purchases the family paid for the user.
+ * A refund lowers the month in which it came, not the month of its purchase.
  * One function for the dashboard and the period report, so they cannot differ.
  */
 import { and, eq } from "drizzle-orm";
@@ -27,11 +28,12 @@ import {
 import { getIstanbulCalendarDate } from "../income/calendar";
 import { parseAggregateMoneyString } from "../ledger/money";
 import { currentRevisions, recordedBefore } from "../lib/current-revisions";
+import { refundsOf } from "../refunds/read";
 
 export interface ConsumptionLine {
-	source: "CARD" | "MANUAL" | "DEBT" | "FAMILY";
+	source: "CARD" | "MANUAL" | "DEBT" | "FAMILY" | "REFUND";
 	category: string;
-	/** The user's share. */
+	/** The user's share; below zero for a refund. */
 	cents: bigint;
 	/** The whole amount of the purchase, also when it was shared. */
 	grossCents: bigint;
@@ -175,6 +177,25 @@ export async function consumptionBetween(
 		});
 	}
 
+	const refunds = await refundsOf(tx, userId, knownUntil);
+	for (const r of refunds.filter((r) => within(r.occurredAt))) {
+		lines.push({
+			source: "REFUND",
+			category: r.budgetCategory,
+			cents: -r.userCents,
+			grossCents: -r.cents,
+			occurredOn: r.occurredOn,
+			label: null,
+			subjectId: r.purchaseId,
+			spendingCategoryId: null,
+			inputIds: [r.revisionId],
+			splitUnresolved: false,
+		});
+	}
+	const owedFromRefunds = new Set(
+		refunds.flatMap((r) => r.people.map((p) => p.owedObligationId)),
+	);
+
 	const debts = current(
 		await tx
 			.select({
@@ -203,6 +224,8 @@ export async function consumptionBetween(
 	for (const d of debts) {
 		// A debt without a category is money borrowed, not something consumed.
 		if (!d.budgetCategory) continue;
+		// Nor is what the owner owes a person out of a refund.
+		if (owedFromRefunds.has(d.id)) continue;
 		lines.push({
 			source: "DEBT",
 			category: d.budgetCategory,

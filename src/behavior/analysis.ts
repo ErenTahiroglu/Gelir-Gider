@@ -253,7 +253,11 @@ export async function analyseBehavior(
 	) => {
 		const of = (month: (typeof months)[number]) => {
 			const own = month.lines.filter(belongs);
-			return { cents: sumOf(own), count: own.length };
+			return {
+				cents: sumOf(own),
+				// A refund is not one more purchase.
+				count: own.filter((l) => l.source !== "REFUND").length,
+			};
 		};
 		const value = of(last);
 		const usable = earlier.filter((m) => !unknown(m));
@@ -381,7 +385,7 @@ export async function analyseBehavior(
 			before: money(before),
 			rose,
 		})),
-		reasons: ["INFLATION_NOT_ADJUSTED", "REFUNDS_NOT_RECORDED"],
+		reasons: ["INFLATION_NOT_ADJUSTED"],
 	};
 }
 export type BehaviorAnalysis = Awaited<ReturnType<typeof analyseBehavior>>;

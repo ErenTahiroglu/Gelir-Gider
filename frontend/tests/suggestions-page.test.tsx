@@ -64,7 +64,7 @@ const behavior = {
 	],
 	often: [{ label: "Kahveci", count: 8, total: "400.00" }],
 	recurring: [{ label: "Müzik", amount: "90.00", before: "60.00", rose: true }],
-	reasons: ["INFLATION_NOT_ADJUSTED", "REFUNDS_NOT_RECORDED"],
+	reasons: ["INFLATION_NOT_ADJUSTED"],
 };
 const show = (items: object[], over: object = {}) => {
 	vi.mocked(api.fetchRecommendations).mockResolvedValue({
@@ -99,14 +99,14 @@ describe("suggestions page", () => {
 					months: 3,
 					cause: "MORE_PURCHASES",
 				},
-				reasons: ["REFUNDS_NOT_RECORDED"],
+				reasons: ["INFLATION_NOT_ADJUSTED"],
 			}),
 		]);
 		const card = await screen.findByRole("article", { name: /Kafe/ });
 		expect(card).toHaveTextContent(/490,00/);
 		expect(card).toHaveTextContent(/160,00/);
 		expect(card).toHaveTextContent(/daha sık/);
-		expect(card).toHaveTextContent(/İadeler kayıtlarda yok/);
+		expect(card).toHaveTextContent(/Fiyat artışları hesaba katılmadı/);
 		expect(within(card).getByRole("link")).toHaveAttribute(
 			"href",
 			"/transactions",

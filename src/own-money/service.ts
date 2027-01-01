@@ -94,17 +94,23 @@ const uuid = (value: unknown) => {
 	return value.toLowerCase();
 };
 
+/** A real calendar day that is not in the future. */
+export const isDayUpTo = (value: unknown, today: string): value is string =>
+	typeof value === "string" &&
+	/^\d{4}-\d{2}-\d{2}$/.test(value) &&
+	new Date(`${value}T00:00:00Z`).toJSON()?.slice(0, 10) === value &&
+	value <= today;
+
+/** The instant of a record that has only a day: now for today, else noon. */
+export const instantOfDay = (day: string, now: Date) =>
+	day === formatIstanbulPurchaseDate(now)
+		? now
+		: new Date(`${day}T12:00:00+03:00`);
+
 function normalize(input: OwnMoneyInput, today: string): Fields {
 	const { kind, occurredOn, note } = input;
 	if (kind !== "OPENING" && kind !== "TRANSFER") throw invalid();
-	if (
-		typeof occurredOn !== "string" ||
-		!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn) ||
-		new Date(`${occurredOn}T00:00:00Z`).toJSON()?.slice(0, 10) !== occurredOn ||
-		occurredOn > today
-	) {
-		throw invalid();
-	}
+	if (!isDayUpTo(occurredOn, today)) throw invalid();
 	if (
 		note !== undefined &&
 		note !== null &&
@@ -191,7 +197,7 @@ const chains = (tx: Database | DatabaseTransaction, userId: string) =>
 		);
 
 /** The write an idempotency key was used for, in any part of the product. */
-async function usedKey(
+export async function usedKey(
 	tx: DatabaseTransaction,
 	userId: string,
 	idempotencyKey: string,
@@ -215,7 +221,8 @@ async function usedKey(
 	return row;
 }
 
-async function assertMoneyAccounts(
+/** Whether these are open accounts of the user that hold money. */
+export async function areMoneyAccounts(
 	tx: DatabaseTransaction,
 	userId: string,
 	ids: string[],
@@ -230,16 +237,14 @@ async function assertMoneyAccounts(
 				isNull(ledgerAccounts.archivedAt),
 			),
 		);
-	if (
-		rows.length !== ids.length ||
-		rows.some(
+	return (
+		rows.length === ids.length &&
+		rows.every(
 			(row) =>
-				row.type !== "ASSET" ||
-				!row.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX),
+				row.type === "ASSET" &&
+				row.code.startsWith(PRODUCT_LEDGER_ACCOUNT_PREFIX),
 		)
-	) {
-		throw invalid();
-	}
+	);
 }
 
 /** The opening balance is the first record of its account, and the only one. */
@@ -349,18 +354,13 @@ export async function recordOwnMoney(
 			return { id: used.id, revisionNo: 1, idempotentReplay: true };
 		}
 		const { kind, accountId, toAccountId, occurredOn, amount } = fields;
-		await assertMoneyAccounts(
-			tx,
-			userId,
-			toAccountId ? [accountId, toAccountId] : [accountId],
-		);
+		const accounts = toAccountId ? [accountId, toAccountId] : [accountId];
+		if (!(await areMoneyAccounts(tx, userId, accounts))) throw invalid();
 		// An opening balance is there before the records of its day.
 		const occurredAt =
 			kind === "OPENING"
 				? new Date(`${occurredOn}T00:00:00+03:00`)
-				: occurredOn === formatIstanbulPurchaseDate(now)
-					? now
-					: new Date(`${occurredOn}T12:00:00+03:00`);
+				: instantOfDay(occurredOn, now);
 		if (kind === "OPENING") {
 			await assertCanOpen(tx, userId, fields, occurredAt);
 		} else {

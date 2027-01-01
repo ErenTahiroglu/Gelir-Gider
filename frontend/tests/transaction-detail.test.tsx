@@ -343,4 +343,72 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 		expect(link).toHaveAttribute("href", "/cards/card-1/purchases/p-1");
 		expect(screen.getByText("Sınıflanmamış")).toBeInTheDocument();
 	});
+
+	const show = (transaction: Record<string, unknown>) => {
+		const answer = (url: string) => {
+			if (url.includes("/revisions"))
+				return { revisions: [], nextCursor: null };
+			if (url.includes("/refunds?")) {
+				return {
+					gross: "175.00",
+					refunded: "0.00",
+					net: "175.00",
+					userShare: "175.00",
+					netUserShare: "175.00",
+					purchasedOn: "2026-05-10",
+					people: [],
+					refunds: [],
+				};
+			}
+			if (url.includes("/ledger/accounts")) {
+				return { accounts: [], nextCursor: null };
+			}
+			if (url.includes("/transactions/")) return transaction;
+			return { categories: [], assignments: {} };
+		};
+		global.fetch = vi.fn().mockImplementation(async (url: string) => ({
+			ok: true,
+			status: 200,
+			json: async () => answer(url),
+			headers: new Headers({ "content-type": "application/json" }),
+		}));
+		const router = createRouter({
+			routeTree: createRootRoute({
+				component: () => (
+					<TransactionDetailDrawer
+						transactionId="tx-void-test-1"
+						isOpen={true}
+						onClose={vi.fn()}
+					/>
+				),
+			}),
+			history: createMemoryHistory({ initialEntries: ["/"] }),
+		});
+		render(
+			<QueryClientProvider client={queryClient}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>,
+		);
+	};
+
+	it("records a refund of a cash expense from its own page", async () => {
+		show(mockTx);
+		expect(
+			await screen.findByRole("region", { name: "İadeler" }),
+		).toBeInTheDocument();
+	});
+
+	it("a refund leads to what was refunded, and is no expense", async () => {
+		show({
+			...mockTx,
+			kind: "PURCHASE_REFUND",
+			payload: { amount: "60.00", purchaseTransactionId: "tx-first" },
+		});
+		expect(
+			await screen.findByRole("link", { name: "İade edilen harcamayı aç" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("₺60,00")).toBeInTheDocument();
+		expect(screen.queryByTestId("detail-void-btn")).toBeNull();
+		expect(screen.queryByRole("region", { name: "İadeler" })).toBeNull();
+	});
 });

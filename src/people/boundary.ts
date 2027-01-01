@@ -2,6 +2,7 @@ import type { Database, DatabaseTransaction } from "../db/client";
 import { IncomeError } from "../income/errors";
 import { LedgerError } from "../ledger/errors";
 import { isMidasShort } from "../midas/short";
+import { isHeldByRefund } from "../refunds/read";
 import { CanonicalTransactionError } from "../transactions/errors";
 import { PeopleError } from "./errors";
 
@@ -430,6 +431,12 @@ async function withPeopleErrorBoundary<T>(exec: () => Promise<T>): Promise<T> {
 		}
 		if (err instanceof LedgerError) {
 			mapLedgerError(err);
+		}
+		if (isHeldByRefund(err)) {
+			throw new PeopleError(
+				"PURCHASE_HAS_REFUND",
+				"A refund was made from this record",
+			);
 		}
 		if (isMidasShort(err)) {
 			throw new PeopleError(

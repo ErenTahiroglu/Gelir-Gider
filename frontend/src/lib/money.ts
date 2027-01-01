@@ -112,6 +112,10 @@ export interface MoneyNormalizationResult {
 	error?: string;
 }
 
+/** "1.250" is 1250; "1.00" is not a group of thousands, so it stays invalid. */
+const ungroup = (whole: string) =>
+	/^\d{1,3}([.,]\d{3})+$/.test(whole) ? whole.replace(/[.,]/g, "") : "";
+
 /**
  * Normalizes user-entered Turkish money input string into canonical backend format ("123.45").
  *
@@ -171,7 +175,7 @@ export function normalizeTurkishMoneyInput(
 			if (parts.length > 2 || p0 === undefined || p1 === undefined) {
 				return { valid: false, error: "Geçersiz sayı formatı" };
 			}
-			wholePartStr = p0.replace(/\./g, "");
+			wholePartStr = ungroup(p0);
 			decimalPartStr = p1;
 		} else {
 			// e.g. "1,250.50" -> dot is decimal
@@ -181,7 +185,7 @@ export function normalizeTurkishMoneyInput(
 			if (parts.length > 2 || p0 === undefined || p1 === undefined) {
 				return { valid: false, error: "Geçersiz sayı formatı" };
 			}
-			wholePartStr = p0.replace(/,/g, "");
+			wholePartStr = ungroup(p0);
 			decimalPartStr = p1;
 		}
 	} else if (hasComma) {
@@ -199,7 +203,7 @@ export function normalizeTurkishMoneyInput(
 		const parts = trimmed.split(".");
 		if (parts.length > 2) {
 			// Multiple dots: e.g. 1.000.000 -> thousands separators
-			wholePartStr = parts.join("");
+			wholePartStr = ungroup(trimmed);
 			decimalPartStr = "";
 		} else {
 			const p0 = parts[0];

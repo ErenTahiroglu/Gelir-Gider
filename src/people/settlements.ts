@@ -310,6 +310,8 @@ interface SettlementCreateCore {
 	obligationId: string;
 	cashAmountNormalized: string;
 	assetAccountId: string;
+	/** Money of a refund: it can go to a card, and the caller checked where. */
+	isRefund?: boolean;
 	occurredAt: Date;
 	note: string | null;
 	idempotencyKey: string;
@@ -457,14 +459,16 @@ export async function createSettlementCoreInTransaction(
 		excessCents = cashCents - appliedCents;
 	}
 
-	await validateAssetAccount(
-		tx,
-		core.userId,
-		core.assetAccountId,
-		core.direction === "RECEIVABLE"
-			? "destinationAssetAccountId"
-			: "sourceAssetAccountId",
-	);
+	if (!core.isRefund) {
+		await validateAssetAccount(
+			tx,
+			core.userId,
+			core.assetAccountId,
+			core.direction === "RECEIVABLE"
+				? "destinationAssetAccountId"
+				: "sourceAssetAccountId",
+		);
+	}
 
 	const link = await ensurePersonLedgerLinkOrThrow(tx, obligationPeek.personId);
 

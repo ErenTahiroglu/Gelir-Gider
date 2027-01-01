@@ -42,6 +42,7 @@ import { currentRevisions } from "../lib/current-revisions";
 import { getMidasLiquidityStateInTransaction } from "../midas/service";
 import { alertSettingsOf } from "../notifications/settings";
 import { openingDoubts } from "../own-money/service";
+import { refundedInto, refundsOf } from "../refunds/read";
 import { consumptionBetween } from "../spending/consumption";
 import { previousMonth, supportMonth, supportOutlook } from "./support-ceiling";
 
@@ -220,13 +221,15 @@ async function unbilledByCardOf(
 		.where(eq(creditCardLedgerLinks.userId, userId));
 	const byCard = new Map<string, bigint>();
 	let exceeds = false;
+	const refunds = await refundsOf(tx, userId);
 	for (const link of links) {
 		const debt = await accountBalance(tx, link.accountId);
 		const billed = sum(
 			open.filter((s) => s.cardId === link.cardId).map((s) => cents(s.amount)),
 		);
 		// Statement amounts are typed by hand; fees can exceed the recorded debt.
-		if (billed > debt) exceeds = true;
+		// A refund that came after the statement is not such a gap.
+		if (billed > debt + refundedInto(refunds, link.accountId)) exceeds = true;
 		byCard.set(link.cardId, max(0n, debt - billed));
 	}
 	return { byCard, exceeds };

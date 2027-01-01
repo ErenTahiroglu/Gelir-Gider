@@ -3,6 +3,12 @@ import { CreditCardError } from "../src/credit-cards/errors";
 import * as purchaseSplitRead from "../src/credit-cards/purchase-split-read";
 import { getSpendingSummary } from "../src/spending-categories/analytics";
 
+// Refunds are proved on a real schema in scripts/pg-refunds-verify.ts.
+vi.mock("../src/refunds/read", async (original) => ({
+	...(await original<typeof import("../src/refunds/read")>()),
+	refundsOf: async () => [],
+}));
+
 describe("Spending Summary Authoritative Personal-Share Fail-Closed", () => {
 	const userId = "11111111-1111-4111-8111-111111111111";
 	const eventId = "22222222-2222-4222-8222-222222222222";

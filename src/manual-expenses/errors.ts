@@ -7,6 +7,7 @@ export const MANUAL_EXPENSE_ERROR_CODES = [
 	"MANUAL_EXPENSE_ALREADY_VOID",
 	"MANUAL_EXPENSE_UNAUTHORIZED",
 	"MONEY_SET_ASIDE",
+	"PURCHASE_HAS_REFUND",
 ] as const;
 
 export type ManualExpenseErrorCode =
@@ -32,6 +33,7 @@ export class ManualExpenseError extends Error {
 			case "MANUAL_EXPENSE_IDEMPOTENCY_CONFLICT":
 			case "MANUAL_EXPENSE_ALREADY_VOID":
 			case "MONEY_SET_ASIDE":
+			case "PURCHASE_HAS_REFUND":
 				this.status = 409;
 				break;
 			case "MANUAL_EXPENSE_INVALID_INPUT":

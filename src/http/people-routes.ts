@@ -111,6 +111,7 @@ function mapPeopleDomainError(c: Context<PeopleEnv>, err: unknown) {
 			case "PEOPLE_NO_OPEN_RECEIVABLES":
 			case "PEOPLE_SETTLEMENT_BEFORE_DEBT":
 			case "MONEY_SET_ASIDE":
+			case "PURCHASE_HAS_REFUND":
 				return fail(c, err.code, 409);
 			default:
 				return fail(c, "INTERNAL_ERROR", 500);

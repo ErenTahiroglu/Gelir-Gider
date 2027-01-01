@@ -399,6 +399,10 @@ function ReconciliationForm({
 				<legend className="font-semibold">
 					Kartın harcamaları, yeniden eskiye (bu ekstreye ait olanları seçin)
 				</legend>
+				<p className="text-sm text-secondary">
+					Ekstrede bir iade satırı varsa onu ayrıca yazmayın: iade edilen
+					harcamanın tutarını iade kadar düşük yazın.
+				</p>
 				{purchases.length === 0 ? (
 					<p className="text-muted text-sm">
 						Bu kartta seçilebilecek harcama yok. Ücret veya düzeltme satırı

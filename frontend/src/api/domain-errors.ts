@@ -47,6 +47,28 @@ export const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
 		"Bu borcun ödenmiş kısmı var; bu değişiklik ödemeyle çelişiyor.",
 	CREDIT_CARD_LIABILITY_SHORTFALL:
 		"Kayıtlı kart borcu bu ekstre tutarından az. Eksik harcamaları veya kartın başlangıç borcunu girin.",
+	PURCHASE_HAS_REFUND:
+		"Bu kayıttan iade yapılmış. Önce harcamanın sayfasında iadeyi geri alın, sonra değiştirin.",
+	REFUND_INVALID_INPUT: "İade bilgilerini kontrol edin.",
+	REFUND_ACCOUNT_INVALID:
+		"İade bu hesaba veya karta yazılamaz; hesap veya kart arşivlenmiş olabilir.",
+	REFUND_PURCHASE_NOT_FOUND: "Harcama bulunamadı veya iptal edilmiş.",
+	REFUND_NOT_FOUND: "İade bulunamadı.",
+	REFUND_TOO_MUCH:
+		"İade, harcamadan veya bir kişinin payından geriye kalandan fazla olamaz.",
+	REFUND_BEFORE_PURCHASE:
+		"İade günü, harcamadan veya paylaşımından önce olamaz.",
+	REFUND_SPLIT_UNRESOLVED:
+		"Harcamanın paylaşımı okunamadı. Önce paylaşımı düzeltin.",
+	REFUND_PERSON_ARCHIVED:
+		"Paylaşımdaki bir kişi arşivde, hesabı değişemez. Payları kendiniz yazın ve onun payını boş bırakın.",
+	REFUND_SHARE_ALREADY_PAID:
+		"Bu iadeden doğan borcunuz kişiye ödenmiş. Önce o ödemeyi geri alın.",
+	REFUND_ACCOUNT_SHORT:
+		"Bu para Midas hesabında bir hedefe veya rezerve ayrılmış. Önce onu serbest bırakın.",
+	REFUND_ALREADY_VOID: "Bu iade zaten geri alınmış.",
+	REFUND_REVISION_CONFLICT: CHANGED,
+	REFUND_IDEMPOTENCY_CONFLICT: OTHER_REQUEST,
 	INSTALLMENT_INVALID_INPUT: "Taksit satırları geçersiz.",
 	INSTALLMENT_NOT_FOUND: "Kart harcaması bulunamadı.",
 	INSTALLMENT_PURCHASE_VOID: "Harcama iptal edilmiş.",

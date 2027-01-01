@@ -14,11 +14,15 @@ import {
 	canonicalTransactions,
 	transactionRevisions,
 } from "../db/schema/transactions";
-import { formatCentsToMoney, parseAggregateMoneyString } from "../ledger/money";
+import {
+	formatSignedCentsToMoney as formatCentsToMoney,
+	parseAggregateMoneyString,
+} from "../ledger/money";
 import {
 	getMonthCloseIstanbulPeriodBoundaries,
 	validateMonthClosePeriodMonth,
 } from "../month-close/calendar";
+import { refundsOf } from "../refunds/read";
 
 export interface SpendingCategorySummaryItem {
 	categoryId: string;
@@ -250,10 +254,23 @@ export async function getSpendingSummary(
 		}
 	}
 
+	// 5. Refunds of this month, in the category of their purchase
+	for (const r of await refundsOf(db, userId)) {
+		if (r.occurredAt < start || r.occurredAt >= end) continue;
+		totalPersonalCents -= r.userCents;
+		const subject =
+			r.purchaseKind === "CARD" ? "CREDIT_CARD_PURCHASE" : "MANUAL_EXPENSE";
+		const entry = categoryTotals.get(
+			assignmentLookup.get(`${subject}:${r.purchaseId}`) ?? "",
+		);
+		if (entry) entry.cents -= r.userCents;
+		else unclassifiedCents -= r.userCents;
+	}
+
 	// Build sorted response
 	const categoriesList: SpendingCategorySummaryItem[] = [];
 	for (const [id, data] of categoryTotals.entries()) {
-		if (data.count > 0 || data.cents > 0n) {
+		if (data.count > 0 || data.cents !== 0n) {
 			categoriesList.push({
 				categoryId: id,
 				categoryName: data.name,
