@@ -55,7 +55,11 @@ import {
 	personSettlements,
 } from "../db/schema/people";
 import { shortTermGoals } from "../db/schema/short-term-goals";
-import { formatCentsToMoney, parseAggregateMoneyString } from "../ledger/money";
+import {
+	formatCentsToMoney,
+	formatSignedCentsToMoney,
+	parseAggregateMoneyString,
+} from "../ledger/money";
 import { BudgetError } from "./errors";
 import {
 	type BudgetV2LiveResolution,
@@ -924,7 +928,7 @@ function decomposeOwnership(
 			personId,
 			displayName: who.displayName,
 			relationship: who.relationship,
-			amount: formatCentsToMoney(cents),
+			amount: formatSignedCentsToMoney(cents),
 		});
 	}
 	if (personalCents + externalTotal !== grossCents) {
@@ -940,12 +944,12 @@ function decomposeOwnership(
 	return {
 		available: true,
 		grossStatementAmount: formatCentsToMoney(grossCents),
-		personalEconomicShare: formatCentsToMoney(personalCents),
-		externalShareTotal: formatCentsToMoney(externalTotal),
+		personalEconomicShare: formatSignedCentsToMoney(personalCents),
+		externalShareTotal: formatSignedCentsToMoney(externalTotal),
 		externalByPerson,
-		familyExternalShare: formatCentsToMoney(family),
-		friendExternalShare: formatCentsToMoney(friend),
-		otherExternalShare: formatCentsToMoney(other),
+		familyExternalShare: formatSignedCentsToMoney(family),
+		friendExternalShare: formatSignedCentsToMoney(friend),
+		otherExternalShare: formatSignedCentsToMoney(other),
 	};
 }
 

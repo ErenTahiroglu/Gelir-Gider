@@ -111,27 +111,28 @@ export function toFixture(document: TextLine[]): Fixture {
 		}
 		return CURRENCY.test(word) ? word : HIDDEN;
 	};
+	const startOf = (cell: TextLine[number]) =>
+		isAmount(cell) && !onLeft(cell)
+			? snap(cell.x + cell.width) - AMOUNT_WIDTH
+			: snap(cell.x);
 	const replace = (line: TextLine, titles: boolean) =>
-		line.map((cell) => {
+		line.map((cell, i) => {
 			const keeps = keeper(titles, cell.text);
 			const text = wordsOf(cell.text)
 				.map((word, i) => (keeps(word, i) ? word : hide(word)))
 				.join(" ")
 				// How many words a name or an address has is not needed.
 				.replace(/XXXX( XXXX)+/g, HIDDEN);
-			const x = snap(cell.x);
-			const right = snap(cell.x + cell.width);
-			if (isAmount(cell)) {
-				return {
-					x: onLeft(cell) ? x : right - AMOUNT_WIDTH,
-					width: AMOUNT_WIDTH,
-					text,
-				};
-			}
+			const x = startOf(cell);
+			if (isAmount(cell)) return { x, width: AMOUNT_WIDTH, text };
 			// With an amount in it, the width of the original says how large it is.
+			const next = line[i + 1];
 			const width = wordsOf(cell.text).some((word) => AMOUNT.test(word))
-				? text.length * STEP
-				: Math.max(right - x, STEP);
+				? Math.min(
+						text.length * STEP,
+						next ? Math.max(startOf(next) - 2 * STEP - x, STEP) : Infinity,
+					)
+				: Math.max(snap(cell.x + cell.width) - x, STEP);
 			// Letters of a usual width, or the cell would touch the next one.
 			const filled = text === HIDDEN ? "X".repeat(width / STEP + 3) : text;
 			return { x, width, text: filled };

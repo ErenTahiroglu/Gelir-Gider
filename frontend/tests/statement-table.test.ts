@@ -218,7 +218,7 @@ describe("a statement table of any bank", () => {
 				middle("05", "500,00"),
 				text("TAKSİT 3/6"),
 			]),
-		).toEqual(["LINE_UNREADABLE", 2]);
+		).toEqual(["LINE_UNREADABLE", 3]);
 		// Three lines: the first one would go to the movement before.
 		expect(
 			errorOf([
@@ -242,6 +242,47 @@ describe("a statement table of any bank", () => {
 			"LINE_UNREADABLE",
 			5,
 		]);
+	});
+
+	it("reads a table that has a heading below its titles", () => {
+		const good = (day: string) =>
+			line([10, `${day}.01.2090`], [100, "A"], amount("10,00"));
+		for (const heading of [
+			"DÖNEM İÇİ İŞLEMLER",
+			"5400 **** **** 1234 AYŞE YILMAZ",
+			"(İşyeri / Şehir)",
+		]) {
+			const top = [HEAD, line([100, heading])];
+			const read = readStatementTable([
+				...top,
+				good("05"),
+				[],
+				...top,
+				good("06"),
+				[],
+				HEAD,
+				line([100, "(devamı)"]),
+				good("07"),
+			]);
+			expect(read).toMatchObject({
+				rows: [{}, {}, {}],
+				skipped: [heading, heading, "(devamı)"],
+			});
+		}
+		// It can also be the first line of a movement when such lines exist.
+		expect(
+			errorOf([HEAD, line([100, "TAKSİT 3/6"]), good("05"), line([100, "B"])]),
+		).toEqual(["LINE_UNREADABLE", 2]);
+		expect(errorOf([HEAD, line([100, "Sayfa : 1 / 3"]), good("05")])).toBe(
+			"read",
+		);
+	});
+
+	it("shows a line above the movements of a page without titles", () => {
+		const good = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
+		expect(
+			readStatementTable([HEAD, good, [], line([10, "TAKSİT 3/6"]), good]),
+		).toMatchObject({ skipped: ["TAKSİT 3/6"] });
 	});
 
 	it("shows a text line that it did not join to a movement", () => {

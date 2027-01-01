@@ -318,7 +318,8 @@ export function ManualExpenseForm({
 			return;
 		}
 
-		const category = activeCategories.find((c) => c.id === catId);
+		// The one that the expense had can be archived.
+		const category = categoriesData?.categories.find((c) => c.id === catId);
 		if (!category) return;
 
 		if (category.defaultBudgetCategory === "ASK") {

@@ -8,6 +8,8 @@
  */
 import { resolveBudgetV2LiveSnapshot } from "../src/budget/live-resolver-v2.ts";
 import { createBasicLivingTarget } from "../src/budget/basic-living-config-v2.ts";
+import { processPendingBudgetV2CheckpointRequests } from "../src/budget/checkpoint-processor-v2.ts";
+import { createCheckpointTriggerCard } from "../src/budget/checkpoint-trigger-card-v2.ts";
 import { getCashFlow } from "../src/cash-flow/service.ts";
 import { formatIstanbulPurchaseDate } from "../src/credit-cards/calendar.ts";
 import {
@@ -378,6 +380,137 @@ eq(
 	[livingThen, livingNow, await livingCosts(month), await livingCosts(refundMonth)],
 	["10.00", "10.00", "500.00", "40.00"],
 	"the basic living costs of the alert go down in the month of the refund",
+);
+
+// A refund line can be larger than the other lines of the same owner.
+const payer = await account("PAYER");
+await recordOwnMoney(db, USER, {
+	kind: "OPENING",
+	accountId: payer,
+	occurredOn: dayOf(month, 1),
+	amount: "5000.00",
+	idempotencyKey: key(),
+});
+const inputsNow = async () =>
+	(
+		await resolveBudgetV2LiveSnapshot({
+			db,
+			userId: USER,
+			periodMonth: `${refundMonth}-01`,
+			asOf: at(28, refundMonth),
+		})
+	).inputs;
+// The job needs payments at different moments.
+let payDay = 14;
+const withRefundLine = async (
+	name: string,
+	owner: "PERSONAL" | "EXTERNAL_PERSON",
+	refundLine = "60.00",
+	billed = "40.00",
+	more = {},
+) => {
+	const cardId = await card(name);
+	const personId = await person(name);
+	const statement = (cycleMonth: string, statementAmount: string, day: Date) =>
+		createCreditCardStatement({
+			...base(),
+			midasAccountId: midas.id,
+			cardId,
+			cycleMonth,
+			statementAmount,
+			reservePlacement: "OUTSIDE_MIDAS",
+			occurredAt: day,
+		});
+	const pay = (statementId: string, day: Date) =>
+		payCreditCardStatement({
+			...base(),
+			statementId,
+			expectedRevisionNo: 1,
+			paymentMethod: "OUTSIDE_MIDAS",
+			outsidePaymentAssetAccountId: payer,
+			occurredAt: day,
+		});
+	const first = await buy(cardId, "300.00");
+	await pay((await statement(month, "300.00", at(6))).statementId, at(7));
+	await refund(first, "60.00");
+	await createCheckpointTriggerCard({
+		...base(),
+		creditCardId: cardId,
+		status: "ENABLED",
+		sourceKind: "USER_APPROVED",
+		occurredAt: at(1),
+	} as never);
+	const occurredAt = at(5, refundMonth);
+	const second = await buy(cardId, "100.00", { occurredAt, ...more });
+	await createCreditCardPurchaseSplit({
+		...base(),
+		purchaseEventId: second,
+		method: "EQUAL",
+		participants: [{ personId }],
+		occurredAt,
+	});
+	const split = (
+		await pg.query<{ id: string }>(
+			"select id from credit_card_purchase_split_revisions order by created_at desc limit 1",
+		)
+	).rows[0]?.id;
+	const half = {
+		componentType: "PURCHASE",
+		amount: "50.00",
+		purchaseEventId: second,
+		purchaseSplitRevisionId: split,
+	};
+	const next = await statement(refundMonth, billed, at(12, refundMonth));
+	await reconcileStatement({
+		...base(),
+		statementId: next.statementId,
+		statementRevisionId: next.revisionId,
+		components: [
+			{ ...half, ownership: "PERSONAL" },
+			{ ...half, ownership: "EXTERNAL_PERSON", personId },
+			{
+				componentType: "ADJUSTMENT",
+				amount: refundLine,
+				ownership: owner,
+				...(owner === "PERSONAL" ? {} : { personId }),
+				adjustmentKind: "REFUND",
+			},
+		],
+		occurredAt: at(13, refundMonth),
+	} as never);
+	const live = await codeOf(inputsNow);
+	await pay(next.statementId, at(payDay++, refundMonth));
+	return live;
+};
+eq(
+	[
+		await withRefundLine("NEG_OWN", "PERSONAL"),
+		await withRefundLine("NEG_ADA", "EXTERNAL_PERSON"),
+	],
+	["OK", "OK"],
+	"a share below zero does not stop the older budget",
+);
+const pending = await processPendingBudgetV2CheckpointRequests({
+	db,
+	now: new Date(),
+} as never);
+eq(
+	[pending.failedReport, pending.persisted],
+	[0, 2],
+	"nor the job that writes its reports",
+);
+const sumOf = async () => {
+	const inputs = await inputsNow().catch(() => null);
+	return (
+		Number(inputs?.currentObligations) + Number(inputs?.basicLivingFunding)
+	);
+};
+const sumBefore = await sumOf();
+await withRefundLine("OVERLAP", "PERSONAL", "30.00", "70.00", food);
+eq(
+	(await sumOf()) - sumBefore,
+	50,
+	"a cost of living on a statement with a refund line counts one time",
 );
 
 console.log("\n== A REFUND AFTER THE CARD IS PAID ==");
@@ -1016,6 +1149,18 @@ for (const [fields, words] of [
 	[{ amount: "1.00", userShare: "1.00", people: "x" }, "A refund has an"],
 	[{ amount: "1.00", userShare: "5000.00" }, "The parts of a "],
 	[{ amount: "1.00", userShare: "1.00", purchaseId: key() }, "The two names o"],
+	[
+		{
+			amount: "1.00",
+			userShare: "61.00",
+			people: [{ personId: key(), amount: "-60.00" }],
+		},
+		"The parts of a ",
+	],
+	[
+		{ amount: "1.00", userShare: "1.00", people: [{ personId: key() }] },
+		"The parts of a ",
+	],
 ] as const) {
 	eq(
 		await direct({ ...source?.payload, ...fields }),

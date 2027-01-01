@@ -691,5 +691,14 @@ describe("Manual Expense Form Component — Create, Edit & OCC", () => {
 				"cat-archived",
 			),
 		);
+		// Chosen again, it brings its own class back.
+		const choose = (value: string) =>
+			fireEvent.change(screen.getByTestId("expense-category-select"), {
+				target: { value },
+			});
+		choose("cat-market");
+		fireEvent.click(screen.getByTestId("class-discretionary"));
+		choose("cat-archived");
+		expect(screen.getByTestId("class-mandatory")).toBeChecked();
 	});
 });

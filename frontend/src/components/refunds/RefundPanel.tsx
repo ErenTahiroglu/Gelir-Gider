@@ -188,6 +188,11 @@ export function RefundPanel({
 								value={occurredOn}
 								onChange={(e) => setOccurredOn(e.target.value)}
 							/>
+							{purchaseKind === "CARD" && (
+								<small className="form-help">
+									Karta geldiyse ekstredeki tarihi yazın.
+								</small>
+							)}
 						</div>
 						{purchaseKind === "CARD" && (
 							<div className="form-group">

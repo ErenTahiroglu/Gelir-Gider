@@ -863,8 +863,8 @@ function computeBasicLivingOverlapCents(
 		let overlapBasis: string;
 		if (st.carryInFundedCents === 0n) {
 			// CASE A -- no carry-in; the whole personal burden is fresh income, so
-			// the mandatory overlap is exactly `m`.
-			stmtOverlap = m;
+			// the mandatory overlap is `m`, less what a refund line took off.
+			stmtOverlap = m < st.burdenCents ? m : st.burdenCents;
 			overlapBasis = "A_NO_CARRY_IN";
 		} else if (m === 0n) {
 			// CASE D with no mandatory candidates -- exact zero.
@@ -1102,7 +1102,8 @@ async function resolveCurrentObligations(
 			let burden: bigint;
 			let carryInCase: RecognizedStatement["carryInCase"];
 			if (carryInFunded === 0n) {
-				burden = recon.personalCents;
+				// A refund line can be larger than the rest; that is no obligation.
+				burden = recon.personalCents > 0n ? recon.personalCents : 0n;
 				carryInCase = "A_NO_CARRY_IN";
 			} else if (carryInFunded >= stmtAmountCents) {
 				burden = 0n;
@@ -1146,8 +1147,8 @@ async function resolveCurrentObligations(
 				statementStatus: rev.status,
 				recognitionBasis,
 				statementAmount: rev.statementAmount,
-				personalShare: formatCentsToMoney(recon.personalCents),
-				externalShare: formatCentsToMoney(externalCents),
+				personalShare: formatSignedCentsToMoney(recon.personalCents),
+				externalShare: formatSignedCentsToMoney(externalCents),
 				reserveCarryInFundedBeforePeriod: formatCentsToMoney(carryInFunded),
 				carryInCase,
 				recognizedPersonalBurden: formatCentsToMoney(burden),

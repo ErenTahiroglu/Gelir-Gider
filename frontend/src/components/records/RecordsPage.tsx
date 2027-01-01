@@ -263,6 +263,8 @@ function Categories() {
 	const [name, setName] = useState("");
 	const [kind, setKind] = useState<CategoryClass>("ASK");
 	const { write } = list;
+	const active =
+		query.data?.categories.filter((c) => c.status === "ACTIVE") ?? [];
 
 	function add(event: FormEvent) {
 		event.preventDefault();
@@ -283,29 +285,27 @@ function Categories() {
 			<WriteStatus write={write} />
 			{query.isError && <p role="alert">Kategoriler yüklenemedi.</p>}
 			<ul>
-				{query.data?.categories
-					.filter((c) => c.status === "ACTIVE")
-					.map((c) => (
-						<RecordRow
-							key={c.id}
-							id={c.id}
-							name={c.name}
-							detail={CLASSES.find(([k]) => k === c.defaultBudgetCategory)?.[1]}
-							archiveText="Bu kategori yeni kayıtlarda seçilemez. Eski kayıtlarda kalır."
-							list={list}
-							kind={c.defaultBudgetCategory}
-							save={(text, next) =>
-								updateCategory(c.id, {
-									name: text,
-									defaultBudgetCategory: next,
-								})
-							}
-							archive={() => archiveCategory(c.id)}
-						/>
-					))}
+				{active.map((c) => (
+					<RecordRow
+						key={c.id}
+						id={c.id}
+						name={c.name}
+						detail={CLASSES.find(([k]) => k === c.defaultBudgetCategory)?.[1]}
+						archiveText="Bu kategori yeni kayıtlarda seçilemez. Eski kayıtlarda kalır."
+						list={list}
+						kind={c.defaultBudgetCategory}
+						save={(text, next) =>
+							updateCategory(c.id, {
+								name: text,
+								defaultBudgetCategory: next,
+							})
+						}
+						archive={() => archiveCategory(c.id)}
+					/>
+				))}
 			</ul>
 			{/* One form at a time: two selects would have the same label. */}
-			{!list.open && (
+			{!active.some((c) => c.id === list.open?.id) && (
 				<form onSubmit={add} noValidate>
 					<fieldset disabled={write.locked} style={{ border: 0, padding: 0 }}>
 						<div className="form-group">

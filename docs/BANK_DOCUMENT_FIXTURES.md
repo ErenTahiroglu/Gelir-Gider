@@ -83,7 +83,7 @@ What a reader of the fixture can still learn:
 - which amounts are 1,000 or more, which amounts are negative, and which amounts are in a foreign currency
 - the approximate length of each text, in steps of 5 points
 - if a text is printed with a space between its letters: the number of its letters
-- if amounts stand in the middle of a column, not on one edge: how many digits an amount has
+- if amounts stand in the middle of a column, not on one edge, or if the tool knows no title of the table: how many digits an amount has
 - if a total and its amount are one text that stands on its right edge: how many digits the amount has
 - why the reader refused the original, and the number of that line
 
@@ -97,4 +97,4 @@ If this is too much, do not share the file.
 
 No bank has verified support now. This includes Ziraat, Akbank, Yapı Kredi, Kuveyt Türk and QNB. The app says this on the screen. If a line is not clear, the app refuses the full document. It shows the lines of the table that it did not count as movements, and the pages on which it found no text. Compare the number of movements and the totals with the document each time.
 
-A known limit: if one movement has three lines of text, and the day stands beside the middle line, the first line can go to the movement before it. The app refuses the document when the first movement of a page has this form. In the middle of a page it cannot see it. Read the texts of the movements before you import them.
+A known limit: if one movement has three lines of text, and the day stands beside the middle line, the first line can go to the movement before it. The app refuses the document when the first movement of a page has this form. In the middle of a page it cannot see it. For the same reason it refuses a document that has a heading below the titles and movements of more than one line. Read the texts of the movements before you import them.

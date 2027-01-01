@@ -183,6 +183,26 @@ describe("accounts and categories page", () => {
 		);
 	});
 
+	it("offers a new category again when the open one is gone", async () => {
+		vi.mocked(api.updateCategory).mockImplementation(async () => {
+			vi.mocked(expensesApi.fetchSpendingCategories).mockResolvedValue({
+				categories: [category("c-1", "Market", "ARCHIVED")],
+			} as never);
+			throw new ApiError({
+				status: 409,
+				code: "SPENDING_CATEGORY_ARCHIVED",
+				message: "x",
+			} as never);
+		});
+		show(<RecordsPage />);
+		await screen.findByText("Market");
+		press("Düzenle: Market");
+		press("Kaydet");
+		expect(
+			await screen.findByLabelText("Yeni kategorinin adı"),
+		).toBeInTheDocument();
+	});
+
 	it("does not send an empty name", async () => {
 		show(<RecordsPage />);
 		await screen.findByText("Banka");

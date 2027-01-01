@@ -31,6 +31,9 @@ import {
 } from "../src/income/receipts.ts";
 import { createIncomeSource } from "../src/income/sources.ts";
 import { createProductLedgerAccount } from "../src/ledger/product-accounts.ts";
+import { recordPersonReceivable } from "../src/people/obligations.ts";
+import { createPerson } from "../src/people/people.ts";
+import { settlePersonReceivables } from "../src/people/person-settlement-orchestrator.ts";
 import {
 	codeOf,
 	eq,
@@ -526,6 +529,52 @@ if (REAL) {
 		}
 	}
 	eq([...said], ["OK"], "incomes at one moment do not block each other");
+
+	// A repayment holds the owner first and the account after it.
+	const { person: friend } = await createPerson({
+		db,
+		userId: USER,
+		displayName: "Friend",
+		relationship: "FRIEND",
+		occurredAt: at("2026-01-01"),
+		idempotencyKey: key(),
+	});
+	const heard = new Set<string>();
+	for (let i = 0; i < 12; i++) {
+		await recordPersonReceivable({
+			db,
+			userId: USER,
+			personId: friend.personId,
+			amount: "20.00",
+			fundingAssetAccountId: second,
+			occurredAt: at("2026-01-02"),
+			idempotencyKey: key(),
+		});
+		const [row] = (
+			await stageCsv(
+				`recordType,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,${sourceId},${second},2026-01-07,${700 + i}.00\n`,
+			)
+		).rows;
+		if (!row) throw new Error("row");
+		for (const answer of await Promise.all([
+			codeOf(() => apply(row)),
+			codeOf(() =>
+				settlePersonReceivables({
+					db,
+					userId: USER,
+					personId: friend.personId,
+					cashAmount: "20.00",
+					destinationAssetAccountId: second,
+					isCash: true,
+					occurredAt: at("2026-01-08"),
+					idempotencyKey: key(),
+				}),
+			),
+		])) {
+			heard.add(answer);
+		}
+	}
+	eq([...heard], ["OK"], "nor do an income row and a repayment");
 }
 
 await finish(close);

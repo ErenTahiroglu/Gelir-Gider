@@ -57,10 +57,15 @@ BEGIN
 		   OR NEW.payload->>'amount' !~ '^[0-9]+[.][0-9]{2}$' THEN
 			RAISE EXCEPTION 'A refund has an exact amount and a list of people';
 		END IF;
-		IF ((NEW.payload->>'userShare')::numeric + (
+		IF ((NEW.payload->>'userShare')::numeric >= 0
+		    AND (NEW.payload->>'userShare')::numeric + (
 			SELECT COALESCE(SUM((p->>'amount')::numeric), 0)
 			  FROM jsonb_array_elements(NEW.payload->'people') p
-		   ) = (NEW.payload->>'amount')::numeric) IS NOT TRUE THEN
+		   ) = (NEW.payload->>'amount')::numeric
+		    AND NOT EXISTS (
+			SELECT 1 FROM jsonb_array_elements(NEW.payload->'people') p
+			 WHERE ((p->>'amount')::numeric > 0) IS NOT TRUE
+		   )) IS NOT TRUE THEN
 			RAISE EXCEPTION 'The parts of a refund are not the whole refund';
 		END IF;
 		IF NEW.payload->>'purchaseId' IS DISTINCT FROM v_purchase_id::text

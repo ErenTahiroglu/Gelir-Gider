@@ -210,6 +210,21 @@ describe("a fixture that can be shown to somebody", () => {
 		}
 	});
 
+	it("does not let a replaced text touch the next column", () => {
+		const small = (...cells: [number, string][]): TextLine =>
+			cells.map(([x, text]) => ({ x, width: text.length * 3.5, text }));
+		const fixture = toFixture([
+			small([10, "Tarih"], [60, "Açıklama"], [160, "Tutar"]),
+			small(
+				[10, "05.01.2026"],
+				[60, "MIGROS 12,50 EUR X 41,2000"],
+				[160, "515,00"],
+			),
+			small([10, "06.01.2026"], [60, "KAFE"], [160, "85,00"]),
+		]);
+		expect(readsBack(fixture)).toBe(true);
+	});
+
 	it("hides only the title nobody knows, and says that it is not read back", () => {
 		const lines = [
 			line(

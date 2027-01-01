@@ -102,7 +102,9 @@ export async function settlePersonReceivables(
 			.select({ id: users.id })
 			.from(users)
 			.where(eq(users.id, userId))
-			.for("update");
+			// A full lock would wait for each new record that names the user, and
+			// that record can already hold the account which this one needs.
+			.for("no key update");
 
 		if (!user) {
 			throw new PeopleError("PEOPLE_INVALID_INPUT", "User does not exist");

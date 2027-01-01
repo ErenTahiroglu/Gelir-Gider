@@ -74,7 +74,7 @@ const HARMLESS =
 /** Lines without a day that are not movements. */
 const NOT_A_ROW =
 	/^(genel |ara |sayfa )?toplam|^devreden|^devir( |$)|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
-const PAGE_NUMBER = /^sayfa( no)?:? ?\d+( ?\/ ?\d+)?$/;
+const PAGE_NUMBER = /^sayfa( no)? ?:? ?\d+( ?\/ ?\d+)?$/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
 	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu?))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( bor[çc]| tutar)?$/;
@@ -197,6 +197,8 @@ export function readStatementTable(
 	let inTable = false;
 	/** A text between the titles of a page and its first movement. */
 	let loneText = 0;
+	const headings = new Map<string, number>();
+	let joined = false;
 
 	for (const [index, raw] of lines.entries()) {
 		const line = index + 1;
@@ -286,13 +288,17 @@ export function readStatementTable(
 				Math.abs(textX - open.x) < 3
 			) {
 				open.row.description += ` ${clean(at.text)}`;
+				joined = true;
 			} else {
 				open = null;
 				const text = at.text !== undefined && Object.keys(at).length === 1;
-				if (inTable && text && rows.length === rowsBefore) loneText ||= line;
-				if (inTable || text || LOOKS_LIKE_MONEY.test(whole)) {
-					skipped.push(whole);
+				if (inTable && text && rows.length === rowsBefore) {
+					// On the first page it is a heading, or the start of a movement.
+					if (rows.length === 0) headings.set(fold(whole), line);
+					else if (!headings.has(fold(whole)) && !/^\(?devam/.test(fold(whole)))
+						loneText ||= line;
 				}
+				skipped.push(whole);
 			}
 			continue;
 		}
@@ -357,6 +363,9 @@ export function readStatementTable(
 
 	if (!columns) return { error: "NO_TABLE", line: null };
 	if (rows.length === 0) return { error: "NO_ROWS", line: null };
+	// Movements of more than one line: the heading can be a part of the first.
+	const [heading] = headings.values();
+	if (heading && joined) return { error: "LINE_UNREADABLE", line: heading };
 	const broken = (oldestFirst: boolean) =>
 		rows.find((row, i) => {
 			const before = rows[i - 1];
