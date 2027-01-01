@@ -101,6 +101,24 @@ await recordOwnMoney(db, USER, {
 	idempotencyKey: key(),
 });
 await createMidasAccount({ db, userId: USER, ledgerAccountId: bank });
+const gapsNow = async () => {
+	const item = (await list()).items.find((i) => i.kind === "DATA_MISSING");
+	if (!item) throw new Error("no gaps");
+	return item;
+};
+const gapAnswer = (
+	item: Awaited<ReturnType<typeof gapsNow>>,
+	decision: string,
+) =>
+	answerRecommendation(db, USER, {
+		kind: item.kind,
+		subject: item.subject,
+		period: item.period,
+		model: item.model,
+		decision,
+		expectedRevisionNo: item.revisionNo,
+		idempotencyKey: key(),
+	} as never);
 const category = async (name: string, budget: string) =>
 	(
 		await pg.query<{ id: string }>(
@@ -435,6 +453,7 @@ await saveMonthPlan(db, USER, {
 	idempotencyKey: key(),
 });
 
+
 console.log("\n== ANSWERS ==");
 const answer = (
 	item: { kind: string; subject: string; period: string; model: string },
@@ -503,6 +522,8 @@ eq(
 );
 
 console.log("\n== DANGER ==");
+const gaps = await gapsNow();
+await gapAnswer(gaps, "NOT_FOR_ME");
 await createIncomeEntitlement({
 	db,
 	userId: USER,
@@ -514,6 +535,14 @@ await createIncomeEntitlement({
 	expectedReceiptOn: addDays(today, 10),
 	provenance: { type: "VERIFY", ref: key() },
 });
+const fewer = await gapsNow();
+eq(
+	[fewer.subject === gaps.subject, fewer.hidden],
+	[false, true],
+	"fewer gaps than were answered are no new question",
+);
+await gapAnswer(fewer, "SHOW_AGAIN");
+eq((await gapsNow()).hidden, false, "the owner can bring it back");
 await createBasicLivingTarget({
 	db,
 	userId: USER,

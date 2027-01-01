@@ -53,7 +53,7 @@ const conflict = (code: MonthCloseV3ErrorCode) =>
 	new MonthCloseV3Error(code, 409);
 
 /** Changes when the same records would give another close. */
-const MODEL = "month-close-1";
+const MODEL = "month-close-2";
 
 interface Confirmed {
 	recordsConfirmed: boolean;

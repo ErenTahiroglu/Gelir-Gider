@@ -20,7 +20,8 @@ export interface ManualExpenseVoidDialogProps {
 	/** It was sent and has no known outcome: the reason cannot change. */
 	isSent?: boolean;
 	errorMessage?: string | null;
-	onRetry?: () => void;
+	/** Only while the request that was sent has no known outcome. */
+	onRetry?: (() => void) | undefined;
 }
 
 export function ManualExpenseVoidDialog({

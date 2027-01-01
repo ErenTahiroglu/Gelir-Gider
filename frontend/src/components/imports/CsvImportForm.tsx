@@ -48,7 +48,7 @@ export function CsvImportForm({ onSuccess }: CsvImportFormProps = {}) {
 			}
 		},
 		onError: (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isNetworkUncertain)) {
 				setIsNetworkUncertain(true);
 				setErrorSummary(
 					"Dosyanın yüklenip yüklenmediği doğrulanamadı. Lütfen aynı dosyayı tekrar kontrol edin.",

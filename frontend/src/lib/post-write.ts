@@ -31,10 +31,13 @@ export function requireId(value: unknown): string {
 }
 
 /**
- * A 4xx answer other than 408/409/429 is a definite rejection: the server
- * validated the request and stored nothing. 409 (in-flight/idempotency state),
- * 408, 429 and 5xx leave the outcome of an earlier attempt open.
+ * A 4xx answer other than these is a definite rejection: the server validated
+ * the request and stored nothing. 409 (in-flight/idempotency state), 408, 5xx
+ * and the answers from before the write (401, 403, 429) leave the outcome of an
+ * earlier attempt open.
  */
 export function isDefiniteRejection(status: number): boolean {
-	return status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+	return (
+		status >= 400 && status < 500 && ![401, 403, 408, 409, 429].includes(status)
+	);
 }

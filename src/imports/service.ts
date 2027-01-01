@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { recordCreditCardPurchaseInTransaction } from "../credit-cards/purchases";
 import type { Database, DatabaseTransaction } from "../db/client";
 import {
@@ -917,15 +917,23 @@ async function assertNotRecordedMeanwhile(
 			.from(importDuplicateCandidates)
 			.where(eq(importDuplicateCandidates.importRowId, row.id))
 	).map(({ id }) => id);
-	// The record of an equal row of the same file, which the owner has seen.
-	const ofKnownRows = known.length
-		? (
-				await tx
-					.select({ id: importRowResults.targetId })
-					.from(importRowResults)
-					.where(inArray(importRowResults.importRowId, known))
-			).map(({ id }) => id)
-		: [];
+	// The record of an equal row that the owner has seen. Rows of one file are
+	// compared when it is read, so what another of them made is no news.
+	const ofKnownRows = (
+		await tx
+			.select({ id: importRowResults.targetId })
+			.from(importRowResults)
+			.innerJoin(importRows, eq(importRows.id, importRowResults.importRowId))
+			.where(
+				or(
+					inArray(importRowResults.importRowId, known),
+					and(
+						eq(importRows.batchId, row.batchId),
+						eq(importRowResults.resultKind, "CREATED"),
+					),
+				),
+			)
+	).map(({ id }) => id);
 	if (
 		found.candidates.some(
 			(c) =>

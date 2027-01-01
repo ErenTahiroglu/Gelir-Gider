@@ -260,10 +260,15 @@ export async function materializeSupportUsedEventsInTransaction(
 	let eventsCreated = 0;
 	for (const { userId } of users) {
 		for (const month of months) {
-			const { state } = await supportMonth(tx, userId, month, localDate);
+			const { state, ceilingInForce } = await supportMonth(
+				tx,
+				userId,
+				month,
+				localDate,
+			);
 			for (const level of LEVELS) {
 				const base = `SUPPORT_USED:${month}:${level}`;
-				if (state === level) {
+				if (ceilingInForce && state === level) {
 					eventsCreated += await raiseAlertInTransaction(tx, {
 						userId,
 						type: "SUPPORT_CEILING_USED",
@@ -272,7 +277,10 @@ export async function materializeSupportUsedEventsInTransaction(
 						localDate,
 						payload: buildSupportUsedPayload(month, level),
 					});
-				} else if (!(level === "REACHED" && state === "EXCEEDED")) {
+				} else if (
+					!ceilingInForce ||
+					!(level === "REACHED" && state === "EXCEEDED")
+				) {
 					await noteConditionCleared(tx, userId, base, localDate);
 				}
 			}

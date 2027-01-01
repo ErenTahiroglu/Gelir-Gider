@@ -394,10 +394,17 @@ export function IncomeSettlementEditor({
 	/** Gives up the unknown write, but only once the settlement can be read. */
 	const startAgain = async () => {
 		setSubmitting(true);
+		const asked = Date.now();
 		const queryKey = ["income-settlement", incomeReceiptId];
 		await queryClient.invalidateQueries({ queryKey });
 		setSubmitting(false);
-		if (queryClient.getQueryState(queryKey)?.status === "error") return;
+		// Offline a read waits, so only a newer answer counts.
+		const state = queryClient.getQueryState(queryKey);
+		if (state?.status !== "success" || state.dataUpdatedAt < asked) {
+			setError("Güncel eşleştirme okunamadı. Biraz sonra yeniden deneyin.");
+			return;
+		}
+		setError(null);
 		frozenAttemptRef.current = null;
 		setUncertainWarning(null);
 	};

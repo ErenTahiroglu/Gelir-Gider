@@ -238,6 +238,16 @@ eq(
 	"APPLIED",
 	"what the owner confirmed is recorded",
 );
+const sameDay = await stage(await newCard("CARD_H"), "UNCLASSIFIED", [
+	lines[0] as TextLine,
+	line([10, "09.01.2026"], [100, "MARKET"], [290, "100,00"]),
+	line([10, "09.01.2026"], [100, "ECZANE"], [290, "100,00"]),
+]);
+eq(
+	await applyAll(sameDay.batch.id),
+	[2, ["APPLIED", "APPLIED"]],
+	"two purchases of one amount and day in one document are both recorded",
+);
 const pair = [1, 2].map(() =>
 	line([10, "09.01.2026"], [100, "BILET"], [295, "15,00"]),
 );

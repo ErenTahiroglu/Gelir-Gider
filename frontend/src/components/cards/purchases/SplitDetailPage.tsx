@@ -215,6 +215,7 @@ export function SplitDetailPage({ cardId, purchaseId }: SplitDetailPageProps) {
 									className="btn btn-danger btn-sm"
 									onClick={() => {
 										voiding.reset();
+										setVoidError(null);
 										setIsVoidOpen(true);
 									}}
 									data-testid="void-split-btn"

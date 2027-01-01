@@ -476,7 +476,8 @@ export async function updateContextFact(
 		if (
 			fields.dimension === "SUPPORT_CEILING" &&
 			fields.state === "ENDED" &&
-			row.state !== "ENDED" &&
+			// One that only says "no ceiling from this day" stays so.
+			(row.state !== "ENDED" || row.untilDate !== null) &&
 			!fields.untilDate
 		) {
 			throw invalid();

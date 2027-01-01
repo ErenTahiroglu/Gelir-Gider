@@ -697,12 +697,39 @@ await own({
 	occurredOn: on(5),
 	amount: "50.00",
 });
+const old = addDays(on(1), -400);
+eq(
+	(await getMonthClose(db, USER, old.slice(0, 7))).live.cashFlowBalance.value,
+	null,
+	"before every record there is no figure",
+);
+const wrong = await createManualExpense(db, USER, {
+	amount: "5.00",
+	sourceAssetAccountId: cash,
+	budgetCategory: "MANDATORY_EXPENSE",
+	occurredAt: new Date(`${old}T12:00:00+03:00`),
+	idempotencyKey: key(),
+} as never);
+await voidManualExpense(db, USER, wrong.transactionId, {
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+} as never);
+eq(
+	(await getMonthClose(db, USER, old.slice(0, 7))).live.cashFlowBalance.value,
+	null,
+	"nor after a record that was withdrawn",
+);
 await own({
 	kind: "OPENING",
 	accountId: await account("NEW", "ASSET"),
-	occurredOn: on(9),
+	occurredOn: old,
 	amount: "0.00",
 });
+eq(
+	(await getMonthClose(db, USER, old.slice(0, 7))).live.cashFlowBalance.value,
+	"0.00",
+	"an account that started with nothing is a start",
+);
 eq(
 	(await getMonthClose(db, USER, month)).live.cashFlowBalance.reasons,
 	["CONTEXT_CURRENCY_NOT_TRY", "MONEY_RECORDS_START_LATER"],

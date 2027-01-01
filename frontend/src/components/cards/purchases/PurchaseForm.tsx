@@ -78,9 +78,11 @@ export function PurchaseForm({
 		(c) => c.status === "ACTIVE",
 	);
 
+	/** The purchase is stored; only its category can still be missing. */
+	const [stored, setStored] = useState(false);
 	const handleCategoryChange = (catId: string) => {
 		setSpendingCategoryId(catId);
-		if (!catId) return;
+		if (!catId || stored) return;
 		const cat = activeCategories.find((c) => c.id === catId);
 		if (cat && cat.defaultBudgetCategory !== "ASK") {
 			setPurchaseCategory(cat.defaultBudgetCategory);
@@ -141,6 +143,7 @@ export function PurchaseForm({
 			]);
 
 			// Secondary category assignment
+			setStored(true);
 			if (spendingCategoryId) {
 				try {
 					await assignSpendingCategory({
@@ -332,28 +335,30 @@ export function PurchaseForm({
 								data-testid="unshared-description-input"
 							/>
 						</div>
-
+					</LockedFields>
+					<LockedFields locked={write.locked && !stored}>
+						<div className="form-group">
+							<label htmlFor="unshared-category" className="form-label">
+								Harcama Kategorisi
+							</label>
+							<select
+								id="unshared-category"
+								className="form-select"
+								value={spendingCategoryId}
+								onChange={(e) => handleCategoryChange(e.target.value)}
+								data-testid="unshared-category-select"
+							>
+								<option value="">Kategori Seçin (Opsiyonel)</option>
+								{activeCategories.map((c) => (
+									<option key={c.id} value={c.id}>
+										{c.name}
+									</option>
+								))}
+							</select>
+						</div>
+					</LockedFields>
+					<LockedFields locked={write.locked}>
 						<div className="form-row">
-							<div className="form-group" style={{ flex: 1 }}>
-								<label htmlFor="unshared-category" className="form-label">
-									Harcama Kategorisi
-								</label>
-								<select
-									id="unshared-category"
-									className="form-select"
-									value={spendingCategoryId}
-									onChange={(e) => handleCategoryChange(e.target.value)}
-									data-testid="unshared-category-select"
-								>
-									<option value="">Kategori Seçin (Opsiyonel)</option>
-									{activeCategories.map((c) => (
-										<option key={c.id} value={c.id}>
-											{c.name}
-										</option>
-									))}
-								</select>
-							</div>
-
 							<div className="form-group" style={{ flex: 1 }}>
 								<label htmlFor="unshared-occurred-at" className="form-label">
 									Tarih / Saat *

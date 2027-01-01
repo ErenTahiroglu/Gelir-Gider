@@ -6,7 +6,10 @@ import {
 	isHidden,
 } from "../src/recommendations/candidates";
 import { monthsUntil, unexplained } from "../src/recommendations/evidence";
-import { proposePlan } from "../src/recommendations/proposal";
+import {
+	proposePlan,
+	regularEndedBetween,
+} from "../src/recommendations/proposal";
 
 const surplus = (over: object = {}) => ({
 	state: "QUALIFIED",
@@ -258,6 +261,23 @@ describe("plan proposal", () => {
 				reasons: ["OWN_INCOME_ENDED"],
 			});
 		}
+	});
+
+	it("knows when a regular income stopped", () => {
+		const income = (activeUntil: string | null, archivedOn: string | null) => ({
+			nature: "REGULAR",
+			activeUntil,
+			archivedAt: archivedOn ? new Date(`${archivedOn}T09:00:00Z`) : null,
+		});
+		const ended = (...source: Parameters<typeof income>) =>
+			regularEndedBetween([income(...source)], "2028-01-01", "2028-03-31");
+		expect(ended(null, null)).toBe(false);
+		expect(ended("2028-02-29", null)).toBe(true);
+		// Archived before its planned end.
+		expect(ended("2028-12-31", "2028-02-10")).toBe(true);
+		// It is still there for the whole month of the plan.
+		expect(ended("2028-03-31", null)).toBe(false);
+		expect(ended("2027-12-31", "2028-02-10")).toBe(false);
 	});
 
 	it("says that mandatory costs are above the limit only for most months", () => {

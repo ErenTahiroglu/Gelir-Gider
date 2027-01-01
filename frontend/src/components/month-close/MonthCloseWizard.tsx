@@ -1031,7 +1031,7 @@ export function MonthCloseWizard() {
 							type="button"
 							className="btn btn-secondary flex items-center gap-1"
 							onClick={() => setCurrentStep(4)}
-							disabled={submitting}
+							disabled={submitting || uncertainWarning !== null}
 						>
 							<ArrowLeft size={16} aria-hidden="true" />
 							<span>Geri</span>

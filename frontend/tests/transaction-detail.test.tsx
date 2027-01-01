@@ -74,6 +74,7 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 			payload: null,
 			headers: null,
 		};
+		let reads = 0;
 		const voids: (RequestInit | undefined)[] = [];
 
 		global.fetch = vi
@@ -93,6 +94,7 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 					});
 				}
 				if (url.includes("/transactions/tx-void-test-1")) {
+					reads++;
 					return Promise.resolve({
 						ok: true,
 						status: 200,
@@ -197,19 +199,27 @@ describe("Transaction Detail Drawer & Void Flow — F3", () => {
 		expect(
 			await screen.findByText(/tamamlanıp tamamlanmadığı doğrulanamadı/),
 		).toBeInTheDocument();
-		// A refusal says why.
+		// A refusal says why, and the record is read again.
+		const readsBefore = reads;
 		fireEvent.click(screen.getByTestId("void-retry-btn"));
 		expect(
 			await screen.findByText(/harcama zaten iptal edilmiş/i),
 		).toBeInTheDocument();
-		fireEvent.click(screen.getByTestId("void-retry-btn"));
+		// It is not open any more: the form sends what it shows.
+		expect(screen.queryByTestId("void-retry-btn")).toBeNull();
+		await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
+		fireEvent.change(screen.getByTestId("void-reason-input"), {
+			target: { value: "Yeni neden" },
+		});
+		fireEvent.click(screen.getByTestId("void-confirm-btn"));
 
 		await waitFor(() => {
 			expect(capturedVoid.payload).not.toBeNull();
 		});
 
 		expect(capturedVoid.payload?.expectedRevisionNo).toBe(2);
-		expect(capturedVoid.payload?.reason).toBe("İptal denemesi");
+		expect(JSON.parse(voids[1]?.body as string).reason).toBe("İptal denemesi");
+		expect(capturedVoid.payload?.reason).toBe("Yeni neden");
 		expect(capturedVoid.headers?.get("Idempotency-Key")).toBeTruthy();
 	});
 

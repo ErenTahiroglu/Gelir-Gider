@@ -33,6 +33,7 @@ import {
 	createMidasAllocationTransfer,
 	ensureCoreEmergencyFundBucket,
 } from "../src/midas/service.ts";
+import { materializeSupportUsedEventsInTransaction } from "../src/notifications/alerts.ts";
 import { runNotificationScheduler } from "../src/notifications/scheduler.ts";
 import { registerPushSubscription } from "../src/notifications/subscriptions.ts";
 import type { PushTransport } from "../src/notifications/web-push.ts";
@@ -40,6 +41,7 @@ import {
 	recordPersonPayableExpense,
 	recordPersonReceivable,
 } from "../src/people/obligations.ts";
+import { listRecommendations } from "../src/recommendations/service.ts";
 import { createPerson } from "../src/people/people.ts";
 import { recordPersonReceivableSettlement } from "../src/people/settlements.ts";
 
@@ -546,6 +548,22 @@ eq(
 	],
 	"a ceiling that ended in the month still judges it",
 );
+
+const alertsOf = async (day: string) =>
+	(await db.transaction((tx) => materializeSupportUsedEventsInTransaction(tx, day))).eventsCreated;
+const advised = async (moment: string) => {
+	now = at(moment);
+	return (await listRecommendations(db, USER)).items.some(
+		(i) => i.kind === "SUPPORT_CEILING" && i.subject === "USED",
+	);
+};
+eq(
+	[await advised("2028-01-20"), await advised("2028-01-25")],
+	[true, false],
+	"nor does a suggestion speak of a ceiling that has ended",
+);
+eq(await alertsOf("2028-01-25"), 0, "a ceiling that has ended warns nobody");
+eq(await alertsOf("2028-01-20"), 1, "until its last day it does");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

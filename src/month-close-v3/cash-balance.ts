@@ -16,7 +16,7 @@ import { midasAccounts } from "../db/schema/midas";
 import { FAMILY_MONEY_ACCOUNT } from "../family-consumption/family-money-read";
 import { parseAggregateMoneyString } from "../ledger/money";
 import { PRODUCT_LEDGER_ACCOUNT_PREFIX } from "../ledger/product-accounts";
-import { openingsOf } from "../own-money/service";
+import { hasRecordsBefore, openingsOf } from "../own-money/service";
 
 const cents = (value: string) => parseAggregateMoneyString(value).cents;
 
@@ -75,26 +75,16 @@ async function startOfRecords(
 	from: Date,
 	until: Date,
 ) {
-	const [first] = await tx
-		.select({ id: journalEntries.id })
-		.from(journalLines)
-		.innerJoin(
-			journalEntries,
-			eq(journalEntries.id, journalLines.journalEntryId),
-		)
-		.where(
-			and(
-				inArray(journalLines.accountId, [...money]),
-				eq(journalEntries.status, "POSTED"),
-				lt(journalEntries.occurredAt, until),
-			),
-		)
-		.limit(1);
-	if (!first) return "AFTER" as const;
-	for (const [accountId, opening] of await openingsOf(tx, userId)) {
-		if (money.has(accountId) && opening.at > from && opening.hadMoney) {
-			return "WITHIN" as const;
-		}
+	const openings = [...(await openingsOf(tx, userId))].filter(([accountId]) =>
+		money.has(accountId),
+	);
+	let started = openings.some(([, { at }]) => at < until);
+	for (const accountId of money) {
+		started ||= await hasRecordsBefore(tx, accountId, until);
+	}
+	if (!started) return "AFTER" as const;
+	if (openings.some(([, { at, hadMoney }]) => at > from && hadMoney)) {
+		return "WITHIN" as const;
 	}
 	return "BEFORE" as const;
 }

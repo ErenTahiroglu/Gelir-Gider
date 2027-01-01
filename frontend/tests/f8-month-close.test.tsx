@@ -546,6 +546,8 @@ describe("F8 Month Close Tests", () => {
 				name: "Aynı Bilgilerle Tekrar Dene",
 			});
 			expect(screen.getByTestId("btn-commit-month-close")).toBeDisabled();
+			// Another month or decision on the screen would not be what is sent.
+			expect(screen.getByRole("button", { name: "Geri" })).toBeDisabled();
 			fireEvent.click(again);
 			await waitFor(() =>
 				expect(monthCloseApi.commitMonthClose).toHaveBeenCalledTimes(2),

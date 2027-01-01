@@ -244,4 +244,15 @@ describe("context panel", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent("son gününü");
 		expect(contextApi.updateContextFact).not.toHaveBeenCalled();
 	});
+
+	it("does not ask it of a record that only says there is no ceiling", async () => {
+		vi.mocked(contextApi.updateContextFact).mockResolvedValue({} as never);
+		open([{ ...ceiling, state: "ENDED" }]);
+		fireEvent.click(await screen.findByRole("button", { name: /Düzelt/ }));
+		set("Not", "Yeni not");
+		save();
+		await waitFor(() =>
+			expect(contextApi.updateContextFact).toHaveBeenCalledTimes(1),
+		);
+	});
 });

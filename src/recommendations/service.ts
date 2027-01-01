@@ -44,7 +44,7 @@ import {
 	type Recommendation,
 } from "./candidates";
 import { monthsUntil, unexplained } from "./evidence";
-import { proposePlan } from "./proposal";
+import { proposePlan, regularEndedBetween } from "./proposal";
 
 export type RecommendationErrorCode =
 	| "RECOMMENDATION_INVALID_INPUT"
@@ -156,14 +156,6 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 				(s.activeUntil === null || s.activeUntil >= day),
 		);
 
-	const regularEndedBetween = (from: string, to: string) =>
-		sources.some((s) => {
-			const end =
-				s.activeUntil ??
-				(s.archivedAt && getIstanbulCalendarDate(s.archivedAt));
-			return s.nature === "REGULAR" && end && end >= from && end <= to;
-		});
-
 	const measured = await surplusNow(tx, userId, today);
 	const missing = new Set(
 		measured.state === "UNAVAILABLE" ? measured.reasons : [],
@@ -242,6 +234,7 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 		},
 		support:
 			support.ceiling !== null &&
+			support.ceilingInForce &&
 			(support.state === "REACHED" || support.state === "EXCEEDED")
 				? {
 						month,
@@ -293,7 +286,7 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 							: null,
 						ownIncomeActive:
 							regularOn(lastDay) &&
-							!regularEndedBetween(`${last.month}-01`, lastDay),
+							!regularEndedBetween(sources, `${last.month}-01`, lastDay),
 						exact: last.state === "COMPARABLE",
 					}
 				: null,
@@ -314,8 +307,10 @@ async function gather(tx: DatabaseTransaction, userId: string, now: Date) {
 						expectedRevisionNo: allPlans.get(target)?.revisionNo ?? 0,
 						removed: allPlans.get(target)?.plan === null,
 						incomeEnded: regularEndedBetween(
+							sources,
 							`${behavior.months.find((m) => m.state === "COMPARABLE")?.month ?? target}-01`,
-							lastDayOfMonth(`${target}-01`),
+							// An income that stops later this month is still there.
+							target === month ? today : lastDayOfMonth(`${target}-01`),
 						),
 						latest: latest?.[1].plan
 							? {
@@ -413,7 +408,8 @@ export async function listRecommendations(db: Database, userId: string) {
 						},
 						now,
 					);
-				// Fewer gaps than were answered are no new question.
+				// Fewer gaps than were answered are no new question, unless the
+				// owner has said something about them since.
 				const gaps = item.subject.split(",");
 				const hidden =
 					(row !== undefined && hides(row)) ||
@@ -424,6 +420,7 @@ export async function listRecommendations(db: Database, userId: string) {
 								answer.kind === item.kind &&
 								answer.contextSignature === item.context &&
 								gaps.every((gap) => seen.includes(gap)) &&
+								(!row || answer.createdAt > row.createdAt) &&
 								hides(answer)
 							);
 						}));

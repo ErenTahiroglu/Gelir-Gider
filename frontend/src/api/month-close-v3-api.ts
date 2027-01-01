@@ -9,6 +9,8 @@ export interface CloseFigure<P = unknown> {
 }
 
 export interface MonthCloseFigures {
+	/** The rules that the figures were made with. */
+	model: string;
 	unusedBudget: CloseFigure<{ ceiling: string; own: string; family: string }>;
 	independentBalance: CloseFigure<{
 		income: string;

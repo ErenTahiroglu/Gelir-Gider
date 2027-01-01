@@ -439,6 +439,20 @@ eq(
 );
 await endCeiling("2040-06-30");
 eq(
+	await codeOf(() =>
+		updateContextFact(db, USER, raised.contextId, {
+			...ceiling,
+			state: "ENDED",
+			effectiveDate: "2040-01-01",
+			amount: "333.00",
+			expectedRevisionNo: 2,
+			idempotencyKey: key(),
+		}),
+	),
+	"CONTEXT_INVALID_INPUT",
+	"and keeps it",
+);
+eq(
 	[
 		await supportCeilingAsOf(db, USER, "2040-03-31"),
 		await supportCeilingAsOf(db, USER, "2040-07-01"),

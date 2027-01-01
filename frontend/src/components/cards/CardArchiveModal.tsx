@@ -9,12 +9,11 @@
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { mapCreditCardError } from "../../api/credit-card-errors";
 import { archiveCreditCard } from "../../api/credit-cards-api";
 import type { CreditCardItem } from "../../api/credit-cards-types";
-import { ApiError } from "../../api/errors";
-import { isDefiniteRejection } from "../../lib/post-write";
+import { LockedFields, useSameRequest } from "../../lib/use-same-request";
 import { AccessibleModal } from "../common/AccessibleModal";
 
 export interface CardArchiveModalProps {
@@ -35,32 +34,19 @@ export function CardArchiveModal({
 	const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-	const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
-	// Frozen with the idempotency key: a retry after a lost response must send the
-	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
-	// definite rejection, because nothing was stored and a fresh time is correct.
-	const occurredAtRef = useRef<string | null>(null);
+	const write = useSameRequest(mapCreditCardError);
 
 	const handleArchive = async () => {
 		setIsSubmitting(true);
 		setErrorMessage(null);
 
 		try {
-			// An absolute instant needs no time-zone conversion. (The previous
-			// UTC wall-clock string re-read as Istanbul time stamped the archive
-			// three hours in the past.)
-			occurredAtRef.current ??= new Date().toISOString();
-			const occurredAtIso = occurredAtRef.current;
-
-			await archiveCreditCard(
-				card.cardId,
-				{
-					expectedRevisionNo: card.revisionNo,
-					changeReason: changeReason.trim() || undefined,
-					occurredAt: occurredAtIso,
-				},
-				idempotencyKeyRef.current,
-			);
+			const body = {
+				expectedRevisionNo: card.revisionNo,
+				changeReason: changeReason.trim() || undefined,
+				occurredAt: new Date().toISOString(),
+			};
+			await write.send((key) => archiveCreditCard(card.cardId, body, key));
 
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ["credit-cards"] }),
@@ -74,10 +60,7 @@ export function CardArchiveModal({
 			onClose();
 			if (onSuccess) onSuccess();
 		} catch (err) {
-			if (err instanceof ApiError && isDefiniteRejection(err.status)) {
-				occurredAtRef.current = null;
-			}
-			setErrorMessage(mapCreditCardError(err));
+			setErrorMessage(write.say(err));
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -108,21 +91,23 @@ export function CardArchiveModal({
 					</div>
 				)}
 
-				<div className="form-group">
-					<label htmlFor="archive-reason" className="form-label">
-						Arşivleme Nedeni (Opsiyonel)
-					</label>
-					<input
-						id="archive-reason"
-						type="text"
-						className="form-input"
-						value={changeReason}
-						onChange={(e) => setChangeReason(e.target.value)}
-						placeholder="Kart iptali, kullanım dışı kalma vb."
-						maxLength={500}
-						data-testid="archive-reason-input"
-					/>
-				</div>
+				<LockedFields locked={write.locked}>
+					<div className="form-group">
+						<label htmlFor="archive-reason" className="form-label">
+							Arşivleme Nedeni (Opsiyonel)
+						</label>
+						<input
+							id="archive-reason"
+							type="text"
+							className="form-input"
+							value={changeReason}
+							onChange={(e) => setChangeReason(e.target.value)}
+							placeholder="Kart iptali, kullanım dışı kalma vb."
+							maxLength={500}
+							data-testid="archive-reason-input"
+						/>
+					</div>
+				</LockedFields>
 
 				<div
 					className="modal-actions"

@@ -194,11 +194,6 @@ const saveErrorText = (err: unknown) =>
 		? mapCreditCardError(err)
 		: "İşlem sırasında bir hata oluştu.";
 
-// A 5xx can follow a committed write (lost database or edge acknowledgement).
-const outcomeUnknown = (err: unknown) =>
-	isNetworkUncertainError(err) ||
-	(err instanceof ApiError && err.status >= 500);
-
 function ReconciliationForm({
 	cardId,
 	statementId,
@@ -249,7 +244,7 @@ function ReconciliationForm({
 			onSaved();
 		},
 		onError: async (err, attempt) => {
-			const unknown = outcomeUnknown(err);
+			const unknown = isNetworkUncertainError(err, uncertain !== null);
 			setUncertain(unknown ? attempt : null);
 			if (!unknown) {
 				// Rejected: show what the server holds now.

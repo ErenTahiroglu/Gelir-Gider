@@ -4,6 +4,7 @@
  * can offer less, never more, so overspending does not become the target.
  */
 import { MIN_MONTHS, median } from "../behavior/compare";
+import { getIstanbulCalendarDate } from "../income/calendar";
 import { formatSignedCentsToMoney as money } from "../ledger/money";
 import { cents } from "../month-report/figures";
 
@@ -102,3 +103,26 @@ export function proposePlan(input: ProposalInput) {
 	};
 }
 export type Proposal = NonNullable<ReturnType<typeof proposePlan>>;
+
+/**
+ * Whether a regular income stopped in this time. One that lasts until its end
+ * has not: every month in it had the income.
+ */
+export const regularEndedBetween = (
+	sources: Array<{
+		nature: string;
+		activeUntil: string | null;
+		archivedAt: Date | null;
+	}>,
+	from: string,
+	to: string,
+) =>
+	sources.some(({ nature, activeUntil, archivedAt }) => {
+		const [end] = [
+			activeUntil,
+			archivedAt && getIstanbulCalendarDate(archivedAt),
+		]
+			.filter((day) => day !== null)
+			.sort();
+		return nature === "REGULAR" && end !== undefined && end >= from && end < to;
+	});

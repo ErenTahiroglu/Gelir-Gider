@@ -181,7 +181,7 @@ export function GoalsPage() {
 			void queryClient.invalidateQueries({ queryKey: ["short-term-goals"] });
 		},
 		onError: async (err: unknown) => {
-			if (isNetworkUncertainError(err)) {
+			if (isNetworkUncertainError(err, isReorderUncertain)) {
 				setIsReorderUncertain(true);
 				setReorderError(
 					"Sıralama kaydının tamamlanıp tamamlanmadığı doğrulanamadı. Aynı işlemi güvenli şekilde tekrar deneyebilirsiniz.",

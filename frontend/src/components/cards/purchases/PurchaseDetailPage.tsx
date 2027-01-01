@@ -48,9 +48,6 @@ export function PurchaseDetailPage({
 	const [voidError, setVoidError] = useState<string | null>(null);
 
 	const voiding = useSameRequest(mapCreditCardError);
-	// Frozen with the idempotency key: a retry after a lost response must send the
-	// SAME occurredAt (it is part of the server fingerprint). Cleared after a
-	// definite rejection, because nothing was stored and a fresh time is correct.
 
 	const { data: cardData } = useQuery({
 		queryKey: ["credit-card", cardId],
@@ -224,6 +221,7 @@ export function PurchaseDetailPage({
 									className="btn btn-danger btn-sm"
 									onClick={() => {
 										voiding.reset();
+										setVoidError(null);
 										setIsVoidModalOpen(true);
 									}}
 									data-testid="void-purchase-btn"

@@ -200,6 +200,8 @@ export function TransactionDetailDrawer({
 			await loadRevisions(transaction.transactionId);
 		} catch (error) {
 			setVoidError(voiding.say(error));
+			// The record on the screen can be the reason.
+			void refetchDetail();
 		} finally {
 			setIsVoiding(false);
 		}
@@ -431,7 +433,7 @@ export function TransactionDetailDrawer({
 				isPending={isVoiding}
 				isSent={voiding.locked}
 				errorMessage={voidError}
-				onRetry={() => executeVoid(lastVoidReason)}
+				onRetry={voiding.locked ? () => executeVoid(lastVoidReason) : undefined}
 			/>
 		</>
 	);

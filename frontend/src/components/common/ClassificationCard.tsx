@@ -6,11 +6,7 @@ import {
 	type SaveClassificationBody,
 	saveClassification,
 } from "../../api/classification-api";
-import {
-	ApiError,
-	getApiErrorMessage,
-	isNetworkUncertainError,
-} from "../../api/errors";
+import { getApiErrorMessage, isNetworkUncertainError } from "../../api/errors";
 import { fetchIncomeSource } from "../../api/income-api";
 
 interface Option {
@@ -31,11 +27,6 @@ interface Attempt {
 	body: SaveClassificationBody;
 	key: string;
 }
-
-// A 5xx can follow a committed write (lost database or edge acknowledgement).
-const outcomeUnknown = (err: unknown) =>
-	isNetworkUncertainError(err) ||
-	(err instanceof ApiError && err.status >= 500);
 
 function ClassificationCard({
 	target,
@@ -63,7 +54,9 @@ function ClassificationCard({
 			setUncertain(null);
 		},
 		onError: (err, attempt) => {
-			setUncertain(outcomeUnknown(err) ? attempt : null);
+			setUncertain(
+				isNetworkUncertainError(err, uncertain !== null) ? attempt : null,
+			);
 		},
 		// Whatever happened, show what the server holds now.
 		onSettled: async () => {

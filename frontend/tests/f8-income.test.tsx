@@ -1123,6 +1123,7 @@ describe("F8 Income Tests", () => {
 				expect(screen.getByTestId("btn-retry-settlement")).toBeEnabled(),
 			);
 			expect(screen.getByLabelText(/Aktarılan Tutar/i)).toBeDisabled();
+			expect(await screen.findByText(/okunamadı/)).toBeInTheDocument();
 
 			// Explicit retry
 			fireEvent.click(screen.getByTestId("btn-retry-settlement"));

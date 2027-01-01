@@ -693,6 +693,8 @@ export const router = createRouter({
 	routeTree,
 	defaultPreload: false,
 	defaultErrorComponent: RouteError,
+	// Another record is another page: nothing typed or sent goes along with it.
+	defaultRemountDeps: ({ params }) => params,
 });
 
 declare module "@tanstack/react-router" {

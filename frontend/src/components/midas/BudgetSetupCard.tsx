@@ -1,10 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import {
-	ApiError,
-	getApiErrorMessage,
-	isNetworkUncertainError,
-} from "../../api/errors";
+import { getApiErrorMessage, isNetworkUncertainError } from "../../api/errors";
 import {
 	createEmergencyFundBucket,
 	fetchBasicLiving,
@@ -25,11 +21,6 @@ interface SaveAttempt {
 }
 
 const QUERY_KEY = ["basic-living"];
-
-// A 5xx can follow a committed write (lost database or edge acknowledgement).
-const outcomeUnknown = (err: unknown) =>
-	isNetworkUncertainError(err) ||
-	(err instanceof ApiError && err.status >= 500);
 
 export function BudgetSetupCard({
 	midasAccountId,
@@ -61,7 +52,9 @@ export function BudgetSetupCard({
 			);
 		},
 		onError: (err, attempt) => {
-			setUncertain(outcomeUnknown(err) ? attempt : null);
+			setUncertain(
+				isNetworkUncertainError(err, uncertain !== null) ? attempt : null,
+			);
 		},
 		// Whatever happened, show what the server holds now. A replayed retry
 		// returns its own revision, which may no longer be the latest.

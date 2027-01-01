@@ -375,6 +375,20 @@ const { split } = await createCreditCardPurchaseSplit({
 	occurredAt: day(5),
 });
 await repay(split.participants[0]?.personObligationId as string, "20.00", 6);
+eq(
+	await codeOf(() =>
+		updateCreditCardPurchase({
+			...base(),
+			eventId: shared.eventId,
+			expectedRevisionNo: 1,
+			amount: "60.00",
+			purchaseCategory: "MANDATORY_EXPENSE",
+			occurredAt: day(7),
+		}),
+	),
+	"CREDIT_CARD_SPLIT_CONFLICT",
+	"a shared purchase does not move without its share",
+);
 const moveShared = (on: number) =>
 	updateCreditCardPurchaseWithSplit({
 		db,

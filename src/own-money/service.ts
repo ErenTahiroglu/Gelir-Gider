@@ -297,7 +297,8 @@ export async function openingDoubts(
 	return doubts;
 }
 
-async function hasRecordsBefore(
+/** Whether an entry that still counts touched the account before this time. */
+export async function hasRecordsBefore(
 	tx: DatabaseTransaction,
 	accountId: string,
 	at: Date,

@@ -225,12 +225,15 @@ describe("a statement table of any bank", () => {
 			HEAD,
 			line([10, "01.01.2090"], [100, "ÖNCEKİ BAKİYE"], amount("5.000,00")),
 			line([10, "02.01.2090"], [100, "DEVREDEN BAKIYE"], amount("5.000,00")),
+			line([10, "02.01.2090"], [100, "DEVREDEN BORÇ"], amount("5.000,00")),
+			line([10, "02.01.2090"], [100, "DEVİR BAKİYESİ"], amount("5.000,00")),
+			line([10, "02.01.2090"], [100, "ÖNCEKİ DÖNEM BORÇ"], amount("1,00")),
 			line([10, "05.01.2090"], [100, "A"], amount("250,00")),
 			line([10, "31.01.2090"], [100, "GENEL TOPLAM"], amount("5.250,00")),
 		]);
 		expect(read).toMatchObject({
 			rows: [{ description: "A" }],
-			skipped: [{}, {}, {}],
+			skipped: [{}, {}, {}, {}, {}, {}],
 		});
 	});
 
@@ -253,6 +256,22 @@ describe("a statement table of any bank", () => {
 		});
 	});
 
+	it("takes a first part for a part, and one payment for a whole", () => {
+		const held = (title: string, value: string) => {
+			const read = readStatementTable([
+				line([10, "Tarih"], [100, "Açıklama"], [300, title], [400, "Tutar"]),
+				line([10, "05.01.2090"], [100, "MAĞAZA"], [300, value], [395, "40,00"]),
+			]);
+			if ("error" in read) throw new Error(read.error);
+			return toCardCsv(read.rows, "c", "NONE", "UNCLASSIFIED").installments
+				.length;
+		};
+		expect(held("Taksit No", "1")).toBe(1);
+		expect(held("Taksit Sayısı", "1")).toBe(0);
+		expect(held("Taksit", "01/01")).toBe(0);
+		expect(held("Taksit", "1/6")).toBe(1);
+	});
+
 	it("refuses a value under a title that it does not know", () => {
 		const head = line(
 			[10, "Tarih"],
@@ -264,13 +283,18 @@ describe("a statement table of any bank", () => {
 			line([10, "05.01.2090"], [100, "ÖDEME"], [295, "40,00"], [400, mark]);
 		expect(errorOf([head, paid("A")])).toEqual(["UNKNOWN_COLUMN", 2]);
 		expect(errorOf([head, paid(" ")])).toBe("read");
-		const harmless = line(
-			[10, "Tarih"],
-			[100, "Açıklama"],
-			[300, "Tutar"],
-			[400, "Fiş No"],
-		);
-		expect(errorOf([harmless, paid("81723")])).toBe("read");
+		const other = (title: string) =>
+			line([10, "Tarih"], [100, "Açıklama"], [300, "Tutar"], [400, title]);
+		for (const title of ["Fiş No", "Worldpuan", "Chip-Para", "Etiket"]) {
+			expect(errorOf([other(title), paid("81723")])).toBe("read");
+		}
+		// It can say "refund"; money of another kind can be a price.
+		for (const title of ["İşlem", "Para", "Kullanılan Puan"]) {
+			expect(errorOf([other(title), paid("81723")])).toEqual([
+				"UNKNOWN_COLUMN",
+				2,
+			]);
+		}
 	});
 
 	it("refuses a minus that only some debits have", () => {

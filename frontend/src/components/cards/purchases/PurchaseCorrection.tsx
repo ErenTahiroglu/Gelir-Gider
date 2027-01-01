@@ -153,7 +153,11 @@ export function PurchaseCorrection({
 						key,
 					);
 					revised = {
-						purchase: { ...purchase, revisionNo: result.purchase?.revisionNo },
+						purchase: {
+							...purchase,
+							occurredAt,
+							revisionNo: result.purchase?.revisionNo,
+						},
 						split: result.split,
 					};
 				} else if (valuesChanged) {
@@ -164,7 +168,11 @@ export function PurchaseCorrection({
 						key,
 					);
 					revised = {
-						purchase: { ...purchase, revisionNo: result.revisionNo },
+						purchase: {
+							...purchase,
+							occurredAt,
+							revisionNo: result.revisionNo,
+						},
 					};
 				}
 				// If only the category is refused, only the category is sent again.

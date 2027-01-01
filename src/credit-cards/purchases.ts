@@ -1271,11 +1271,12 @@ export async function updateCreditCardPurchaseInTransaction({
 			if (latestSplitRev && latestSplitRev.operation !== "VOID") {
 				if (
 					latestRev.amount !== validAmount ||
-					latestRev.budgetCategory !== validCategory
+					latestRev.budgetCategory !== validCategory ||
+					purchaseOn !== latestRev.purchaseDate
 				) {
 					throw new CreditCardError(
 						"CREDIT_CARD_SPLIT_CONFLICT",
-						"Cannot modify purchase amount or category while an active split exists. Use updateCreditCardPurchaseWithSplit.",
+						"Cannot modify purchase amount, category or day while an active split exists. Use updateCreditCardPurchaseWithSplit.",
 					);
 				}
 			}

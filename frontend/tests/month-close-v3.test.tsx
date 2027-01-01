@@ -164,6 +164,22 @@ describe("V3 month close card", () => {
 		expect(screen.getByText(/Kapanış 1/)).toBeInTheDocument();
 	});
 
+	it("does not blame the records when the rule of a figure changed", async () => {
+		open({
+			revisionNo: 1,
+			versions: [
+				{
+					...version(1),
+					figures: { ...version(1).figures, model: "month-close-0" },
+				},
+			],
+			changedSinceClose: true,
+		});
+		expect(await screen.findByRole("status")).toHaveTextContent(
+			"hesaplama kuralı da değişti",
+		);
+	});
+
 	it("does not offer to close a month that has not ended", async () => {
 		open({ month: "2026-06", closable: false });
 		await figure("Bağımsız denge");

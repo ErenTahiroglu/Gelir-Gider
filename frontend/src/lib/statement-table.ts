@@ -70,13 +70,13 @@ const TITLES: [Role, RegExp][] = [
 const MONEY_TITLE = /tutar|borç|alacak|bakiye|puan/;
 /** Titles whose values do not change what a movement means. */
 const HARMLESS =
-	/^(valör( tarihi)?|(işlem )?saati?|(fiş|dekont|referans|ref\.?|sira|provizyon|kart|işlem)( no| numarasi)?|no|şube|kanal|kategori|sektör|şehir|(kazanilan )?(bonus|puan|mil))$/;
+	/^(valör( tarihi)?|(işlem )?saati?|(fiş|dekont|referans|ref\.?|sira|provizyon|kart)( no| numarasi)?|işlem (no|numarasi)|no|şube|kanal|kategori|sektör|şehir|etiket|(kazanilan )?(\S*(bonus|puan|mil)|\S+para))$/;
 /** Lines without a day that are not movements. */
 const NOT_A_ROW =
-	/^(genel |ara |sayfa )?toplam|^devreden|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
+	/^(genel |ara |sayfa )?toplam|^devreden|^devir( |$)|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
-	/^(devreden|önceki (dönem|ay))( borcu?| bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( borç| tutar)?$/;
+	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( borç| tutar)?$/;
 const LOOKS_LIKE_MONEY = /\d[.,]\d{2}(?!\d)/;
 /** Also a day in a form that is not read. */
 const LOOKS_LIKE_DAY =
@@ -319,10 +319,17 @@ export function readStatementTable(
 		}
 		if (out) debitMinus = minus;
 		const part = clean(at.installment ?? "");
+		// Only a number of parts says with a bare 1 that there are none.
+		const single =
+			/^0*1 ?\/ ?0*1$/.test(part) ||
+			(/^0*1$/.test(part) &&
+				columns.some(
+					(c) => c.role === "installment" && /sayisi/.test(fold(c.text)),
+				));
 		const row = {
 			date,
 			description: clean(
-				`${at.text ?? ""}${/[1-9]/.test(part) && !/^1( ?\/ ?1)?$/.test(part) ? ` taksit ${part}` : ""}`,
+				`${at.text ?? ""}${/[1-9]/.test(part) && !single ? ` taksit ${part}` : ""}`,
 			),
 			cents: out ? -Math.abs(value.cents) : value.cents,
 			mark: out ? "DEBIT" : at.credit !== undefined ? "CREDIT" : value.mark,

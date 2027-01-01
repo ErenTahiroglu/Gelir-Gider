@@ -260,4 +260,28 @@ describe("correcting a card purchase", () => {
 		expect(cardsApi.updateCreditCardPurchase).toHaveBeenCalledTimes(1);
 		expect(quickApi.assignSpendingCategory).toHaveBeenCalledTimes(2);
 	});
+
+	it("does not write the old day back after the new one was stored", async () => {
+		await open();
+		vi.mocked(cardsApi.updateCreditCardPurchase).mockResolvedValue({
+			revisionNo: 3,
+		} as never);
+		vi.mocked(quickApi.assignSpendingCategory).mockRejectedValueOnce(
+			new ApiError({ status: 404, code: "CATEGORY_NOT_FOUND", message: "" }),
+		);
+		type(/Tarih ve saat/, "2026-05-12T10:00");
+		type(/Kategori/, "gift");
+		save();
+		await screen.findByRole("alert");
+		type(/Tutar/, "10,00");
+		save();
+		await screen.findByText("Kaydedildi.");
+		expect(
+			vi.mocked(cardsApi.updateCreditCardPurchase).mock.calls[1]?.[2],
+		).toMatchObject({
+			expectedRevisionNo: 3,
+			amount: "10.00",
+			occurredAt: "2026-05-12T07:00:00.000Z",
+		});
+	});
 });
