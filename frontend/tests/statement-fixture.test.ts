@@ -1,7 +1,12 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	checkFixture,
+	readsBack,
 	toFixture,
 } from "../../scripts/helpers/statement-fixture";
 import { readStatementTable, type TextLine } from "../src/lib/statement-table";
@@ -116,4 +121,112 @@ describe("a fixture that can be shown to somebody", () => {
 		leaked.lines[0] = [{ x: 1, width: 5, text: "Ayşe XXXX" }];
 		expect(checkFixture(leaked)).toEqual(["Ayşe"]);
 	});
+
+	const textOf = (lines: TextLine[]) =>
+		toFixture(lines).lines.map((l) => l.map((c) => c.text.replace(/X+/, "X")));
+
+	it("hides a name that is made of listed words", () => {
+		expect(
+			textOf([
+				line([40, "Kalan"], [140, "Ara"]),
+				line([40, "Toplam Ara Kalan Para"]),
+				line([40, "Kredi Kartı Ödeme Faiz"], [300, "-"]),
+				line([40, "Tarih"], [140, "Kalan Ara"]),
+			]),
+		).toEqual([["X", "X"], ["Toplam X"], ["X", "-"], ["X", "X"]]);
+	});
+
+	it.each(["left", "right"])(
+		"does not show how large an amount is when amounts stand on their %s edge",
+		(edge) => {
+			const column = [
+				"5,00",
+				"50,00",
+				"500,00",
+				"1.500,00",
+				"15.000,00 TL",
+			].map((text) => {
+				const width = text.length * 5;
+				return [{ x: edge === "left" ? 400 : 460 - width, width, text }];
+			});
+			const places = toFixture(column).lines.map(([c]) => [c?.x, c?.width]);
+			expect(new Set(places.map(String)).size).toBe(1);
+		},
+	);
+
+	it("writes a table that is read back in the forms that are supported", () => {
+		const day = "05.01.2026";
+		const table = (titles: string[], ...rows: string[][]) =>
+			[titles, ...rows].map((cells) =>
+				line(...cells.map((t, i): [number, string] => [10 + i * 110, t])),
+			);
+		for (const lines of [
+			table(["TARIH", "AÇIKLAMA", "TUTAR"], [day, "A", "10,00"]),
+			table(["Tarih", "Açıklama", "Tutar"], [day, "A", "₺10,00"]),
+			table(
+				["Tarih", "Açıklama", "Taksit Sayısı", "Şube", "Tutar"],
+				[day, "A", "1", "B", "10,00"],
+			),
+			table(
+				["Tarih", "Açıklama", "Tutar"],
+				["Devreden Bakiye", "", "90,00"],
+				[day, "Önceki Dönem Borcu", "90,00"],
+				[day, "A", "10,00"],
+				["Sayfa Toplamı", "", "10,00"],
+			),
+		]) {
+			const fixture = toFixture(lines);
+			expect(fixture.original).toEqual({ rows: 1 });
+			expect(checkFixture(fixture)).toEqual([]);
+			expect(readsBack(fixture)).toBe(true);
+		}
+	});
+
+	it("hides only the title nobody knows, and says that it is not read back", () => {
+		const lines = [
+			line(
+				[10, "Tarih"],
+				[100, "Açıklama"],
+				[250, "GizliKart"],
+				[400, "Tutar"],
+			),
+			line([10, "05.01.2026"], [100, "A"], [400, "10,00"]),
+			line([10, "TOPLAMA MERKEZİ KART"]),
+		];
+		const fixture = toFixture(lines);
+		expect(textOf(lines)[0]).toEqual(["Tarih", "Açıklama", "X", "Tutar"]);
+		expect(checkFixture(fixture)).toEqual([]);
+		expect(readsBack(fixture)).toBe(true);
+		expect(readsBack({ ...fixture, original: { rows: 2 } })).toBe(false);
+	});
+});
+
+describe("the command", () => {
+	const run = (...args: string[]) =>
+		spawnSync(
+			process.execPath,
+			["--import", "tsx", "scripts/statement-fixture.ts", ...args],
+			{ encoding: "utf8" },
+		);
+	it("tells only the kind of a file error, not the path", () => {
+		const folder = mkdtempSync(join(tmpdir(), "fixture-"));
+		try {
+			const sample = join(folder, "Secret-Name.pdf");
+			expect(run("--sample", sample).status).toBe(0);
+			for (const args of [
+				[folder, join(folder, "a.json")],
+				[sample, join(folder, "missing", "Secret-Name.json")],
+			]) {
+				const { status, stderr } = run(...args);
+				expect(status).toBe(1);
+				expect(stderr).toMatch(/E(ISDIR|NOENT)/);
+				expect(stderr).not.toMatch(/Secret-Name| at /);
+			}
+			const made = run(sample, join(folder, "a.json"));
+			expect(made.stdout).toContain("3 movements were read from the original");
+			expect(made.stdout).not.toContain("WARNING");
+		} finally {
+			rmSync(folder, { recursive: true });
+		}
+	}, 30_000);
 });
