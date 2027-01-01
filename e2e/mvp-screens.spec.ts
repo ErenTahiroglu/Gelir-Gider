@@ -363,7 +363,7 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		const amount = page.getByLabel("Tutar (TL)");
 		await page.getByRole("button", { name: "Düzelt" }).click();
 		await amount.fill("300,00");
-		await page.getByRole("button", { name: "Kaydet" }).click();
+		await page.getByRole("button", { name: "Kaydet", exact: true }).click();
 		await expect(page.getByRole("alert")).toBeVisible();
 		await page.getByTestId("view-split-details-link").click();
 		await page.getByRole("link", { name: "Deniz Örnek" }).click();
@@ -378,7 +378,7 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		await page.getByRole("button", { name: "Düzelt" }).click();
 		await amount.fill("300,00");
 		await audit(page, "purchase correction");
-		await page.getByRole("button", { name: "Kaydet" }).click();
+		await page.getByRole("button", { name: "Kaydet", exact: true }).click();
 		await expect(page.getByTestId("detail-external-receivable")).toContainText("150,00");
 		await expect(page.getByTestId("detail-personal-share")).toContainText("150,00");
 
@@ -394,7 +394,13 @@ test.describe("MVP screens from an empty account (scenarios A, C, D, M, N, Q)", 
 		await page.getByTestId("confirm-void-purchase-btn").click();
 		await expect(page.getByTestId("void-purchase-error")).toContainText("iade");
 		await load(page, "/transactions");
-		await expect(page.getByText("İade", { exact: true }).first()).toBeVisible();
+		// A phone shows a list, a desktop a table; the other one is hidden.
+		await expect(
+			page
+				.getByText("İade", { exact: true })
+				.filter({ visible: true })
+				.first(),
+		).toBeVisible();
 
 		// --- the other screens, with these records
 		for (const path of [

@@ -263,10 +263,14 @@ describe("a statement table of any bank", () => {
 				HEAD,
 				line([100, "(devamı)"]),
 				good("07"),
+				[],
+				HEAD,
+				line([100, "DEVAM SAYFASI"]),
+				good("08"),
 			]);
 			expect(read).toMatchObject({
-				rows: [{}, {}, {}],
-				skipped: [heading, heading, "(devamı)"],
+				rows: [{}, {}, {}, {}],
+				skipped: [heading, heading, "(devamı)", "DEVAM SAYFASI"],
 			});
 		}
 		// It can also be the first line of a movement when such lines exist.
@@ -280,7 +284,15 @@ describe("a statement table of any bank", () => {
 
 	it("does not take a part number above a movement for a heading", () => {
 		const good = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
-		for (const part of ["TAKSİT 3/6", "TEKSTİL 03 / 06", "3. TAKSİT"]) {
+		for (const part of [
+			"TAKSİT 3/6",
+			"TEKSTİL 03 / 06",
+			"3. TAKSİT",
+			"TAKSIT NO 3",
+			"3'ÜNCÜ TAKSİT",
+			"6 AY TAKSİT",
+			"Peşin fiyatına 3 taksit",
+		]) {
 			for (const x of [100, 104]) {
 				expect(errorOf([HEAD, line([x, part]), good])).toEqual([
 					"LINE_UNREADABLE",
@@ -301,7 +313,12 @@ describe("a statement table of any bank", () => {
 		expect(
 			errorOf([HEAD, good, [], HEAD, line([100, "DEVAM TEKSTİL"]), good]),
 		).toEqual(["LINE_UNREADABLE", 5]);
-		for (const heading of ["Dönem 05/01/2090 - 04/02/2090", "01/2090"]) {
+		for (const heading of [
+			"Dönem 05/01/2090 - 04/02/2090",
+			"05/01 - 04/02 dönemi",
+			"01/2090",
+			"1. Taksitli İşlemler",
+		]) {
 			expect(errorOf([HEAD, line([100, heading]), good])).toBe("read");
 		}
 	});

@@ -77,8 +77,8 @@ const NOT_A_ROW =
 const PAGE_NUMBER = /^sayfa( no)? ?:? ?\d+( ?\/ ?\d+)?$/;
 /** A part of a purchase is never the heading of a table. */
 const PART_NUMBER =
-	/(?<![\d/])\d{1,2} ?\/ ?\d{1,2}(?![\d/])|\d[ .]*taksit|taksit[ .:]*\d/;
-const CONTINUED = /^\(?devam(i| ediyor)?\)?[.…]*$/;
+	/(?<![\d/]|\d ?- ?)\d{1,2} ?\/ ?\d{1,2}(?![\d/]| ?- ?\d)|\d.*taksit(?!li)|taksit(?!li).*\d/;
+const CONTINUED = /^\(?devam(i|idir| ediyor| sayfasi)?\)?[.…]*$/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
 	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu?))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( bor[çc]| tutar)?$/;

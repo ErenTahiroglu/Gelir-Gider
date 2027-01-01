@@ -1206,6 +1206,14 @@ for (const [fields, words] of [
 	[
 		{
 			amount: "1.00",
+			userShare: "0.00",
+			people: [{ personId: key(), amount: "1.000" }],
+		},
+		"The parts of a ",
+	],
+	[
+		{
+			amount: "1.00",
 			userShare: "61.00",
 			people: [{ personId: key(), amount: "-60.00" }],
 		},
