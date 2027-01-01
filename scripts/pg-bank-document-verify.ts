@@ -87,7 +87,10 @@ const stage = (card: string, spendingClass = "", source = lines) => {
 		purchaseMark(read.rows) ?? "MINUS",
 		spendingClass,
 	);
-	return stageImportBatch(db, {
+	return stageCsv(csv);
+};
+const stageCsv = (csv: string) =>
+	stageImportBatch(db, {
 		userId: USER,
 		provider: "GENERIC",
 		sourceKind: "GENERIC_CSV_V1",
@@ -98,7 +101,6 @@ const stage = (card: string, spendingClass = "", source = lines) => {
 		observedAt: at("2026-01-10"),
 		rows: parseGenericCsvV1(csv),
 	});
-};
 const resolve = (
 	row: { id: string; latestRevisionNo: number },
 	mappings: object,
@@ -247,6 +249,23 @@ eq(
 	await applyAll(sameDay.batch.id),
 	[2, ["APPLIED", "APPLIED"]],
 	"two purchases of one amount and day in one document are both recorded",
+);
+const moved = await newCard("CARD_I");
+const unplaced = await stageCsv(
+	[
+		"recordType,cardId,purchaseCategory,date,amount,merchant",
+		"CREDIT_CARD_PURCHASE,,MANDATORY_EXPENSE,2026-01-09,100.00,MARKET",
+		`CREDIT_CARD_PURCHASE,${moved},MANDATORY_EXPENSE,2026-01-09,100.00,MARKET`,
+		"",
+	].join("\n"),
+);
+const [open] = unplaced.rows;
+if (!open) throw new Error("row");
+await resolve(open, { cardId: moved });
+eq(
+	await applyAll(unplaced.batch.id),
+	[1, ["APPLIED", "IMPORT_POSSIBLE_DUPLICATE"]],
+	"a row that got its card later is still compared with its own file",
 );
 const pair = [1, 2].map(() =>
 	line([10, "09.01.2026"], [100, "BILET"], [295, "15,00"]),

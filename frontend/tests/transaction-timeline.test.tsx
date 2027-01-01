@@ -222,4 +222,60 @@ describe("Transaction Timeline Component — Keyset Pagination & Filtering", () 
 			expect(hasStatusActive).toBe(true);
 		});
 	});
+
+	it("does not show the history of the record that was open before", async () => {
+		const item = (transactionId: string, merchant: string) => ({
+			transactionId,
+			kind: "MANUAL_EXPENSE",
+			status: "ACTIVE",
+			revisionNo: 1,
+			occurredAt: "2026-09-28T12:00:00Z",
+			payload: { amount: "150.00", merchant },
+			createdAt: "2026-09-28T12:00:00Z",
+			latestRevisionCreatedAt: "2026-09-28T12:00:00Z",
+		});
+		const items = [item("a", "Kafe"), item("b", "Market")];
+		global.fetch = vi.fn().mockImplementation(async (url: string) => {
+			const [, id, revisions] =
+				/\/transactions\/(\w)(\/revisions)?/.exec(url) ?? [];
+			if (revisions) {
+				return Response.json({
+					revisions: [
+						{
+							revisionNo: 1,
+							operation: "CREATE",
+							occurredAt: "2026-09-28T12:00:00Z",
+							reasonNote: `geçmiş ${id}`,
+						},
+					],
+					nextCursor: null,
+				});
+			}
+			if (id) return Response.json(items.find((i) => i.transactionId === id));
+			return Response.json({
+				transactions: items,
+				accounts: [],
+				categories: [],
+				assignments: {},
+				nextCursor: null,
+			});
+		});
+		render(
+			<QueryClientProvider client={queryClient}>
+				<TransactionTimeline />
+			</QueryClientProvider>,
+		);
+		for (const [merchant, note] of [
+			["Kafe", "geçmiş a"],
+			["Market", "geçmiş b"],
+		] as const) {
+			const [row] = await screen.findAllByText(merchant);
+			if (!row) throw new Error("no row");
+			fireEvent.click(row);
+			expect(await screen.findByText(note)).toBeInTheDocument();
+			expect(screen.getAllByTestId("revision-item")).toHaveLength(1);
+			fireEvent.keyDown(document.body, { key: "Escape" });
+			await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+		}
+	});
 });

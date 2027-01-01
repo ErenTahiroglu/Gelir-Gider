@@ -275,6 +275,8 @@ describe("plan proposal", () => {
 		expect(ended("2028-02-29", null)).toBe(true);
 		// Archived before its planned end.
 		expect(ended("2028-12-31", "2028-02-10")).toBe(true);
+		// Nothing comes from an income after the owner archived it.
+		expect(ended(null, "2028-03-31")).toBe(true);
 		// It is still there for the whole month of the plan.
 		expect(ended("2028-03-31", null)).toBe(false);
 		expect(ended("2027-12-31", "2028-02-10")).toBe(false);

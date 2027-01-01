@@ -265,7 +265,7 @@ export function MonthCloseV3Card() {
 						<p role="status">
 							{view.versions[0]?.figures?.model === view.live.model
 								? "Kapanıştan sonra kayıtlar değişti."
-								: "Kapanıştan sonra hesaplama kuralı da değişti."}{" "}
+								: "Kapanıştan sonra hesaplama kuralı değişti."}{" "}
 							Aşağıdaki güncel rakamlar kapanıştakinden farklı; istersen yeniden
 							kapat.
 						</p>

@@ -917,11 +917,12 @@ async function assertNotRecordedMeanwhile(
 			.from(importDuplicateCandidates)
 			.where(eq(importDuplicateCandidates.importRowId, row.id))
 	).map(({ id }) => id);
-	// The record of an equal row that the owner has seen. Rows of one file are
-	// compared when it is read, so what another of them made is no news.
-	const ofKnownRows = (
+	const made = (
 		await tx
-			.select({ id: importRowResults.targetId })
+			.select({
+				id: importRowResults.targetId,
+				rowId: importRowResults.importRowId,
+			})
 			.from(importRowResults)
 			.innerJoin(importRows, eq(importRows.id, importRowResults.importRowId))
 			.where(
@@ -933,13 +934,17 @@ async function assertNotRecordedMeanwhile(
 					),
 				),
 			)
-	).map(({ id }) => id);
-	if (
-		found.candidates.some(
-			(c) =>
-				!known.includes(c.candidateId) && !ofKnownRows.includes(c.candidateId),
-		)
-	) {
+	).map(({ id, rowId }) => ({ id, asked: known.includes(rowId) }));
+	// Other shops in one file are other purchases. An equal shop is a question,
+	// also when the row got its card only after the file was compared.
+	const isNews = (c: (typeof found.candidates)[number]) =>
+		!known.includes(c.candidateId) &&
+		!made.some(
+			({ id, asked }) =>
+				id === c.candidateId &&
+				(asked || c.reasonCode === "SAME_CARD_DATE_AMOUNT"),
+		);
+	if (found.candidates.some(isNews)) {
 		throw new ImportError(
 			"IMPORT_POSSIBLE_DUPLICATE",
 			"An equal record exists that the owner was not asked about",

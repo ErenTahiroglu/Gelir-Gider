@@ -364,6 +364,7 @@ export function TransactionTimeline({
 
 			{/* Detail Drawer */}
 			<TransactionDetailDrawer
+				key={selectedTxId}
 				transactionId={selectedTxId}
 				isOpen={isDrawerOpen}
 				onClose={handleCloseDrawer}

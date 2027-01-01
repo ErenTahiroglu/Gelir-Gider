@@ -344,15 +344,19 @@ const chainOf = (tx: DatabaseTransaction, userId: string, month: string) =>
 		)
 		.orderBy(desc(closes.revisionNo));
 
-/** What the owner confirmed did not have the records that came later. */
-function withChanges(live: Close, sealed: Close): Close {
+/** What the owner confirmed did not have the records or rules that came later. */
+export function withChanges(live: Close, sealed: Close): Close {
+	const reason =
+		live.model === sealed.model
+			? "RECORDS_CHANGED_SINCE_CLOSE"
+			: "RULE_CHANGED_SINCE_CLOSE";
 	const mark = <F extends { state: string; reasons: string[] }>(
 		now: F,
 		then: unknown,
 	): F =>
 		now.state === "EXACT" &&
 		canonicalJsonStringify(now) !== canonicalJsonStringify(then)
-			? { ...now, state: "QUALIFIED", reasons: ["RECORDS_CHANGED_SINCE_CLOSE"] }
+			? { ...now, state: "QUALIFIED", reasons: [reason] }
 			: now;
 	return {
 		...live,

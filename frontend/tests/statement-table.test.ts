@@ -226,6 +226,7 @@ describe("a statement table of any bank", () => {
 			line([10, "01.01.2090"], [100, "ÖNCEKİ BAKİYE"], amount("5.000,00")),
 			line([10, "02.01.2090"], [100, "DEVREDEN BAKIYE"], amount("5.000,00")),
 			line([10, "02.01.2090"], [100, "DEVREDEN BORÇ"], amount("5.000,00")),
+			line([10, "02.01.2090"], [100, "DEVREDEN BORC"], amount("5.000,00")),
 			line([10, "02.01.2090"], [100, "DEVİR BAKİYESİ"], amount("5.000,00")),
 			line([10, "02.01.2090"], [100, "ÖNCEKİ DÖNEM BORÇ"], amount("1,00")),
 			line([10, "05.01.2090"], [100, "A"], amount("250,00")),
@@ -233,7 +234,7 @@ describe("a statement table of any bank", () => {
 		]);
 		expect(read).toMatchObject({
 			rows: [{ description: "A" }],
-			skipped: [{}, {}, {}, {}, {}, {}],
+			skipped: [{}, {}, {}, {}, {}, {}, {}],
 		});
 	});
 

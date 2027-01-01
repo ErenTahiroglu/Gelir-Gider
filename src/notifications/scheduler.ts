@@ -132,7 +132,7 @@ async function stillHolds(
 			return hasProjectedShortage(tx, event.userId, day);
 		case "SUPPORT_CEILING_USED": {
 			const used = await supportMonth(tx, event.userId, data.month ?? "", day);
-			return used.state === data.level;
+			return used.ceilingInForce && used.state === data.level;
 		}
 		case "SUPPORT_CEILING_RISK":
 			return (await supportOutlook(tx, event.userId, day)).months.some(

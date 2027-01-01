@@ -176,7 +176,7 @@ describe("V3 month close card", () => {
 			changedSinceClose: true,
 		});
 		expect(await screen.findByRole("status")).toHaveTextContent(
-			"hesaplama kuralı da değişti",
+			"Kapanıştan sonra hesaplama kuralı değişti",
 		);
 	});
 

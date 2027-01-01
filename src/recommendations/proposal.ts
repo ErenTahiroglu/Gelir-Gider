@@ -105,8 +105,8 @@ export function proposePlan(input: ProposalInput) {
 export type Proposal = NonNullable<ReturnType<typeof proposePlan>>;
 
 /**
- * Whether a regular income stopped in this time. One that lasts until its end
- * has not: every month in it had the income.
+ * Whether a regular income stopped in this time. One with a planned last day at
+ * the end of it has not; an archived one gives nothing more from that day.
  */
 export const regularEndedBetween = (
 	sources: Array<{
@@ -118,11 +118,10 @@ export const regularEndedBetween = (
 	to: string,
 ) =>
 	sources.some(({ nature, activeUntil, archivedAt }) => {
-		const [end] = [
-			activeUntil,
-			archivedAt && getIstanbulCalendarDate(archivedAt),
-		]
-			.filter((day) => day !== null)
-			.sort();
-		return nature === "REGULAR" && end !== undefined && end >= from && end < to;
+		if (nature !== "REGULAR") return false;
+		const archivedOn = archivedAt && getIstanbulCalendarDate(archivedAt);
+		if (activeUntil && (!archivedOn || activeUntil < archivedOn)) {
+			return activeUntil >= from && activeUntil < to;
+		}
+		return archivedOn !== null && archivedOn >= from && archivedOn <= to;
 	});

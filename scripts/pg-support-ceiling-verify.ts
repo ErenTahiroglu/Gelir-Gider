@@ -23,6 +23,7 @@ import {
 	createContextFact,
 	listContextFacts,
 	supportCeilingAsOf,
+	updateContextFact,
 	voidContextFact,
 } from "../src/financial-context/service.ts";
 import { createIncomeReceipt } from "../src/income/receipts.ts";
@@ -513,7 +514,7 @@ for (const { contextId, dimension } of (await listContextFacts(db, USER))
 		});
 	}
 }
-await createContextFact(db, USER, {
+const short = await createContextFact(db, USER, {
 	dimension: "SUPPORT_CEILING",
 	state: "ACTIVE",
 	certainty: "CONFIRMED",
@@ -564,6 +565,21 @@ eq(
 );
 eq(await alertsOf("2028-01-25"), 0, "a ceiling that has ended warns nobody");
 eq(await alertsOf("2028-01-20"), 1, "until its last day it does");
+await updateContextFact(db, USER, short.contextId, {
+	dimension: "SUPPORT_CEILING",
+	state: "ENDED",
+	certainty: "CONFIRMED",
+	effectiveDate: "2028-01-01",
+	untilDate: "2028-01-19",
+	amount: "1000.00",
+	expectedRevisionNo: 1,
+	idempotencyKey: key(),
+});
+eq(
+	(await run("2028-01-20T11:00")).filter((t) => t === "SUPPORT_CEILING_USED"),
+	[],
+	"a push that waited is not sent after the owner ended the ceiling",
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
