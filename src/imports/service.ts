@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { assertNotFutureEvent } from "../credit-cards/clock";
 import { recordCreditCardPurchaseInTransaction } from "../credit-cards/purchases";
 import type { Database, DatabaseTransaction } from "../db/client";
 import {
@@ -2389,13 +2390,15 @@ export async function applyImportRow(
 							"incomeSourceId and destinationAccountId mappings are required for income receipt apply",
 						);
 					}
+					const receivedAt = new Date(incomePayload.receivedAt);
+					assertNotFutureEvent(receivedAt, { calendarDate: true });
 					const receiptResult = await createIncomeReceiptInTransaction({
 						tx,
 						userId: params.userId,
 						sourceId: incomePayload.incomeSourceId,
 						destinationAccountId: incomePayload.destinationAccountId,
 						amount: incomePayload.amount,
-						receivedAt: new Date(incomePayload.receivedAt),
+						receivedAt,
 						note: incomePayload.note ?? undefined,
 						idempotencyKey: childIdempotencyKey,
 						provenance: {
@@ -2541,13 +2544,15 @@ export async function applyImportRow(
 						"incomeSourceId and destinationAccountId mappings are required for income receipt apply",
 					);
 				}
+				const receivedAt = new Date(incomePayload.receivedAt);
+				assertNotFutureEvent(receivedAt, { calendarDate: true });
 				const receiptResult = await createIncomeReceiptInTransaction({
 					tx,
 					userId: params.userId,
 					sourceId: incomePayload.incomeSourceId,
 					destinationAccountId: incomePayload.destinationAccountId,
 					amount: incomePayload.amount,
-					receivedAt: new Date(incomePayload.receivedAt),
+					receivedAt,
 					note: incomePayload.note ?? undefined,
 					idempotencyKey: childIdempotencyKey,
 					provenance: {

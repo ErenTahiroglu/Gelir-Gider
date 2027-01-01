@@ -338,6 +338,42 @@ eq(
 	"the later row is recorded; the refused rows stay",
 );
 
+console.log("\n== INCOME ROWS ==");
+const ledgerAccount = async (code: string, accountType: "ASSET" | "INCOME") =>
+	(
+		await createProductLedgerAccount({
+			db,
+			userId: USER,
+			code,
+			name: code,
+			accountType,
+		})
+	).account.id;
+const bank = await ledgerAccount("BANK", "ASSET");
+const sourceId = (
+	await createIncomeSource({
+		db,
+		userId: USER,
+		code: "JOB",
+		name: "Job",
+		nature: "EXTRA",
+		referenceMethod: "EXCLUDED",
+		incomeLedgerAccountId: await ledgerAccount("JOB", "INCOME"),
+		activeFrom: "2026-01-01",
+	})
+).id;
+const [later] = (
+	await stageCsv(
+		`recordType,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,${sourceId},${bank},${new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)},60.00\n`,
+	)
+).rows;
+if (!later) throw new Error("row");
+eq(
+	await codeOf(() => apply(later)),
+	"IMPORT_INVALID_INPUT",
+	"an income with a day that has not come is refused",
+);
+
 if (REAL) {
 	console.log("\n== THE SAME RECORD BY HAND AT THE SAME MOMENT ==");
 	type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -378,29 +414,6 @@ if (REAL) {
 		"another purchase does not stop it",
 	);
 
-	const ledgerAccount = async (code: string, accountType: "ASSET" | "INCOME") =>
-		(
-			await createProductLedgerAccount({
-				db,
-				userId: USER,
-				code,
-				name: code,
-				accountType,
-			})
-		).account.id;
-	const bank = await ledgerAccount("BANK", "ASSET");
-	const sourceId = (
-		await createIncomeSource({
-			db,
-			userId: USER,
-			code: "JOB",
-			name: "Job",
-			nature: "EXTRA",
-			referenceMethod: "EXCLUDED",
-			incomeLedgerAccountId: await ledgerAccount("JOB", "INCOME"),
-			activeFrom: "2026-01-01",
-		})
-	).id;
 	const [income] = (
 		await stageCsv(
 			`recordType,incomeSourceId,destinationAccountId,date,amount\nINCOME_RECEIPT,${sourceId},${bank},2026-01-09,70.00\n`,
