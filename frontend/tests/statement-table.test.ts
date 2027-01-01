@@ -278,6 +278,48 @@ describe("a statement table of any bank", () => {
 		);
 	});
 
+	it("does not take a part number above a movement for a heading", () => {
+		const good = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
+		for (const part of ["TAKSİT 3/6", "TEKSTİL 03 / 06", "3. TAKSİT"]) {
+			for (const x of [100, 104]) {
+				expect(errorOf([HEAD, line([x, part]), good])).toEqual([
+					"LINE_UNREADABLE",
+					2,
+				]);
+			}
+		}
+		expect(
+			errorOf([
+				HEAD,
+				good,
+				[],
+				HEAD,
+				line([100, "DEVAM TEKSTİL TAKSİT 3/6"]),
+				good,
+			]),
+		).toEqual(["LINE_UNREADABLE", 5]);
+		expect(
+			errorOf([HEAD, good, [], HEAD, line([100, "DEVAM TEKSTİL"]), good]),
+		).toEqual(["LINE_UNREADABLE", 5]);
+		for (const heading of ["Dönem 05/01/2090 - 04/02/2090", "01/2090"]) {
+			expect(errorOf([HEAD, line([100, heading]), good])).toBe("read");
+		}
+	});
+
+	it("does not list the letterhead above the titles of a later page", () => {
+		const good = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
+		expect(
+			readStatementTable([
+				HEAD,
+				good,
+				[],
+				line([10, "Sayın AYŞE YILMAZ"], [250, "Müşteri No 123"]),
+				HEAD,
+				good,
+			]),
+		).toMatchObject({ rows: [{}, {}], skipped: [] });
+	});
+
 	it("shows a line above the movements of a page without titles", () => {
 		const good = line([10, "05.01.2090"], [100, "TEKNO"], amount("500,00"));
 		expect(

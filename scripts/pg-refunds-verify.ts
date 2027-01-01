@@ -61,6 +61,7 @@ import {
 	voidPersonObligation,
 } from "../src/people/obligations.ts";
 import { createPerson } from "../src/people/people.ts";
+import { settlePersonReceivables } from "../src/people/person-settlement-orchestrator.ts";
 import {
 	listPersonSettlements,
 	recordPersonPayableSettlement,
@@ -1184,6 +1185,24 @@ for (const [fields, words] of [
 	[{ amount: "1.00", userShare: "1.00", people: "x" }, "A refund has an"],
 	[{ amount: "1.00", userShare: "5000.00" }, "The parts of a "],
 	[{ amount: "1.00", userShare: "1.00", purchaseId: key() }, "The two names o"],
+	[{ amount: "1.00", userShare: 1 }, "The parts of a "],
+	[{ amount: "1.00", userShare: "1.000" }, "The parts of a "],
+	[
+		{
+			amount: "1.00",
+			userShare: "-5.00",
+			people: [{ personId: key(), amount: "6.00" }],
+		},
+		"The parts of a ",
+	],
+	[
+		{
+			amount: "1.00",
+			userShare: "0.00",
+			people: [{ personId: key(), amount: 1 }],
+		},
+		"The parts of a ",
+	],
 	[
 		{
 			amount: "1.00",
@@ -1224,6 +1243,50 @@ if (REAL) {
 		[a, b].filter((code) => code === "OK").length,
 		1,
 		"a refund and a cancel cannot both win",
+	);
+	const friends = [await person("Race A"), await person("Race B")];
+	const repay = (personId: string) =>
+		codeOf(() =>
+			settlePersonReceivables({
+				...base(),
+				personId,
+				cashAmount: "10.00",
+				destinationAssetAccountId: cash,
+				isCash: true,
+				occurredAt: at(12, refundMonth),
+			}),
+		);
+	const together: string[] = [];
+	for (let round = 0; round < 8; round++) {
+		const dinner = await buy(openCard, "300.00");
+		await createCreditCardPurchaseSplit({
+			...base(),
+			purchaseEventId: dinner,
+			method: "EQUAL",
+			participants: friends.map((personId) => ({ personId })),
+			occurredAt: at(5),
+		});
+		let id = "";
+		together.push(
+			...(await Promise.all([
+				codeOf(async () => {
+					id = (await refund(dinner, "60.00", { accountId: cash })).id;
+				}),
+				...friends.toReversed().map(repay),
+			])),
+		);
+		if (!id) id = (await refund(dinner, "60.00", { accountId: cash })).id;
+		together.push(
+			...(await Promise.all([
+				codeOf(() => undo(id)),
+				...friends.toReversed().map(repay),
+			])),
+		);
+	}
+	eq(
+		[...new Set(together)],
+		["OK"],
+		"refunds, undos and repayments of two people do not block each other",
 	);
 }
 const mover = await buy(await card("MOVED"), "70.00");

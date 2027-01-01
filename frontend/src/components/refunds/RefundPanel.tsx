@@ -183,13 +183,16 @@ export function RefundPanel({
 								id="refund-day"
 								type="date"
 								className="form-input"
+								aria-describedby={
+									purchaseKind === "CARD" ? "refund-day-help" : undefined
+								}
 								min={data.purchasedOn}
 								max={today()}
 								value={occurredOn}
 								onChange={(e) => setOccurredOn(e.target.value)}
 							/>
 							{purchaseKind === "CARD" && (
-								<small className="form-help">
+								<small id="refund-day-help" className="form-help">
 									Karta geldiyse ekstredeki tarihi yazın.
 								</small>
 							)}

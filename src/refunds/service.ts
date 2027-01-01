@@ -3,7 +3,7 @@
  * the day of the refund, and the personal spending of that period goes down.
  * The purchase stays as it was. A refund is not income, and not a correction.
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { formatIstanbulPurchaseDate } from "../credit-cards/calendar";
 import { getServerNow } from "../credit-cards/clock";
 import { ensureCreditCardLedgerLinkInTransaction } from "../credit-cards/ledger-provisioning";
@@ -20,6 +20,7 @@ import {
 	mapPurchaseCategoryToSystemRole,
 } from "../db/schema/credit-card-ledger";
 import { creditCardRevisions, creditCards } from "../db/schema/credit-cards";
+import { people as peopleTable } from "../db/schema/people";
 import {
 	canonicalTransactions,
 	transactionRevisions,
@@ -432,6 +433,25 @@ async function lockPurchase(
 		.for("update");
 }
 
+/** People before accounts, as in a repayment: else each can wait for the other. */
+async function lockPeople(
+	tx: DatabaseTransaction,
+	people: { personId: string }[],
+) {
+	if (people.length === 0) return;
+	await tx
+		.select({ id: peopleTable.id })
+		.from(peopleTable)
+		.where(
+			inArray(
+				peopleTable.id,
+				people.map((p) => p.personId),
+			),
+		)
+		.orderBy(asc(peopleTable.id))
+		.for("update");
+}
+
 async function destinationOf(
 	tx: DatabaseTransaction,
 	userId: string,
@@ -491,6 +511,7 @@ export async function recordRefund(
 			throw new RefundError("REFUND_BEFORE_PURCHASE");
 		}
 		const parties = await partiesOf(tx, userId, fields, purchase);
+		await lockPeople(tx, parties.people);
 		const [ownerPart, ...parts] = divide(fields, parties) as [
 			bigint,
 			...bigint[],
@@ -636,6 +657,7 @@ export async function voidRefund(
 		}
 		const refund = row.payload as unknown as RefundPayload;
 		await lockPurchase(tx, userId, refund);
+		await lockPeople(tx, refund.people);
 		if (
 			refund.accountId &&
 			!(await areMoneyAccounts(tx, userId, [refund.accountId]))

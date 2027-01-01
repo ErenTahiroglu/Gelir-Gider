@@ -75,6 +75,10 @@ const HARMLESS =
 const NOT_A_ROW =
 	/^(genel |ara |sayfa )?toplam|^devreden|^devir( |$)|^önceki (dönem|ay|bakiye)|^(açiliş|kapaniş|dönem sonu) bakiye/;
 const PAGE_NUMBER = /^sayfa( no)? ?:? ?\d+( ?\/ ?\d+)?$/;
+/** A part of a purchase is never the heading of a table. */
+const PART_NUMBER =
+	/(?<![\d/])\d{1,2} ?\/ ?\d{1,2}(?![\d/])|\d[ .]*taksit|taksit[ .:]*\d/;
+const CONTINUED = /^\(?devam(i| ediyor)?\)?[.…]*$/;
 /** The same with a day: only when nothing else is said. */
 const CARRIED_OVER =
 	/^(devreden|devir|önceki (dönem|ay))( bor(ç|cu?))?( bakiye(si)?)?$|^(önceki|açiliş|kapaniş|dönem sonu) bakiye(si)?$|^(genel |ara |sayfa )?toplam( bor[çc]| tutar)?$/;
@@ -198,6 +202,8 @@ export function readStatementTable(
 	/** A text between the titles of a page and its first movement. */
 	let loneText = 0;
 	const headings = new Map<string, number>();
+	/** Above a later page; of interest only when the page has no titles. */
+	let letterhead: string[] = [];
 	let joined = false;
 
 	for (const [index, raw] of lines.entries()) {
@@ -210,6 +216,7 @@ export function readStatementTable(
 			rowsBefore = rows.length;
 			open = null;
 			inTable = false;
+			letterhead = [];
 			continue;
 		}
 		const whole = cells.map((cell) => clean(cell.text)).join(" ");
@@ -220,6 +227,7 @@ export function readStatementTable(
 			open = null;
 			inTable = true;
 			loneText = 0;
+			letterhead = [];
 			continue;
 		}
 		if (!columns) {
@@ -293,16 +301,22 @@ export function readStatementTable(
 				open = null;
 				const text = at.text !== undefined && Object.keys(at).length === 1;
 				if (inTable && text && rows.length === rowsBefore) {
+					const said = fold(whole);
+					if (PART_NUMBER.test(said)) loneText ||= line;
 					// On the first page it is a heading, or the start of a movement.
-					if (rows.length === 0) headings.set(fold(whole), line);
-					else if (!headings.has(fold(whole)) && !/^\(?devam/.test(fold(whole)))
+					else if (rows.length === 0) headings.set(said, line);
+					else if (!headings.has(said) && !CONTINUED.test(said))
 						loneText ||= line;
 				}
-				skipped.push(whole);
+				if (inTable || text || LOOKS_LIKE_MONEY.test(whole)) {
+					skipped.push(whole);
+				} else letterhead.push(whole);
 			}
 			continue;
 		}
 		inTable = true;
+		skipped.push(...letterhead);
+		letterhead = [];
 		if (CARRIED_OVER.test(fold(at.text ?? "").replace(/ ?:$/, ""))) {
 			skipped.push(whole);
 			open = null;
